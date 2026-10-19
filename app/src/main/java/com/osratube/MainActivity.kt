@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,6 +44,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -47,6 +52,7 @@ class MainActivity : ComponentActivity() {
 
         NewPipe.init(AppDownloader.init())
         val database = AppDatabase.getDatabase(this)
+        val pinManager = PinManager(this)
 
         setContent {
             MaterialTheme {
@@ -54,7 +60,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppRoot(database = database)
+                    AppRoot(database = database, pinManager = pinManager)
                 }
             }
         }
@@ -62,24 +68,27 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppRoot(database: AppDatabase) {
-    val currentProfileId = "default_child"
+fun AppRoot(database: AppDatabase, pinManager: PinManager) {
     val channelDao = database.channelDao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    val channels by channelDao.getChannelsForProfile(currentProfileId).collectAsState(initial = emptyList())
-    var selectedChannel by remember { mutableStateOf<AllowedChannel?>(null) }
-    var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
-    var showAddDialog by remember { mutableStateOf(false) }
+    val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
+    var activeProfile by remember { mutableStateOf<ChildProfile?>(null) }
 
-    // إضافة قناة أولى افتراضية (NASA) عند تشغيل التطبيق لأول مرة إن كانت القاعدة فارغة
+    var isParentMode by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
+
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            if (channelDao.getChannelCount(currentProfileId) == 0) {
+            if (channelDao.getProfilesCount() == 0) {
+                val defaultId = "child_default"
+                val defaultProfile = ChildProfile(id = defaultId, name = "طفلي")
+                channelDao.insertProfile(defaultProfile)
                 channelDao.insertChannel(
                     AllowedChannel(
-                        profileId = currentProfileId,
+                        profileId = defaultId,
                         channelId = "NASA",
                         channelName = "NASA",
                         channelUrl = "https://www.youtube.com/@NASA"
@@ -89,19 +98,20 @@ fun AppRoot(database: AppDatabase) {
         }
     }
 
-    // تحديد القناة المختارة تلقائياً عند تحميل القنوات
-    LaunchedEffect(channels) {
-        if (selectedChannel == null && channels.isNotEmpty()) {
-            selectedChannel = channels.first()
+    LaunchedEffect(profiles) {
+        if (activeProfile == null && profiles.isNotEmpty()) {
+            activeProfile = profiles.first()
+        } else if (profiles.none { it.id == activeProfile?.id } && profiles.isNotEmpty()) {
+            activeProfile = profiles.first()
         }
     }
 
-    // صمام الأمان المركزي (Central Whitelist Check): لا يُسمح بتشغيل أي فيديو دون التحقق
-    fun onAttemptPlayVideo(video: StreamInfoItem) {
+    fun onAttemptPlayVideo(video: StreamInfoItem, currentChannelUrl: String) {
+        val profileId = activeProfile?.id ?: return
         scope.launch(Dispatchers.IO) {
             val isAllowed = channelDao.isChannelAllowed(
-                profileId = currentProfileId,
-                channelUrl = selectedChannel?.channelUrl ?: "",
+                profileId = profileId,
+                channelUrl = currentChannelUrl,
                 channelName = video.uploaderName
             ) > 0
 
@@ -109,38 +119,112 @@ fun AppRoot(database: AppDatabase) {
                 if (isAllowed) {
                     selectedVideo = video
                 } else {
-                    Toast.makeText(context, "ممنوع: هذا الفيديو لا ينتمي للقائمة البيضاء المعتمدة!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "ممنوع: هذا المحتوى خارج القائمة البيضاء المعتمدة!", Toast.LENGTH_LONG).show()
                 }
             }
         }
     }
 
-    if (selectedVideo != null) {
-        VideoPlayerScreen(
-            video = selectedVideo!!,
-            onClose = { selectedVideo = null }
-        )
-    } else {
-        Scaffold(
-            topBar = {
-                Column(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)) {
-                    TopAppBar(
-                        title = { Text("قنواتي المسموحة (القائمة البيضاء)") },
-                        actions = {
-                            Button(
-                                onClick = { showAddDialog = true },
-                                modifier = Modifier.padding(end = 8.dp)
-                            ) {
-                                Text("+ إضافة قناة")
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
+    when {
+        selectedVideo != null -> {
+            VideoPlayerScreen(
+                video = selectedVideo!!,
+                onClose = { selectedVideo = null }
+            )
+        }
 
-                    // شريط القنوات المسموحة
+        isParentMode -> {
+            ParentDashboardScreen(
+                channelDao = channelDao,
+                pinManager = pinManager,
+                profiles = profiles,
+                activeProfile = activeProfile,
+                onSelectProfile = { activeProfile = it },
+                onExitParentMode = { isParentMode = false }
+            )
+        }
+
+        else -> {
+            ChildHomeScreen(
+                channelDao = channelDao,
+                profiles = profiles,
+                activeProfile = activeProfile,
+                onSelectProfile = { activeProfile = it },
+                onOpenParentSettings = { showPinDialog = true },
+                onVideoClick = { video, channelUrl -> onAttemptPlayVideo(video, channelUrl) }
+            )
+        }
+    }
+
+    if (showPinDialog) {
+        PinVerificationDialog(
+            pinManager = pinManager,
+            onDismiss = { showPinDialog = false },
+            onSuccess = {
+                showPinDialog = false
+                isParentMode = true
+            }
+        )
+    }
+}
+
+@Composable
+fun ChildHomeScreen(
+    channelDao: ChannelDao,
+    profiles: List<ChildProfile>,
+    activeProfile: ChildProfile?,
+    onSelectProfile: (ChildProfile) -> Unit,
+    onOpenParentSettings: () -> Unit,
+    onVideoClick: (StreamInfoItem, String) -> Unit
+) {
+    val channels by channelDao.getChannelsForProfile(activeProfile?.id ?: "").collectAsState(initial = emptyList())
+    var selectedChannel by remember { mutableStateOf<AllowedChannel?>(null) }
+
+    LaunchedEffect(channels) {
+        if (channels.isNotEmpty() && (selectedChannel == null || channels.none { it.id == selectedChannel?.id })) {
+            selectedChannel = channels.first()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Column(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)) {
+                TopAppBar(
+                    title = {
+                        Text(text = "قنوات ${activeProfile?.name ?: ""}")
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenParentSettings) {
+                            Text("⚙️", fontSize = 20.sp)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                )
+
+                // شريط التبديل بين الأطفال إذا كان هناك أكثر من طفل
+                if (profiles.size > 1) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(profiles) { profile ->
+                            val isCur = profile.id == activeProfile?.id
+                            FilterChip(
+                                selected = isCur,
+                                onClick = { onSelectProfile(profile) },
+                                label = { Text("👤 " + profile.name) }
+                            )
+                        }
+                    }
+                }
+
+                // شريط القنوات المسموحة لهذا الطفل فقط
+                if (channels.isNotEmpty()) {
                     LazyRow(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -152,62 +236,249 @@ fun AppRoot(database: AppDatabase) {
                             FilterChip(
                                 selected = isSelected,
                                 onClick = { selectedChannel = channel },
-                                label = { Text(channel.channelName) },
-                                trailingIcon = {
-                                    if (channels.size > 1) {
-                                        Text(
-                                            text = "✕",
-                                            modifier = Modifier.clickable {
-                                                scope.launch(Dispatchers.IO) {
-                                                    channelDao.deleteChannel(channel)
-                                                    if (selectedChannel?.id == channel.id) {
-                                                        selectedChannel = null
-                                                    }
-                                                }
-                                            },
-                                            fontSize = 12.sp,
-                                            color = MaterialTheme.colorScheme.error
-                                        )
-                                    }
-                                }
+                                label = { Text(channel.channelName) }
                             )
                         }
                     }
                 }
             }
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (selectedChannel != null) {
-                    ChannelVideosScreen(
-                        channel = selectedChannel!!,
-                        onVideoClick = { video -> onAttemptPlayVideo(video) }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (channels.isEmpty()) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "لا توجد قنوات معتمدة بعد لهذا الملف الشخصي.\nاضغط على ⚙️ بالرمز السري لإضافة قنوات.",
+                        textAlign = TextAlign.Center
                     )
-                } else {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                }
+            } else if (selectedChannel != null) {
+                ChannelVideosScreen(
+                    channel = selectedChannel!!,
+                    onVideoClick = { video -> onVideoClick(video, selectedChannel!!.channelUrl) }
+                )
+            } else {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ParentDashboardScreen(
+    channelDao: ChannelDao,
+    pinManager: PinManager,
+    profiles: List<ChildProfile>,
+    activeProfile: ChildProfile?,
+    onSelectProfile: (ChildProfile) -> Unit,
+    onExitParentMode: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var showAddChannelDialog by remember { mutableStateOf(false) }
+    var showAddProfileDialog by remember { mutableStateOf(false) }
+    var showChangePinDialog by remember { mutableStateOf(false) }
+
+    val channels by channelDao.getChannelsForProfile(activeProfile?.id ?: "").collectAsState(initial = emptyList())
+
+    BackHandler {
+        onExitParentMode()
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("لوحة تحكم ولي الأمر 🔒") },
+                actions = {
+                    Button(
+                        onClick = onExitParentMode,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("خروج لوضع الطفل")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // القسم 1: إدارة ملفات الأطفال
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("ملفات الأطفال الشخصية", style = MaterialTheme.typography.titleMedium)
+                            TextButton(onClick = { showAddProfileDialog = true }) {
+                                Text("+ إضافة طفل")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(profiles) { profile ->
+                                val isSelected = profile.id == activeProfile?.id
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onSelectProfile(profile) },
+                                    label = { Text(profile.name) },
+                                    trailingIcon = {
+                                        if (profiles.size > 1) {
+                                            Text(
+                                                text = "✕",
+                                                modifier = Modifier.clickable {
+                                                    scope.launch(Dispatchers.IO) {
+                                                        channelDao.deleteChannelsForProfile(profile.id)
+                                                        channelDao.deleteProfile(profile)
+                                                    }
+                                                },
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // القسم 2: إدارة القنوات المسموحة للطفل المحدد
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("قنوات (${activeProfile?.name ?: ""})", style = MaterialTheme.typography.titleMedium)
+                            Button(onClick = { showAddChannelDialog = true }) {
+                                Text("+ إضافة قناة")
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        if (channels.isEmpty()) {
+                            Text("لا توجد قنوات معتمدة بعد لهذا الطفل.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                channels.forEach { channel ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.small)
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(channel.channelName, style = MaterialTheme.typography.bodyLarge)
+                                        IconButton(onClick = {
+                                            scope.launch(Dispatchers.IO) {
+                                                channelDao.deleteChannel(channel)
+                                            }
+                                        }) {
+                                            Text("حذف 🗑️", color = MaterialTheme.colorScheme.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // القسم 3: إعدادات الأمان
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("الرمز السري (PIN)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "الرمز محمي بتشفير آمن Salted Hash",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        OutlinedButton(onClick = { showChangePinDialog = true }) {
+                            Text("تغيير الرمز")
+                        }
                     }
                 }
             }
         }
     }
 
-    // نافذة إضافة قناة جديدة
-    if (showAddDialog) {
+    if (showAddProfileDialog) {
+        var profileName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddProfileDialog = false },
+            title = { Text("إضافة ملف طفل جديد") },
+            text = {
+                TextField(
+                    value = profileName,
+                    onValueChange = { profileName = it },
+                    placeholder = { Text("مثال: مريم") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (profileName.isNotBlank()) {
+                        scope.launch(Dispatchers.IO) {
+                            val newProfile = ChildProfile(id = UUID.randomUUID().toString(), name = profileName.trim())
+                            channelDao.insertProfile(newProfile)
+                            withContext(Dispatchers.Main) {
+                                onSelectProfile(newProfile)
+                                showAddProfileDialog = false
+                            }
+                        }
+                    }
+                }) {
+                    Text("حفظ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProfileDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showAddChannelDialog) {
         AddChannelDialog(
-            onDismiss = { showAddDialog = false },
+            onDismiss = { showAddChannelDialog = false },
             onAdd = { inputUrl ->
-                showAddDialog = false
+                showAddChannelDialog = false
+                val curId = activeProfile?.id ?: return@AddChannelDialog
                 scope.launch(Dispatchers.IO) {
                     try {
                         val fullUrl = if (inputUrl.startsWith("http")) inputUrl else "https://www.youtube.com/${inputUrl.trim()}"
                         val info = ChannelInfo.getInfo(ServiceList.YouTube, fullUrl)
                         channelDao.insertChannel(
                             AllowedChannel(
-                                profileId = currentProfileId,
+                                profileId = curId,
                                 channelId = info.id ?: info.name,
                                 channelName = info.name,
                                 channelUrl = fullUrl,
@@ -220,13 +491,113 @@ fun AppRoot(database: AppDatabase) {
                     } catch (e: Exception) {
                         Log.e("OsraTube", "فشل إضافة القناة", e)
                         withContext(Dispatchers.Main) {
-                            Toast.makeText(context, "تعذر جلب القناة: تأكد من الرابط أو اسم المستخدم", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "تعذر جلب القناة، تأكد من الرابط أو اسم المعرف", Toast.LENGTH_LONG).show()
                         }
                     }
                 }
             }
         )
     }
+
+    if (showChangePinDialog) {
+        var newPin by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showChangePinDialog = false },
+            title = { Text("تغيير رمز الـ PIN") },
+            text = {
+                TextField(
+                    value = newPin,
+                    onValueChange = { if (it.length <= 6) newPin = it },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text("أدخل رمزاً جديداً (4 إلى 6 أرقام)") }
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (newPin.length >= 4) {
+                        pinManager.setPin(newPin)
+                        Toast.makeText(context, "تم تغيير الرمز السري بنجاح", Toast.LENGTH_SHORT).show()
+                        showChangePinDialog = false
+                    } else {
+                        Toast.makeText(context, "الرمز يجب ألا يقل عن 4 أرقام", Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Text("حفظ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showChangePinDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+}
+
+@Composable
+fun PinVerificationDialog(
+    pinManager: PinManager,
+    onDismiss: () -> Unit,
+    onSuccess: () -> Unit
+) {
+    var pin by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إعدادات الوالدين 🔒") },
+        text = {
+            Column {
+                if (pinManager.isLockedOut()) {
+                    Text(
+                        text = "تم إيقاف المحاولات مؤقتاً بسبب تكرار الأخطاء، انتظر 30 ثانية.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                } else {
+                    Text("أدخل رمز الـ PIN للمتابعة (الافتراضي: 0000):")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    TextField(
+                        value = pin,
+                        onValueChange = {
+                            if (it.length <= 6) {
+                                pin = it
+                                errorText = null
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation(),
+                        placeholder = { Text("••••") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (errorText != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = errorText!!,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!pinManager.isLockedOut()) {
+                Button(onClick = {
+                    if (pinManager.verifyPin(pin)) {
+                        onSuccess()
+                    } else {
+                        errorText = "الرمز السري غير صحيح!"
+                        pin = ""
+                    }
+                }) {
+                    Text("دخول")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
 }
 
 @Composable
