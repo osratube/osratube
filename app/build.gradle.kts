@@ -59,7 +59,8 @@ dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.0.4")
 
     // محرك استخراج بيانات يوتيوب (NewPipeExtractor)
-    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.0")
+    //implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.0")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
 
     // مكتبة الاتصال بالإنترنت OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
