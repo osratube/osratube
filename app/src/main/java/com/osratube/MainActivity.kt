@@ -4,6 +4,7 @@ package com.osratube
 
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -11,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
@@ -30,6 +32,7 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -43,6 +46,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         NewPipe.init(AppDownloader.init())
+        val database = AppDatabase.getDatabase(this)
 
         setContent {
             MaterialTheme {
@@ -50,7 +54,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppRoot()
+                    AppRoot(database = database)
                 }
             }
         }
@@ -58,18 +62,290 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun AppRoot() {
-    var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
+fun AppRoot(database: AppDatabase) {
+    val currentProfileId = "default_child"
+    val channelDao = database.channelDao()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
-    if (selectedVideo == null) {
-        ChannelVideosScreen(onVideoClick = { video ->
-            selectedVideo = video
-        })
-    } else {
+    val channels by channelDao.getChannelsForProfile(currentProfileId).collectAsState(initial = emptyList())
+    var selectedChannel by remember { mutableStateOf<AllowedChannel?>(null) }
+    var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
+    var showAddDialog by remember { mutableStateOf(false) }
+
+    // إضافة قناة أولى افتراضية (NASA) عند تشغيل التطبيق لأول مرة إن كانت القاعدة فارغة
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            if (channelDao.getChannelCount(currentProfileId) == 0) {
+                channelDao.insertChannel(
+                    AllowedChannel(
+                        profileId = currentProfileId,
+                        channelId = "NASA",
+                        channelName = "NASA",
+                        channelUrl = "https://www.youtube.com/@NASA"
+                    )
+                )
+            }
+        }
+    }
+
+    // تحديد القناة المختارة تلقائياً عند تحميل القنوات
+    LaunchedEffect(channels) {
+        if (selectedChannel == null && channels.isNotEmpty()) {
+            selectedChannel = channels.first()
+        }
+    }
+
+    // صمام الأمان المركزي (Central Whitelist Check): لا يُسمح بتشغيل أي فيديو دون التحقق
+    fun onAttemptPlayVideo(video: StreamInfoItem) {
+        scope.launch(Dispatchers.IO) {
+            val isAllowed = channelDao.isChannelAllowed(
+                profileId = currentProfileId,
+                channelUrl = selectedChannel?.channelUrl ?: "",
+                channelName = video.uploaderName
+            ) > 0
+
+            withContext(Dispatchers.Main) {
+                if (isAllowed) {
+                    selectedVideo = video
+                } else {
+                    Toast.makeText(context, "ممنوع: هذا الفيديو لا ينتمي للقائمة البيضاء المعتمدة!", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    if (selectedVideo != null) {
         VideoPlayerScreen(
             video = selectedVideo!!,
             onClose = { selectedVideo = null }
         )
+    } else {
+        Scaffold(
+            topBar = {
+                Column(modifier = Modifier.background(MaterialTheme.colorScheme.primaryContainer)) {
+                    TopAppBar(
+                        title = { Text("قنواتي المسموحة (القائمة البيضاء)") },
+                        actions = {
+                            Button(
+                                onClick = { showAddDialog = true },
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                Text("+ إضافة قناة")
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+
+                    // شريط القنوات المسموحة
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(channels) { channel ->
+                            val isSelected = channel.id == selectedChannel?.id
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { selectedChannel = channel },
+                                label = { Text(channel.channelName) },
+                                trailingIcon = {
+                                    if (channels.size > 1) {
+                                        Text(
+                                            text = "✕",
+                                            modifier = Modifier.clickable {
+                                                scope.launch(Dispatchers.IO) {
+                                                    channelDao.deleteChannel(channel)
+                                                    if (selectedChannel?.id == channel.id) {
+                                                        selectedChannel = null
+                                                    }
+                                                }
+                                            },
+                                            fontSize = 12.sp,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (selectedChannel != null) {
+                    ChannelVideosScreen(
+                        channel = selectedChannel!!,
+                        onVideoClick = { video -> onAttemptPlayVideo(video) }
+                    )
+                } else {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+        }
+    }
+
+    // نافذة إضافة قناة جديدة
+    if (showAddDialog) {
+        AddChannelDialog(
+            onDismiss = { showAddDialog = false },
+            onAdd = { inputUrl ->
+                showAddDialog = false
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        val fullUrl = if (inputUrl.startsWith("http")) inputUrl else "https://www.youtube.com/${inputUrl.trim()}"
+                        val info = ChannelInfo.getInfo(ServiceList.YouTube, fullUrl)
+                        channelDao.insertChannel(
+                            AllowedChannel(
+                                profileId = currentProfileId,
+                                channelId = info.id ?: info.name,
+                                channelName = info.name,
+                                channelUrl = fullUrl,
+                                thumbnailUrl = info.avatars.firstOrNull()?.url ?: ""
+                            )
+                        )
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "تمت إضافة قناة ${info.name} بنجاح", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        Log.e("OsraTube", "فشل إضافة القناة", e)
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "تعذر جلب القناة: تأكد من الرابط أو اسم المستخدم", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun AddChannelDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("إضافة قناة جديدة للقائمة البيضاء") },
+        text = {
+            Column {
+                Text("اكتب معرّف القناة (مثلاً: @TEDEd) أو رابط القناة الكامل:")
+                Spacer(modifier = Modifier.height(8.dp))
+                TextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    placeholder = { Text("@TEDEd") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (text.isNotBlank()) onAdd(text.trim()) }
+            ) {
+                Text("إضافة")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("إلغاء")
+            }
+        }
+    )
+}
+
+@Composable
+fun ChannelVideosScreen(channel: AllowedChannel, onVideoClick: (StreamInfoItem) -> Unit) {
+    var videos by remember { mutableStateOf<List<StreamInfoItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(channel.channelUrl) {
+        isLoading = true
+        errorMessage = null
+        videos = emptyList()
+
+        withContext(Dispatchers.IO) {
+            try {
+                val channelInfo = ChannelInfo.getInfo(ServiceList.YouTube, channel.channelUrl)
+
+                val targetTab = channelInfo.tabs.firstOrNull { tab ->
+                    tab.url.contains("video", ignoreCase = true) ||
+                            tab.contentFilters?.any { it.contains("video", ignoreCase = true) } == true
+                } ?: channelInfo.tabs.firstOrNull()
+                ?: throw IllegalStateException("لم يتم العثور على أي تبويبات")
+
+                var streamItems = ChannelTabInfo.getInfo(ServiceList.YouTube, targetTab)
+                    .relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+
+                if (streamItems.isEmpty()) {
+                    for (tab in channelInfo.tabs) {
+                        if (tab == targetTab) continue
+                        val items = ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
+                            .relatedItems
+                            .filterIsInstance<StreamInfoItem>()
+                        if (items.isNotEmpty()) {
+                            streamItems = items
+                            break
+                        }
+                    }
+                }
+
+                withContext(Dispatchers.Main) {
+                    videos = streamItems
+                    isLoading = false
+                }
+            } catch (e: Exception) {
+                Log.e("OsraTube", "Error fetching channel", e)
+                withContext(Dispatchers.Main) {
+                    errorMessage = e.localizedMessage ?: "حدث خطأ غير معروف"
+                    isLoading = false
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isLoading -> {
+                CircularProgressIndicator()
+            }
+            errorMessage != null -> {
+                Text(
+                    text = "خطأ: $errorMessage",
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+            videos.isEmpty() -> {
+                Text(text = "لم يتم العثور على فيديوهات في هذه القناة.")
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    items(videos) { video ->
+                        VideoItemRow(video = video, onClick = { onVideoClick(video) })
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -98,14 +374,13 @@ fun VideoPlayerScreen(video: StreamInfoItem, onClose: () -> Unit) {
             var streamInfo: StreamInfo? = null
             var lastError: Exception? = null
 
-            // محاولة جلب رابط الفيديو (حتى 3 محاولات تلقائياً)
             for (attempt in 1..3) {
                 try {
                     streamInfo = StreamInfo.getInfo(ServiceList.YouTube, video.url)
                     if (streamInfo != null) break
                 } catch (e: Exception) {
                     lastError = e
-                    delay(400) // انتظار بسيط قبل إعادة المحاولة
+                    delay(400)
                 }
             }
 
@@ -208,105 +483,6 @@ fun VideoPlayerScreen(video: StreamInfoItem, onClose: () -> Unit) {
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ChannelVideosScreen(onVideoClick: (StreamInfoItem) -> Unit) {
-    var videos by remember { mutableStateOf<List<StreamInfoItem>>(emptyList()) }
-    var channelTitle by remember { mutableStateOf("جاري التحميل...") }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    val testChannelUrl = "https://www.youtube.com/@NASA"
-
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            try {
-                val channelInfo = ChannelInfo.getInfo(ServiceList.YouTube, testChannelUrl)
-                channelTitle = channelInfo.name
-
-                val targetTab = channelInfo.tabs.firstOrNull { tab ->
-                    tab.url.contains("video", ignoreCase = true) ||
-                            tab.contentFilters?.any { it.contains("video", ignoreCase = true) } == true
-                } ?: channelInfo.tabs.firstOrNull()
-                ?: throw IllegalStateException("لم يتم العثور على أي تبويبات")
-
-                var streamItems = ChannelTabInfo.getInfo(ServiceList.YouTube, targetTab)
-                    .relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-
-                if (streamItems.isEmpty()) {
-                    for (tab in channelInfo.tabs) {
-                        if (tab == targetTab) continue
-                        val items = ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
-                            .relatedItems
-                            .filterIsInstance<StreamInfoItem>()
-                        if (items.isNotEmpty()) {
-                            streamItems = items
-                            break
-                        }
-                    }
-                }
-
-                withContext(Dispatchers.Main) {
-                    videos = streamItems
-                    isLoading = false
-                }
-            } catch (e: Exception) {
-                Log.e("OsraTube", "Error fetching channel", e)
-                withContext(Dispatchers.Main) {
-                    errorMessage = e.localizedMessage ?: "حدث خطأ غير معروف"
-                    isLoading = false
-                }
-            }
-        }
-    }
-
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(text = if (isLoading) "جاري الجلب..." else channelTitle) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.Center
-        ) {
-            when {
-                isLoading -> {
-                    CircularProgressIndicator()
-                }
-                errorMessage != null -> {
-                    Text(
-                        text = "خطأ: $errorMessage",
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
-                videos.isEmpty() -> {
-                    Text(text = "لم يتم العثور على فيديوهات.")
-                }
-                else -> {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        items(videos) { video ->
-                            VideoItemRow(video = video, onClick = { onVideoClick(video) })
                         }
                     }
                 }

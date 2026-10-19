@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    id("com.google.devtools.ksp") // <-- أضف هذا السطر هنا
 }
 
 android {
@@ -69,4 +70,10 @@ dependencies {
 
     // مكتبة لعرض صور مصغرات الفيديوهات (Thumbnails)
     implementation("io.coil-kt:coil-compose:2.7.0")
+
+
+    // مكتبات قاعدة بيانات Room
+    implementation("androidx.room:room-runtime:2.7.0")
+    implementation("androidx.room:room-ktx:2.7.0")
+    ksp("androidx.room:room-compiler:2.7.0")
 }
