@@ -1,3 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OsraTube</string>
+
+    <!-- Profile Picker -->
+    <string name="welcome_title">Welcome to OsraTube!</string>
+    <string name="welcome_subtitle">Choose your profile to begin the adventure:</string>
+    <string name="approved_channels_count">%1$d approved channels</string>
+    <string name="settings_icon_desc">Settings</string>
+
+    <!-- PIN Screen -->
+    <string name="enter_pin_title">Enter PIN</string>
+    <string name="pin_incorrect">Incorrect PIN</string>
+    <string name="pin_lockout">Too many attempts, please wait 30 seconds</string>
+    <string name="cancel">Cancel</string>
+    <string name="back">Back</string>
+
+    <!-- Child Feed -->
+    <string name="switch_account">Switch Profile</string>
+    <string name="loading_feed">Preparing fun videos…</string>
+    <string name="no_approved_channels">No approved channels yet for this profile.\nPlease ask a parent to add channels.</string>
+    <string name="no_videos_available">No standard videos found in your approved channels.</string>
+    <string name="retry">Retry 🔄</string>
+    <string name="registered_channels_info">Registered channels: %1$s\nNo standard videos found.</string>
+    <string name="error_prefix">Error: %1$s</string>
+    <string name="feed_load_failed">Failed to load videos:\n%1$s</string>
+
+    <!-- Video Player -->
+    <string name="loading_video">Loading video…</string>
+    <string name="no_stream_available">No playable stream available</string>
+    <string name="video_playback_failed">Failed to play video, please try again later</string>
+    <string name="sponsorblock_skipped">Sponsored segment skipped ⚡</string>
+    <string name="quality_title">Quality</string>
+    <string name="quality_auto">Auto</string>
+    <string name="quality_auto_only">Only auto quality available for this video</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="rewind_10">↺ 10</string>
+    <string name="forward_10">10 ↻</string>
+    <string name="fullscreen">Fullscreen</string>
+    <string name="close">Close</string>
+
+    <!-- Time Over Screen -->
+    <string name="time_over_title">Screen Time is Over</string>
+    <string name="time_over_subtitle">Rest a little and we will meet later</string>
+    <string name="time_over_button">Return to Profile Selection</string>
+    <string name="time_over_dialog_text">Great job today! You have used all your daily screen time. Time to rest or do other activities.</string>
+    <string name="ok">OK</string>
+    <string name="daily_limit_reached">Daily screen time limit reached! 🌙</string>
+    <string name="whitelist_violation">Blocked: This content is outside the approved whitelist!</string>
+
+    <!-- Parent Dashboard Navigation -->
+    <string name="parent_dashboard_title">Parent Dashboard 🔒</string>
+    <string name="nav_children">Children</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_settings">Settings</string>
+    <string name="exit">Exit</string>
+
+    <!-- Parent: Children Tab -->
+    <string name="children_tab_title">Children</string>
+    <string name="btn_add_child">+ Add Child</string>
+    <string name="dialog_add_child_title">Add New Child</string>
+    <string name="child_name_placeholder">e.g. Youssef</string>
+    <string name="save">Save</string>
+
+    <!-- Parent: Child Details Screen -->
+    <string name="tab_approved">Approved</string>
+    <string name="tab_blocked">Blocked</string>
+    <string name="tab_time_safety">Time &amp; Safety</string>
+    <string name="no_approved_channels_child">No approved channels yet for this child.</string>
+    <string name="no_blocked_videos_child">No blocked videos for this child.</string>
+    <string name="btn_remove">Remove</string>
+    <string name="btn_unblock">Unblock</string>
+    <string name="daily_screen_time_title">Daily Screen Time</string>
+    <string name="time_unlimited">Unlimited</string>
+    <string name="time_30_min">30m</string>
+    <string name="time_1_hour">1h</string>
+    <string name="time_2_hours">2h</string>
+    <string name="sponsorblock_title">SponsorBlock</string>
+    <string name="sponsorblock_subtitle">Automatically skip embedded product promotions</string>
+
+    <!-- Parent: Search Tab -->
+    <string name="search_tab_title">Search</string>
+    <string name="search_placeholder">Search for a channel or video…</string>
+    <string name="search_btn">Search</string>
+    <string name="approve_for_prefix">Approve for: </string>
+    <string name="search_empty_hint">Type any channel or cartoon name to approve</string>
+    <string name="search_no_results">No results found</string>
+    <string name="subscribers_count">%1$s subscribers</string>
+    <string name="btn_approve">+ Approve</string>
+    <string name="btn_approved">✔ Approved</string>
+    <string name="btn_block_video">🚫 Block</string>
+    <string name="toast_channel_approved">Channel %1$s approved for %2$s</string>
+    <string name="toast_video_blocked">This video has been blocked for %1$s</string>
+
+    <!-- Parent: General Settings Tab -->
+    <string name="settings_tab_title">Settings</string>
+    <string name="change_pin_title">Change PIN</string>
+    <string name="default_quality_title">Default Quality</string>
+    <string name="about_app_title">About App</string>
+    <string name="app_version_label">Version 0.1.0</string>
+    <string name="pin_input_placeholder">Enter 4 to 6 digits</string>
+    <string name="toast_pin_changed">New PIN saved successfully</string>
+<string name="nav_home">Home</string>
+    <string name="nav_exit">Exit</string>
+    <string name="dad_feed_title">YouTube Explore</string>
+    <string name="loading_suggestions">Loading suggestions…</string>
+<string name="btn_approve_channels">Approve Channels</string>
+    <string name="title_approve_channels">Approve Channels</string>
+    <string name="search_placeholder_channels_videos">Search channels or videos</string>
+    <string name="section_channels">Channels</string>
+    <string name="section_videos">Videos</string>
+    <string name="btn_add_short">+ Add</string>
+    <string name="btn_block_this_video">Block this video</string>
+<!-- Exit Confirmation -->
+    <string name="dialog_exit_parent_title">Exit Parent Mode</string>
+    <string name="dialog_exit_parent_message">Are you sure you want to exit to the children profile screen?</string>
+    <string name="dialog_exit_parent_confirm">Exit</string>
+
+    <!-- Delete Child Confirmation -->
+    <string name="dialog_delete_child_title">Delete Child Profile</string>
+    <string name="dialog_delete_child_message">Are you sure you want to delete %1$s? All approved channels for this child will also be deleted.</string>
+    <string name="btn_delete">Delete</string>
+
+    <!-- Child Management Screen -->
+    <string name="manage_child_title">Manage (%1$s)</string>
+    <string name="tab_search_add">Search &amp; Add</string>
+    <string name="child_search_placeholder">Search for channels to approve or videos to block…</string>
+    <string name="toast_channel_approved_for_child">Channel approved for %1$s</string>
+<!-- Dad Search Tab -->
+    <string name="dad_search_title">YouTube Search</string>
+    <string name="dad_search_placeholder">Search for any video or channel on YouTube…</string>
+    <string name="dad_search_empty_hint">Search for videos to watch freely</string>
 </resources>

@@ -1,10 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
-    <color name="black">#FF000000</color>
-    <color name="white">#FFFFFFFF</color>
+    <!-- Backgrounds -->
+    <color name="bg_cream">#FDFBF7</color>
+    <color name="bg_white">#FFFFFF</color>
+    <color name="bg_dark">#000000</color>
+
+    <!-- Typography -->
+    <color name="text_primary">#2B2D42</color>
+    <color name="text_secondary">#4A4E69</color>
+    <color name="text_muted">#6C757D</color>
+    <color name="text_white">#FFFFFF</color>
+
+    <!-- Brand & Accent -->
+    <color name="teal_primary">#006D77</color>
+    <color name="teal_selected">#00897B</color>
+    <color name="teal_light">#D1F2EB</color>
+    <color name="teal_subtle">#E0F2F1</color>
+    <color name="blue_button">#5DADE2</color>
+    <color name="blue_soft">#64B5F6</color>
+    <color name="coral_accent">#FF7043</color>
+    <color name="error_red">#E53935</color>
+    <color name="border_neutral">#EADBCE</color>
+    <color name="divider_neutral">#E5E7EB</color>
+
+    <!-- Avatar Rings -->
+    <color name="ring_pink">#F48FB1</color>
+    <color name="ring_blue">#64B5F6</color>
+    <color name="ring_green">#81C784</color>
+    <color name="ring_orange">#FFB74D</color>
+
+    <!-- Pastel Card Backgrounds -->
+    <color name="pastel_yellow">#FFEE93</color>
+    <color name="pastel_mint">#A8E6CF</color>
+    <color name="pastel_lavender">#DED2F9</color>
 </resources>
