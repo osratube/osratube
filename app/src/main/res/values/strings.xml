@@ -2,6 +2,9 @@
 <resources>
     <string name="app_name">OsraTube</string>
 
+<string name="preset_nasa">NASA Channel</string>
+<string name="preset_teded">TED-Ed Channel</string>
+
     <!-- Profile Picker -->
     <string name="welcome_title">Welcome to OsraTube!</string>
     <string name="welcome_subtitle">Choose your profile to begin the adventure:</string>
@@ -131,4 +134,24 @@
     <string name="dad_search_title">YouTube Search</string>
     <string name="dad_search_placeholder">Search for any video or channel on YouTube…</string>
     <string name="dad_search_empty_hint">Search for videos to watch freely</string>
+<string name="app_language_title">App Language</string>
+    <string name="select_language_title">Select Language</string>
+<!-- Onboarding Wizard -->
+    <string name="onboarding_welcome_tagline">A safe app for your kids, you choose the channels and they only watch what you approve.</string>
+    <string name="onboarding_start">Start</string>
+    <string name="onboarding_pin_title">Create Parent PIN</string>
+    <string name="onboarding_pin_subtitle">Protects your settings so kids can\'t change them.</string>
+    <string name="onboarding_pin_confirm">Confirm PIN</string>
+    <string name="onboarding_pin_mismatch">PINs do not match, try again.</string>
+    <string name="onboarding_child_title">Add Your First Child</string>
+    <string name="onboarding_child_name_hint">Child Name</string>
+    <string name="onboarding_channel_title">Approve First Channel</string>
+    <string name="onboarding_channel_subtitle">Search or select a preset channel to start with:</string>
+    <string name="preset_quran">Quran for Kids</string>
+    <string name="preset_nasheed">Kids Nasheeds</string>
+    <string name="preset_edu">Educational Cartoons</string>
+    <string name="btn_skip">Skip</string>
+    <string name="btn_next">Next</string>
+    <string name="onboarding_success_title">Your Child\'s World is Ready &amp; Safe!</string>
+    <string name="onboarding_success_btn">Let\'s Go!</string>
 </resources>

@@ -2,22 +2,23 @@ package com.osratube
 
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.osratube.core.navigation.AppScreenState
-import com.osratube.data.entity.AllowedChannel
-import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.AppDatabase
+import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.security.PinManager
 import com.osratube.extractor.AppDownloader
 import com.osratube.ui.screens.child.ChildHomeScreen
+import com.osratube.ui.screens.onboarding.OnboardingFlow
 import com.osratube.ui.screens.parent.ParentDashboardScreen
 import com.osratube.ui.screens.picker.ProfilePickerScreen
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
@@ -31,7 +32,8 @@ import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -40,6 +42,7 @@ class MainActivity : ComponentActivity() {
         val pinManager = PinManager(this)
         val sponsorBlockManager = SponsorBlockManager(this)
         val timeLimitManager = TimeLimitManager(this)
+        val onboardingManager = OnboardingManager(this)
 
         setContent {
             OsraTubeTheme {
@@ -51,7 +54,8 @@ class MainActivity : ComponentActivity() {
                         database = database,
                         pinManager = pinManager,
                         sponsorBlockManager = sponsorBlockManager,
-                        timeLimitManager = timeLimitManager
+                        timeLimitManager = timeLimitManager,
+                        onboardingManager = onboardingManager
                     )
                 }
             }
@@ -64,43 +68,41 @@ fun AppRoot(
     database: AppDatabase,
     pinManager: PinManager,
     sponsorBlockManager: SponsorBlockManager,
-    timeLimitManager: TimeLimitManager
+    timeLimitManager: TimeLimitManager,
+    onboardingManager: OnboardingManager
 ) {
     val channelDao = database.channelDao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
     val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
-    var activeProfileId by remember { mutableStateOf<String?>(null) }
-    var currentScreen by remember { mutableStateOf(AppScreenState.PROFILE_PICKER) }
+    var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // تذكر الشاشة التي انطلق منها المشغل للرجوع إليها بدقة
-    var returnScreenAfterPlayer by remember { mutableStateOf(AppScreenState.PROFILE_PICKER) }
+    // إذا لم يكتمل المعالج، نعرضه أولاً
+    var currentScreen by rememberSaveable {
+        mutableStateOf(
+            if (!onboardingManager.isCompleted()) AppScreenState.ONBOARDING
+            else AppScreenState.PROFILE_PICKER
+        )
+    }
+
+    var returnScreenAfterPlayer by rememberSaveable { mutableStateOf(AppScreenState.PROFILE_PICKER) }
 
     val activeProfile = remember(profiles, activeProfileId) {
         profiles.find { it.id == activeProfileId } ?: profiles.firstOrNull()
     }
 
     var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
-    var selectedChannelUrl by remember { mutableStateOf("") }
-    var isDadPlayingVideo by remember { mutableStateOf(false) }
+    var selectedChannelUrl by rememberSaveable { mutableStateOf("") }
+    var isDadPlayingVideo by rememberSaveable { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            if (channelDao.getProfilesCount() == 0) {
-                val p1 = ChildProfile(id = "child_1", name = "لينا", dailyLimitMinutes = 0)
-                val p2 = ChildProfile(id = "child_2", name = "أحمد", dailyLimitMinutes = 0)
-                val p3 = ChildProfile(id = "child_3", name = "سارة", dailyLimitMinutes = 30)
-
-                channelDao.insertProfile(p1)
-                channelDao.insertProfile(p2)
-                channelDao.insertProfile(p3)
-
-                channelDao.insertChannel(AllowedChannel(profileId = p1.id, channelId = "NASA", channelName = "NASA", channelUrl = "https://www.youtube.com/@NASA"))
-                channelDao.insertChannel(AllowedChannel(profileId = p2.id, channelId = "TEDEd", channelName = "TED-Ed", channelUrl = "https://www.youtube.com/@TEDEd"))
-                channelDao.insertChannel(AllowedChannel(profileId = p2.id, channelId = "NASA", channelName = "NASA", channelUrl = "https://www.youtube.com/@NASA"))
-                channelDao.insertChannel(AllowedChannel(profileId = p3.id, channelId = "NASA", channelName = "NASA", channelUrl = "https://www.youtube.com/@NASA"))
-            }
+    // عند تبديل اللغة يتم إعادة بناء الـ Activity، وبما أن selectedVideo غير قابل للحفظ
+    // فقد يصبح null بينما currentScreen ما زال VIDEO_PLAYER، فنرجع لشاشة آمنة.
+    LaunchedEffect(currentScreen, selectedVideo) {
+        if (currentScreen == AppScreenState.VIDEO_PLAYER && selectedVideo == null) {
+            currentScreen =
+                if (isDadPlayingVideo) AppScreenState.PARENT_DASHBOARD
+                else AppScreenState.CHILD_FEED
         }
     }
 
@@ -134,6 +136,18 @@ fun AppRoot(
     }
 
     when (currentScreen) {
+        AppScreenState.ONBOARDING -> {
+            OnboardingFlow(
+                channelDao = channelDao,
+                pinManager = pinManager,
+                onboardingManager = onboardingManager,
+                onFinished = { firstChildId ->
+                    activeProfileId = firstChildId
+                    currentScreen = AppScreenState.CHILD_FEED
+                }
+            )
+        }
+
         AppScreenState.PROFILE_PICKER -> {
             ProfilePickerScreen(
                 profiles = profiles,
