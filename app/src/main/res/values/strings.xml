@@ -2,8 +2,8 @@
 <resources>
     <string name="app_name">OsraTube</string>
 
-<string name="preset_nasa">NASA Channel</string>
-<string name="preset_teded">TED-Ed Channel</string>
+    <string name="preset_nasa">NASA Channel</string>
+    <string name="preset_teded">TED-Ed Channel</string>
 
     <!-- Profile Picker -->
     <string name="welcome_title">Welcome to OsraTube!</string>
@@ -76,11 +76,11 @@
     <string name="btn_unblock">Unblock</string>
     <string name="daily_screen_time_title">Daily Screen Time</string>
     <string name="time_unlimited">Unlimited</string>
-    <string name="time_30_min">30m</string>
-    <string name="time_1_hour">1h</string>
-    <string name="time_2_hours">2h</string>
+    <string name="time_30_min">30 min</string>
+    <string name="time_1_hour">1 hour</string>
+    <string name="time_2_hours">2 hours</string>
     <string name="sponsorblock_title">SponsorBlock</string>
-    <string name="sponsorblock_subtitle">Automatically skip embedded product promotions</string>
+    <string name="sponsorblock_subtitle">Skip sponsor segments</string>
 
     <!-- Parent: Search Tab -->
     <string name="search_tab_title">Search</string>
@@ -104,18 +104,18 @@
     <string name="app_version_label">Version 0.1.0</string>
     <string name="pin_input_placeholder">Enter 4 to 6 digits</string>
     <string name="toast_pin_changed">New PIN saved successfully</string>
-<string name="nav_home">Home</string>
+    <string name="nav_home">Home</string>
     <string name="nav_exit">Exit</string>
     <string name="dad_feed_title">YouTube Explore</string>
     <string name="loading_suggestions">Loading suggestions…</string>
-<string name="btn_approve_channels">Approve Channels</string>
+    <string name="btn_approve_channels">Approve Channels</string>
     <string name="title_approve_channels">Approve Channels</string>
     <string name="search_placeholder_channels_videos">Search channels or videos</string>
     <string name="section_channels">Channels</string>
     <string name="section_videos">Videos</string>
     <string name="btn_add_short">+ Add</string>
     <string name="btn_block_this_video">Block this video</string>
-<!-- Exit Confirmation -->
+    <!-- Exit Confirmation -->
     <string name="dialog_exit_parent_title">Exit Parent Mode</string>
     <string name="dialog_exit_parent_message">Are you sure you want to exit to the children profile screen?</string>
     <string name="dialog_exit_parent_confirm">Exit</string>
@@ -130,13 +130,13 @@
     <string name="tab_search_add">Search &amp; Add</string>
     <string name="child_search_placeholder">Search for channels to approve or videos to block…</string>
     <string name="toast_channel_approved_for_child">Channel approved for %1$s</string>
-<!-- Dad Search Tab -->
+    <!-- Dad Search Tab -->
     <string name="dad_search_title">YouTube Search</string>
     <string name="dad_search_placeholder">Search for any video or channel on YouTube…</string>
     <string name="dad_search_empty_hint">Search for videos to watch freely</string>
-<string name="app_language_title">App Language</string>
+    <string name="app_language_title">App Language</string>
     <string name="select_language_title">Select Language</string>
-<!-- Onboarding Wizard -->
+    <!-- Onboarding Wizard -->
     <string name="onboarding_welcome_tagline">A safe app for your kids, you choose the channels and they only watch what you approve.</string>
     <string name="onboarding_start">Start</string>
     <string name="onboarding_pin_title">Create Parent PIN</string>
@@ -154,4 +154,32 @@
     <string name="btn_next">Next</string>
     <string name="onboarding_success_title">Your Child\'s World is Ready &amp; Safe!</string>
     <string name="onboarding_success_btn">Let\'s Go!</string>
+
+    <!-- Child details redesign -->
+    <string name="exit_parent_mode">Exit Parent Mode</string>
+    <string name="video_count_label">%1$d videos</string>
+    <string name="blocked_videos_title">Blocked videos</string>
+    <string name="watch_time_title">Watch time</string>
+    <string name="daily_limit_label">Daily limit</string>
+    <string name="time_custom">Custom</string>
+    <string name="watch_time_caption">A rest screen appears when time is up</string>
+    <string name="search_title">Search</string>
+    <string name="allow_search_label">Allow search</string>
+    <string name="allow_search_caption">Searches approved channels only</string>
+    <string name="profile_password_title">Profile password</string>
+    <string name="profile_password_label">Password for this profile</string>
+    <string name="change_password">Change password</string>
+    <string name="set_password_title">Set Profile Password</string>
+    <string name="password_hint">Password (4 digits)</string>
+    <string name="confirm_password_hint">Confirm password</string>
+    <string name="password_mismatch">Passwords do not match</string>
+    <string name="password_invalid_length">Password must be 4 digits</string>
+    <string name="password_saved">Password saved</string>
+    <string name="password_removed">Password removed</string>
+    <string name="custom_limit_title">Custom daily limit</string>
+    <string name="custom_limit_hint">Minutes (1–1440)</string>
+    <string name="custom_limit_invalid">Enter a number between 1 and 1440</string>
+    <string name="already_blocked">Already blocked</string>
+    <string name="search_videos_hint">Search videos</string>
+    <string name="no_search_results">No videos match your search</string>
 </resources>

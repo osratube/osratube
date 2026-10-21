@@ -109,7 +109,7 @@ fun AppRoot(
     fun onAttemptPlayVideo(video: StreamInfoItem, currentChannelUrl: String) {
         val profile = activeProfile ?: return
 
-        if (timeLimitManager.hasReachedLimit(profile.id, profile.dailyLimitMinutes)) {
+        if (timeLimitManager.hasReachedLimit(profile.id, profile.dailyLimitMinutes, profile.timeLimitEnabled)) {
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
         }
