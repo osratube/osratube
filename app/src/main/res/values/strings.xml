@@ -42,6 +42,16 @@
     <string name="forward_10">10 ↻</string>
     <string name="fullscreen">Fullscreen</string>
     <string name="close">Close</string>
+    <string name="child_profile_label">Child profile</string>
+    <string name="nav_favorites">Saved</string>
+    <string name="nav_profile">Profile</string>
+    <string name="favorites_title">Favorites</string>
+    <string name="favorites_empty">No saved videos yet. Tap the heart on a video to save it here.</string>
+    <string name="search_prompt">Search approved channels</string>
+    <string name="search_not_allowed">Search is disabled for this profile.</string>
+    <string name="search_failed">Search failed. Please try again.</string>
+    <string name="like">Like</string>
+    <string name="liked">Liked</string>
 
     <!-- Time Over Screen -->
     <string name="time_over_title">Screen Time is Over</string>
@@ -182,4 +192,27 @@
     <string name="already_blocked">Already blocked</string>
     <string name="search_videos_hint">Search videos</string>
     <string name="no_search_results">No videos match your search</string>
+
+    <!-- Channel screen -->
+    <string name="channel_title">Channel</string>
+    <string name="latest_videos">Latest videos</string>
+    <string name="playlists_title">Playlists</string>
+    <string name="no_playlist_videos">No videos in this playlist</string>
+    <string name="loading_more">Loading more</string>
+    <string name="load_more">Load more</string>
+    <string name="choose_child_title">Choose a child</string>
+    <string name="choose_child_message">Select the child this action applies to.</string>
+    <string name="no_children_available">No child profiles yet.</string>
+    <string name="channel_access_denied">This channel is not approved for this child.</string>
+    <string name="channel_load_failed">Could not load this channel.</string>
+    <string name="no_channel_videos">No videos available for this channel.</string>
+    <string name="videos_tab">Videos</string>
+    <string name="play_all">Play all</string>
+    <string name="favorites_playlists_empty">No saved playlists yet. Tap the heart on a playlist to save it.</string>
+    <string name="no_channel_playlists">No playlists on this channel</string>
+    <string name="suggestions_title">Suggestions</string>
+    <string name="current_playlist_title">Current playlist</string>
+    <string name="now_playing">Now playing</string>
+    <string name="previous_video">Previous video</string>
+    <string name="next_video">Next video</string>
 </resources>
