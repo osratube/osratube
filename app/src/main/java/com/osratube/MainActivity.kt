@@ -7,25 +7,33 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import com.osratube.core.navigation.AppScreenState
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
+import com.osratube.core.util.findActivity
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.repository.ChildFeedSyncCoordinator
+import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
 import com.osratube.extractor.AppDownloader
 import com.osratube.ui.screens.channel.ChannelScreen
 import com.osratube.ui.screens.channel.ChannelScreenMode
 import com.osratube.ui.screens.child.ChildBottomBar
+import com.osratube.ui.screens.child.ChildHomeState
 import com.osratube.ui.screens.child.ChildShellScreen
 import com.osratube.ui.screens.child.ChildTab
 import com.osratube.ui.screens.onboarding.OnboardingFlow
@@ -83,8 +91,10 @@ fun AppRoot(
     onboardingManager: OnboardingManager
 ) {
     val channelDao = database.channelDao()
+    val videoLibraryDao = database.videoLibraryDao()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
 
     val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
     var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -103,7 +113,54 @@ fun AppRoot(
         profiles.find { it.id == activeProfileId } ?: profiles.firstOrNull()
     }
 
+    val childHomeState = remember(activeProfile?.id) {
+        activeProfile?.let { profile ->
+            val feedStore = RoomChildFeedStore(channelDao, videoLibraryDao)
+            ChildHomeState(
+                profileId = profile.id,
+                store = feedStore,
+                coordinator = ChildFeedSyncCoordinator(feedStore),
+                scope = scope
+            )
+        }
+    }
+    val childHomeGridState = rememberLazyGridState()
+    var refreshFeedOnResume by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val owner = lifecycleOwner
+        if (owner == null) {
+            onDispose { }
+        } else {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    refreshFeedOnResume = true
+                }
+            }
+            owner.lifecycle.addObserver(observer)
+            onDispose { owner.lifecycle.removeObserver(observer) }
+        }
+    }
+
+    LaunchedEffect(childHomeState, currentScreen, refreshFeedOnResume) {
+        if (currentScreen == AppScreenState.CHILD_FEED) {
+            val state = childHomeState ?: return@LaunchedEffect
+            val force = refreshFeedOnResume
+            refreshFeedOnResume = false
+            state.start(force)
+        }
+    }
+
+    DisposableEffect(childHomeState) {
+        onDispose { childHomeState?.close() }
+    }
+
+    LaunchedEffect(activeProfile?.id) {
+        childHomeGridState.scrollToItem(0)
+    }
+
     var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
+    var selectedVideoPositionMs by remember { mutableStateOf(0L) }
     var selectedChannelUrl by rememberSaveable { mutableStateOf("") }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
@@ -119,6 +176,7 @@ fun AppRoot(
     // فقد يصبح null بينما currentScreen ما زال VIDEO_PLAYER، فنرجع لشاشة آمنة.
     LaunchedEffect(currentScreen, selectedVideo) {
         if (currentScreen == AppScreenState.VIDEO_PLAYER && selectedVideo == null) {
+            selectedVideoPositionMs = 0L
             selectedChannelTarget = null
             selectedPlaylist = null
             selectedPlaylistHeader = null
@@ -152,6 +210,7 @@ fun AppRoot(
             withContext(Dispatchers.Main) {
                 if (isAllowed) {
                     selectedVideo = video
+                    selectedVideoPositionMs = 0L
                     selectedChannelUrl = currentChannelUrl
                     isDadPlayingVideo = false
                     returnScreenAfterPlayer = returnScreen
@@ -195,6 +254,7 @@ fun AppRoot(
         val selected = queue[index]
         playlistQueueIndex = index
         selectedVideo = selected.toStreamInfoItem()
+        selectedVideoPositionMs = 0L
         selectedChannelUrl = selected.channelUrl.ifBlank {
             selectedPlaylistHeader?.channelUrl.orEmpty()
         }
@@ -250,6 +310,7 @@ fun AppRoot(
                 if (selected != null) {
                     playlistQueueIndex = index
                     selectedVideo = selected.toStreamInfoItem()
+                    selectedVideoPositionMs = 0L
                     selectedChannelUrl = selected.channelUrl.ifBlank {
                         playlistHeader?.channelUrl.orEmpty()
                     }
@@ -302,7 +363,9 @@ fun AppRoot(
                 selectedTab = selectedChildTab,
                 onTabSelected = { selectedChildTab = it },
                 channelDao = channelDao,
-                videoLibraryDao = database.videoLibraryDao(),
+                videoLibraryDao = videoLibraryDao,
+                homeState = childHomeState,
+                homeGridState = childHomeGridState,
                 activeProfile = activeProfile,
                 onSwitchAccount = { currentScreen = AppScreenState.PROFILE_PICKER },
                 onVideoClick = { video, channelUrl ->
@@ -445,9 +508,12 @@ fun AppRoot(
                     activeProfile = if (isDadPlayingVideo) null else activeProfile,
                     sponsorBlockManager = sponsorBlockManager,
                     timeLimitManager = timeLimitManager,
+                    initialPositionMs = selectedVideoPositionMs,
+                    onPlaybackPositionChanged = { selectedVideoPositionMs = it },
                     onSelectSuggestedVideo = { nextVideo, nextChannelUrl ->
                         playlistQueue = emptyList()
                         selectedVideo = nextVideo
+                        selectedVideoPositionMs = 0L
                         selectedChannelUrl = nextChannelUrl
                     },
                     onTimeLimitReached = {
@@ -491,6 +557,7 @@ fun AppRoot(
                     },
                     onClose = {
                         selectedVideo = null
+                        selectedVideoPositionMs = 0L
                         playlistQueue = emptyList()
                         currentScreen = returnScreenAfterPlayer
                     }
@@ -513,6 +580,7 @@ fun AppRoot(
                 onSelectVideoToWatch = { video, url ->
                     playlistQueue = emptyList()
                     selectedVideo = video
+                    selectedVideoPositionMs = 0L
                     selectedChannelUrl = url
                     isDadPlayingVideo = true
                     returnScreenAfterPlayer = AppScreenState.PARENT_DASHBOARD
