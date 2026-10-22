@@ -36,6 +36,20 @@
     <string name="quality_title">Quality</string>
     <string name="quality_auto">Auto</string>
     <string name="quality_auto_only">Only auto quality available for this video</string>
+    <string name="loop_video">Loop video</string>
+    <string name="player_settings_title">Player settings</string>
+    <string name="playback_speed_title">Playback speed</string>
+    <string name="audio_track_title">Audio track</string>
+    <string name="audio_track_original">Original</string>
+    <string name="captions_title">Captions</string>
+    <string name="captions_off">Off</string>
+    <string name="captions_auto">Auto</string>
+    <string name="captions_unavailable">No captions for this video</string>
+    <string name="sleep_timer_title">Sleep timer</string>
+    <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_minutes">%1$d min</string>
+    <string name="sleep_timer_remaining">%1$s left</string>
+    <string name="sleep_timer_finished">Sleep timer finished</string>
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="rewind_10">↺ 10</string>
@@ -81,6 +95,13 @@
     <string name="tab_approved">Approved</string>
     <string name="tab_blocked">Blocked</string>
     <string name="tab_time_safety">Time &amp; Safety</string>
+    <string name="tab_controls">Controls</string>
+    <string name="content_language_title">Content language</string>
+    <string name="show_original_titles_label">Show video titles in their original language</string>
+    <string name="show_original_titles_caption">When off, titles use the app language. Video descriptions stay original.</string>
+    <string name="video_description_title">Video description</string>
+    <string name="video_description_empty">No description available for this video.</string>
+    <string name="video_description_failed">Couldn\'t load the video description.</string>
     <string name="no_approved_channels_child">No approved channels yet for this child.</string>
     <string name="no_blocked_videos_child">No blocked videos for this child.</string>
     <string name="btn_remove">Remove</string>
@@ -168,6 +189,7 @@
 
     <!-- Child details redesign -->
     <string name="exit_parent_mode">Exit Parent Mode</string>
+    <string name="logout_child_mode">Logout Child</string>
     <string name="video_count_label">%1$d videos</string>
     <string name="blocked_videos_title">Blocked videos</string>
     <string name="watch_time_title">Watch time</string>

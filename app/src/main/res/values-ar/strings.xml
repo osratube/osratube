@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أسرتيوب</string>
+
+    <string name="preset_nasa">قناة ناسا الفضائية (NASA)</string>
+    <string name="preset_teded">قناة تيد إد التعليمية (TED-Ed)</string>
+
+    <!-- Profile Picker -->
+    <string name="welcome_title">أهلاً بكم في أسرتيوب!</string>
+    <string name="welcome_subtitle">اختر حسابك للبدء في المغامرة:</string>
+    <string name="approved_channels_count">%1$d قنوات معتمدة</string>
+    <string name="settings_icon_desc">الإعدادات</string>
+
+    <!-- PIN Screen -->
+    <string name="enter_pin_title">أدخل الرقم السري</string>
+    <string name="pin_incorrect">رقم سري غير صحيح</string>
+    <string name="pin_lockout">تم إيقاف المحاولات مؤقتاً، انتظر 30 ثانية</string>
+    <string name="cancel">إلغاء</string>
+    <string name="back">رجوع</string>
+
+    <!-- Child Feed -->
+    <string name="switch_account">تغيير الحساب</string>
+    <string name="loading_feed">جاري تحضير الفيديوهات الممتعة…</string>
+    <string name="no_approved_channels">لا توجد قنوات معتمدة بعد لهذا الملف الشخصي.\nيرجى مراجعة ولي الأمر لإضافة قنوات.</string>
+    <string name="no_videos_available">لم يتم العثور على فيديوهات عادية في قنواتك المعتمدة.</string>
+    <string name="retry">إعادة المحاولة 🔄</string>
+    <string name="registered_channels_info">القنوات المسجلة: %1$s\nولكن لم يعثر على فيديوهات عادية فيها.</string>
+    <string name="error_prefix">خطأ: %1$s</string>
+    <string name="feed_load_failed">تعذر تحميل الفيديوهات:\n%1$s</string>
+
+    <!-- Video Player -->
+    <string name="loading_video">جاري تشغيل الفيديو…</string>
+    <string name="no_stream_available">لا يوجد مسار بث متاح</string>
+    <string name="video_playback_failed">فشل تشغيل الفيديو، يرجى المحاولة لاحقاً</string>
+    <string name="sponsorblock_skipped">تم تخطي فقرة رعاية إعلانية ⚡</string>
+    <string name="quality_title">الجودة</string>
+    <string name="quality_auto">تلقائي</string>
+    <string name="quality_auto_only">جودة تلقائية فقط متاحة لهذا الفيديو</string>
+    <string name="loop_video">تكرار الفيديو</string>
+    <string name="player_settings_title">إعدادات المشغل</string>
+    <string name="playback_speed_title">سرعة التشغيل</string>
+    <string name="audio_track_title">مسار الصوت</string>
+    <string name="audio_track_original">الصوت الأصلي</string>
+    <string name="captions_title">الترجمة</string>
+    <string name="captions_off">إيقاف</string>
+    <string name="captions_auto">تلقائي</string>
+    <string name="captions_unavailable">لا توجد ترجمة لهذا الفيديو</string>
+    <string name="sleep_timer_title">مؤقت النوم</string>
+    <string name="sleep_timer_off">إيقاف</string>
+    <string name="sleep_timer_minutes">%1$d دقيقة</string>
+    <string name="sleep_timer_remaining">متبقي %1$s</string>
+    <string name="sleep_timer_finished">انتهى مؤقت النوم</string>
+    <string name="play">تشغيل</string>
+    <string name="pause">إيقاف مؤقت</string>
+    <string name="rewind_10">↺ 10</string>
+    <string name="forward_10">10 ↻</string>
+    <string name="fullscreen">ملء الشاشة</string>
+    <string name="close">إغلاق</string>
+    <string name="replay">إعادة التشغيل</string>
+    <string name="child_profile_label">ملف الطفل</string>
+    <string name="nav_favorites">المحفوظات</string>
+    <string name="nav_profile">حسابي</string>
+    <string name="favorites_title">المفضلة</string>
+    <string name="favorites_empty">لا توجد فيديوهات محفوظة بعد. اضغط على القلب في أي فيديو لحفظه هنا.</string>
+    <string name="search_prompt">ابحث داخل القنوات المعتمدة</string>
+    <string name="search_not_allowed">البحث غير مفعّل لهذا الملف.</string>
+    <string name="search_failed">تعذر البحث. حاول مرة أخرى.</string>
+    <string name="like">إعجاب</string>
+    <string name="liked">تم الإعجاب</string>
+
+    <!-- Time Over Screen -->
+    <string name="time_over_title">انتهى وقت المشاهدة</string>
+    <string name="time_over_subtitle">ارتح قليلاً وسنلتقي لاحقاً</string>
+    <string name="time_over_button">العودة لاختيار الحساب</string>
+    <string name="time_over_dialog_text">أحسنت اليوم! لقد استهلكت وقت الشاشة المخصص لك. حان وقت الراحة أو ممارسة أنشطة أخرى.</string>
+    <string name="ok">حسناً</string>
+    <string name="daily_limit_reached">انتهى وقت المشاهدة اليومي المخصص لك! 🌙</string>
+    <string name="whitelist_violation">ممنوع: هذا المحتوى خارج القائمة المعتمدة!</string>
+
+    <!-- Parent Dashboard Navigation -->
+    <string name="parent_dashboard_title">لوحة تحكم ولي الأمر 🔒</string>
+    <string name="nav_children">الأطفال</string>
+    <string name="nav_search">البحث</string>
+    <string name="nav_settings">الإعدادات</string>
+    <string name="exit">خروج</string>
+
+    <!-- Parent: Children Tab -->
+    <string name="children_tab_title">الأطفال</string>
+    <string name="btn_add_child">+ إضافة طفل</string>
+    <string name="dialog_add_child_title">إضافة ملف طفل جديد</string>
+    <string name="child_name_placeholder">مثال: يوسف</string>
+    <string name="save">حفظ</string>
+
+    <!-- Parent: Child Details Screen -->
+    <string name="tab_approved">المعتمدة</string>
+    <string name="tab_blocked">المحظورة</string>
+    <string name="tab_time_safety">الوقت والأمان</string>
+    <string name="tab_controls">التحكم</string>
+    <string name="content_language_title">لغة المحتوى</string>
+    <string name="show_original_titles_label">عرض عناوين الفيديوهات بلغتها الأصلية</string>
+    <string name="show_original_titles_caption">عند الإيقاف، تُعرض العناوين بلغة التطبيق. تبقى أوصاف الفيديوهات بلغتها الأصلية.</string>
+    <string name="video_description_title">وصف الفيديو</string>
+    <string name="video_description_empty">لا يوجد وصف متاح لهذا الفيديو.</string>
+    <string name="video_description_failed">تعذّر تحميل وصف الفيديو.</string>
+    <string name="no_approved_channels_child">لا توجد قنوات معتمدة بعد لهذا الطفل.</string>
+    <string name="no_blocked_videos_child">لا توجد فيديوهات محظورة لهذا الطفل.</string>
+    <string name="btn_remove">إزالة</string>
+    <string name="btn_unblock">إلغاء الحظر</string>
+    <string name="daily_screen_time_title">وقت المشاهدة اليومي</string>
+    <string name="time_unlimited">بدون حد</string>
+    <string name="time_30_min">30 دقيقة</string>
+    <string name="time_1_hour">ساعة</string>
+    <string name="time_2_hours">ساعتان</string>
+    <string name="sponsorblock_title">SponsorBlock</string>
+    <string name="sponsorblock_subtitle">تخطي فقرات الرعاية</string>
+
+    <!-- Parent: Search Tab -->
+    <string name="search_tab_title">البحث</string>
+    <string name="search_placeholder">ابحث عن قناة أو فيديو…</string>
+    <string name="search_btn">بحث</string>
+    <string name="approve_for_prefix">اعتماد لـ: </string>
+    <string name="search_empty_hint">اكتب اسم أي قناة أو كرتون للاعتماد</string>
+    <string name="search_no_results">لم يتم العثور على نتائج</string>
+    <string name="subscribers_count">%1$s مشترك</string>
+    <string name="btn_approve">+ اعتماد</string>
+    <string name="btn_approved">✔ معتمدة</string>
+    <string name="btn_block_video">🚫 حظر</string>
+    <string name="toast_channel_approved">تم اعتماد قناة %1$s لـ %2$s</string>
+    <string name="toast_video_blocked">تم حظر هذا الفيديو لـ %1$s</string>
+
+    <!-- Parent: General Settings Tab -->
+    <string name="settings_tab_title">الإعدادات</string>
+    <string name="change_pin_title">تغيير الرقم السري</string>
+    <string name="default_quality_title">الجودة الافتراضية</string>
+    <string name="about_app_title">حول التطبيق</string>
+    <string name="app_version_label">الإصدار 0.1.0</string>
+    <string name="pin_input_placeholder">أدخل 4 إلى 6 أرقام</string>
+    <string name="toast_pin_changed">تم حفظ الرقم السري الجديد</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_exit">خروج</string>
+    <string name="dad_feed_title">استكشاف يوتيوب</string>
+    <string name="loading_suggestions">جاري تحميل المقترحات…</string>
+    <string name="btn_approve_channels">اعتماد القنوات</string>
+    <string name="title_approve_channels">اعتماد القنوات</string>
+    <string name="search_placeholder_channels_videos">ابحث عن قنوات أو فيديوهات</string>
+    <string name="section_channels">القنوات</string>
+    <string name="section_videos">الفيديوهات</string>
+    <string name="btn_add_short">+ إضافة</string>
+    <string name="btn_block_this_video">حظر هذا الفيديو</string>
+    <!-- Exit Confirmation -->
+    <string name="dialog_exit_parent_title">خروج من وضع ولي الأمر</string>
+    <string name="dialog_exit_parent_message">هل أنت متأكد من الخروج إلى شاشة اختيار الأطفال؟</string>
+    <string name="dialog_exit_parent_confirm">خروج</string>
+
+    <!-- Delete Child Confirmation -->
+    <string name="dialog_delete_child_title">حذف ملف الطفل</string>
+    <string name="dialog_delete_child_message">هل أنت متأكد من حذف ملف %1$s؟ سيتم حذف جميع القنوات المعتمدة له أيضاً.</string>
+    <string name="btn_delete">حذف</string>
+
+    <!-- Child Management Screen -->
+    <string name="manage_child_title">إدارة (%1$s)</string>
+    <string name="tab_search_add">بحث واعتماد</string>
+    <string name="child_search_placeholder">ابحث عن قناة لاعتمادها أو فيديو لحظره…</string>
+    <string name="toast_channel_approved_for_child">تم اعتماد القناة لـ %1$s</string>
+    <!-- Dad Search Tab -->
+    <string name="dad_search_title">بحث يوتيوب</string>
+    <string name="dad_search_placeholder">ابحث عن أي فيديو أو قناة في يوتيوب…</string>
+    <string name="dad_search_empty_hint">ابحث عن فيديوهات لمشاهدتها بحرية</string>
+    <string name="app_language_title">لغة التطبيق</string>
+    <string name="select_language_title">اختر لغة التطبيق</string>
+    <!-- Onboarding Wizard -->
+    <string name="onboarding_welcome_tagline">تطبيق آمن لأطفالك، أنت تختار القنوات وهم يشاهدون فقط ما تعتمده.</string>
+    <string name="onboarding_start">ابدأ</string>
+    <string name="onboarding_pin_title">إنشاء الرقم السري للأب</string>
+    <string name="onboarding_pin_subtitle">يحمي إعداداتك فلا يغيّرها الأطفال.</string>
+    <string name="onboarding_pin_confirm">تأكيد الرقم السري</string>
+    <string name="onboarding_pin_mismatch">الرقمان غير متطابقين، حاول مجدداً.</string>
+    <string name="onboarding_child_title">إضافة أول طفل</string>
+    <string name="onboarding_child_name_hint">اسم الطفل</string>
+    <string name="onboarding_channel_title">اعتماد أول قناة</string>
+    <string name="onboarding_channel_subtitle">ابحث أو اختر قناة مقترحة جاهزة للبدء:</string>
+    <string name="preset_quran">القرآن الكريم للأطفال</string>
+    <string name="preset_nasheed">أناشيد الأطفال</string>
+    <string name="preset_edu">كرتون تعليمي</string>
+    <string name="btn_skip">لاحقاً</string>
+    <string name="btn_next">التالي</string>
+    <string name="onboarding_success_title">عالم طفلك أصبح جاهزاً وآمناً!</string>
+    <string name="onboarding_success_btn">هيا بنا!</string>
+
+    <!-- Child details redesign -->
+    <string name="exit_parent_mode">خروج من وضع ولي الأمر</string>
+    <string name="logout_child_mode">تسجيل خروج الطفل</string>
+    <string name="video_count_label">%1$d فيديو</string>
+    <string name="blocked_videos_title">الفيديوهات المحظورة</string>
+    <string name="watch_time_title">وقت المشاهدة</string>
+    <string name="daily_limit_label">الحد اليومي</string>
+    <string name="time_custom">مخصص</string>
+    <string name="watch_time_caption">تظهر شاشة راحة عند انتهاء الوقت</string>
+    <string name="search_title">البحث</string>
+    <string name="allow_search_label">السماح بالبحث</string>
+    <string name="allow_search_caption">يبحث في القنوات المعتمدة فقط</string>
+    <string name="profile_password_title">كلمة سر الملف</string>
+    <string name="profile_password_label">كلمة سر لهذا الملف</string>
+    <string name="change_password">تغيير كلمة السر</string>
+    <string name="set_password_title">تعيين كلمة سر الملف</string>
+    <string name="password_hint">كلمة السر (4 أرقام)</string>
+    <string name="confirm_password_hint">تأكيد كلمة السر</string>
+    <string name="password_mismatch">كلمتا السر غير متطابقتين</string>
+    <string name="password_invalid_length">كلمة السر يجب أن تكون 4 أرقام</string>
+    <string name="password_saved">تم حفظ كلمة السر</string>
+    <string name="password_removed">تمت إزالة كلمة السر</string>
+    <string name="custom_limit_title">حد يومي مخصص</string>
+    <string name="custom_limit_hint">الدقائق (1–1440)</string>
+    <string name="custom_limit_invalid">أدخل رقماً بين 1 و1440</string>
+    <string name="already_blocked">محظور بالفعل</string>
+    <string name="search_videos_hint">ابحث في الفيديوهات</string>
+    <string name="no_search_results">لا توجد فيديوهات تطابق بحثك</string>
+
+    <!-- Channel screen -->
+    <string name="channel_title">قناة</string>
+    <string name="latest_videos">أحدث الفيديوهات</string>
+    <string name="playlists_title">قوائم التشغيل</string>
+    <string name="no_playlist_videos">لا توجد فيديوهات في قائمة التشغيل</string>
+    <string name="loading_more">جارٍ تحميل المزيد</string>
+    <string name="load_more">تحميل المزيد</string>
+    <string name="choose_child_title">اختر طفلاً</string>
+    <string name="choose_child_message">اختر الطفل الذي ينطبق عليه هذا الإجراء.</string>
+    <string name="no_children_available">لا توجد ملفات أطفال بعد.</string>
+    <string name="channel_access_denied">هذه القناة غير معتمدة لهذا الطفل.</string>
+    <string name="channel_load_failed">تعذّر تحميل هذه القناة.</string>
+    <string name="no_channel_videos">لا توجد فيديوهات متاحة لهذه القناة.</string>
+    <string name="videos_tab">الفيديوهات</string>
+    <string name="play_all">تشغيل الكل</string>
+    <string name="favorites_playlists_empty">لا توجد قوائم تشغيل محفوظة بعد. اضغط على القلب في قائمة تشغيل لحفظها.</string>
+    <string name="no_channel_playlists">لا توجد قوائم تشغيل في هذه القناة</string>
+    <string name="suggestions_title">المقترحات</string>
+    <string name="current_playlist_title">قائمة التشغيل</string>
+    <string name="now_playing">يعمل الآن</string>
+    <string name="previous_video">الفيديو السابق</string>
+    <string name="next_video">الفيديو التالي</string>
+</resources>

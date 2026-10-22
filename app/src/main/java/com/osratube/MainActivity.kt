@@ -19,13 +19,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.osratube.core.navigation.AppScreenState
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
+import com.osratube.core.util.LocaleHelper
 import com.osratube.core.util.findActivity
 import com.osratube.data.local.AppDatabase
+import com.osratube.data.local.MetadataLocaleManager
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
@@ -43,6 +46,7 @@ import com.osratube.ui.screens.onboarding.OnboardingFlow
 import com.osratube.ui.screens.parent.ParentDashboardScreen
 import com.osratube.ui.screens.picker.ProfilePickerScreen
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
+import com.osratube.ui.components.LocalShowOriginalTitles
 import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
 import com.osratube.ui.screens.timeover.TimeOverScreen
@@ -52,6 +56,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 class MainActivity : AppCompatActivity() {
@@ -59,8 +64,17 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        NewPipe.init(AppDownloader.init())
+        NewPipe.init(
+            AppDownloader.init(),
+            Localization(LocaleHelper.getCurrentLanguageCode())
+        )
         val database = AppDatabase.getDatabase(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            MetadataLocaleManager.ensureCurrentLocale(
+                applicationContext,
+                database.videoLibraryDao()
+            )
+        }
         val pinManager = PinManager(this)
         val sponsorBlockManager = SponsorBlockManager(this)
         val timeLimitManager = TimeLimitManager(this)
@@ -352,6 +366,15 @@ fun AppRoot(
                 currentScreen == AppScreenState.PLAYLIST
         )
 
+    val showOriginalTitles = if (
+        currentScreen == AppScreenState.PARENT_DASHBOARD || isDadPlayingVideo
+    ) {
+        true
+    } else {
+        activeProfile?.showOriginalTitles ?: true
+    }
+
+    CompositionLocalProvider(LocalShowOriginalTitles provides showOriginalTitles) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (playerSessionVisible) {
             val video = selectedVideo!!
@@ -652,6 +675,7 @@ fun AppRoot(
                 )
             }
         }
+    }
     }
 }
 

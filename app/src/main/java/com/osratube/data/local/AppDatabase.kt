@@ -1,0 +1,252 @@
+package com.osratube.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.osratube.data.entity.AllowedChannel
+import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChannelSyncState
+import com.osratube.data.entity.ChannelVideo
+import com.osratube.data.entity.ChildProfile
+import com.osratube.data.entity.FavoritePlaylist
+import com.osratube.data.entity.FavoriteVideo
+import com.osratube.data.entity.VideoMetadata
+import com.osratube.data.entity.WatchHistory
+
+@Database(
+    entities = [
+        ChildProfile::class,
+        AllowedChannel::class,
+        BlockedVideo::class,
+        ChannelVideo::class,
+        ChannelSyncState::class,
+        FavoriteVideo::class,
+        FavoritePlaylist::class,
+        VideoMetadata::class,
+        WatchHistory::class
+    ],
+    version = 8,
+    exportSchema = false
+)
+abstract class AppDatabase : RoomDatabase() {
+
+    abstract fun channelDao(): ChannelDao
+
+    abstract fun videoLibraryDao(): VideoLibraryDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE child_profiles ADD COLUMN timeLimitEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE child_profiles ADD COLUMN searchEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE child_profiles ADD COLUMN passwordEnabled INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE child_profiles ADD COLUMN pinHash TEXT")
+                db.execSQL("ALTER TABLE child_profiles ADD COLUMN pinSalt TEXT")
+                db.execSQL("ALTER TABLE allowed_channels ADD COLUMN videoCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE allowed_channels ADD COLUMN channelKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_allowed_channels_profileId_channelKey " +
+                        "ON allowed_channels (profileId, channelKey)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS channel_sync_state (
+                        channelKey TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        avatarUrl TEXT NOT NULL,
+                        lastFetchedAt INTEGER NOT NULL,
+                        nextAttemptAt INTEGER NOT NULL,
+                        consecutiveFailures INTEGER NOT NULL,
+                        lastError TEXT,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(channelKey)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS channel_videos (
+                        channelKey TEXT NOT NULL,
+                        videoId TEXT NOT NULL,
+                        videoUrl TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        publishedAtEpochMs INTEGER NOT NULL,
+                        uploadDateText TEXT,
+                        viewCount INTEGER NOT NULL,
+                        cachedAt INTEGER NOT NULL,
+                        PRIMARY KEY(channelKey, videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_channelKey " +
+                        "ON channel_videos (channelKey)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_channelKey_cachedAt " +
+                        "ON channel_videos (channelKey, cachedAt)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS favorite_videos (
+                        videoId TEXT NOT NULL,
+                        profileId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        savedAt INTEGER NOT NULL,
+                        PRIMARY KEY(videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_favorite_videos_profileId " +
+                        "ON favorite_videos (profileId)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS watch_history (
+                        videoId TEXT NOT NULL,
+                        profileId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        lastPositionMs INTEGER NOT NULL,
+                        lastWatchedAt INTEGER NOT NULL,
+                        PRIMARY KEY(videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_watch_history_profileId " +
+                        "ON watch_history (profileId)"
+                )
+            }
+        }
+
+
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS favorite_videos_new")
+                db.execSQL(
+                    """
+                    CREATE TABLE favorite_videos_new (
+                        videoId TEXT NOT NULL,
+                        profileId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        savedAt INTEGER NOT NULL,
+                        PRIMARY KEY(profileId, videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO favorite_videos_new (
+                        videoId, profileId, title, channelName, channelUrl,
+                        thumbnailUrl, durationSeconds, savedAt
+                    )
+                    SELECT
+                        videoId, profileId, title, channelName, channelUrl,
+                        thumbnailUrl, durationSeconds, savedAt
+                    FROM favorite_videos
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE favorite_videos")
+                db.execSQL("ALTER TABLE favorite_videos_new RENAME TO favorite_videos")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_favorite_videos_profileId " +
+                        "ON favorite_videos (profileId)"
+                )
+            }
+        }
+
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS favorite_playlists (
+                        playlistUrl TEXT NOT NULL,
+                        profileId TEXT NOT NULL,
+                        name TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        videoCount INTEGER NOT NULL,
+                        savedAt INTEGER NOT NULL,
+                        PRIMARY KEY(profileId, playlistUrl)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_favorite_playlists_profileId " +
+                        "ON favorite_playlists (profileId)"
+                )
+            }
+        }
+
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE child_profiles ADD COLUMN showOriginalTitles INTEGER NOT NULL DEFAULT 1"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS video_metadata (
+                        videoId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        fetchedAt INTEGER NOT NULL,
+                        PRIMARY KEY(videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("DELETE FROM channel_videos")
+                db.execSQL("DELETE FROM channel_sync_state")
+            }
+        }
+
+        fun getDatabase(context: Context): AppDatabase {
+            return INSTANCE ?: synchronized(this) {
+                val instance = Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "osratube_database"
+                )
+                .addMigrations(
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
+                )
+                .fallbackToDestructiveMigration()
+                .build()
+                INSTANCE = instance
+                instance
+            }
+        }
+    }
+}
