@@ -42,6 +42,7 @@
     <string name="forward_10">10 ↻</string>
     <string name="fullscreen">Fullscreen</string>
     <string name="close">Close</string>
+    <string name="replay">Replay</string>
     <string name="child_profile_label">Child profile</string>
     <string name="nav_favorites">Saved</string>
     <string name="nav_profile">Profile</string>

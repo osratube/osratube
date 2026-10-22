@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +13,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -160,7 +163,8 @@ fun AppRoot(
     }
 
     var selectedVideo by remember { mutableStateOf<StreamInfoItem?>(null) }
-    var selectedVideoPositionMs by remember { mutableStateOf(0L) }
+    val playbackPositions = remember { mutableMapOf<String, Long>() }
+    var isPlayerSessionActive by remember { mutableStateOf(false) }
     var selectedChannelUrl by rememberSaveable { mutableStateOf("") }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
@@ -172,18 +176,34 @@ fun AppRoot(
     var selectedChildTab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
     var isDadPlayingVideo by rememberSaveable { mutableStateOf(false) }
 
+    fun clearPlaybackSession() {
+        selectedVideo = null
+        isPlayerSessionActive = false
+        playbackPositions.clear()
+        playlistQueue = emptyList()
+        playlistQueueIndex = 0
+        selectedChannelReturnScreen = AppScreenState.CHILD_FEED
+        selectedPlaylistReturnScreen = AppScreenState.CHILD_FEED
+        isDadPlayingVideo = false
+    }
+
+    fun endPlayerSession() {
+        clearPlaybackSession()
+        selectedChannelTarget = null
+        selectedPlaylist = null
+        selectedPlaylistHeader = null
+        returnScreenAfterPlayer = AppScreenState.CHILD_FEED
+    }
+
     // عند تبديل اللغة يتم إعادة بناء الـ Activity، وبما أن selectedVideo غير قابل للحفظ
     // فقد يصبح null بينما currentScreen ما زال VIDEO_PLAYER، فنرجع لشاشة آمنة.
     LaunchedEffect(currentScreen, selectedVideo) {
         if (currentScreen == AppScreenState.VIDEO_PLAYER && selectedVideo == null) {
-            selectedVideoPositionMs = 0L
-            selectedChannelTarget = null
-            selectedPlaylist = null
-            selectedPlaylistHeader = null
-            playlistQueue = emptyList()
-            currentScreen =
+            val destination =
                 if (isDadPlayingVideo) AppScreenState.PARENT_DASHBOARD
                 else AppScreenState.CHILD_FEED
+            endPlayerSession()
+            currentScreen = destination
         }
     }
 
@@ -195,7 +215,7 @@ fun AppRoot(
         val profile = activeProfile ?: return
 
         if (timeLimitManager.hasReachedLimit(profile.id, profile.dailyLimitMinutes, profile.timeLimitEnabled)) {
-            playlistQueue = emptyList()
+            endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
         }
@@ -209,8 +229,9 @@ fun AppRoot(
 
             withContext(Dispatchers.Main) {
                 if (isAllowed) {
+                    playbackPositions.clear()
                     selectedVideo = video
-                    selectedVideoPositionMs = 0L
+                    isPlayerSessionActive = true
                     selectedChannelUrl = currentChannelUrl
                     isDadPlayingVideo = false
                     returnScreenAfterPlayer = returnScreen
@@ -247,14 +268,14 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
-            playlistQueue = emptyList()
+            endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
         }
         val selected = queue[index]
         playlistQueueIndex = index
         selectedVideo = selected.toStreamInfoItem()
-        selectedVideoPositionMs = 0L
+        isPlayerSessionActive = true
         selectedChannelUrl = selected.channelUrl.ifBlank {
             selectedPlaylistHeader?.channelUrl.orEmpty()
         }
@@ -272,7 +293,7 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
-            playlistQueue = emptyList()
+            endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
         }
@@ -310,7 +331,7 @@ fun AppRoot(
                 if (selected != null) {
                     playlistQueueIndex = index
                     selectedVideo = selected.toStreamInfoItem()
-                    selectedVideoPositionMs = 0L
+                    isPlayerSessionActive = true
                     selectedChannelUrl = selected.channelUrl.ifBlank {
                         playlistHeader?.channelUrl.orEmpty()
                     }
@@ -323,271 +344,337 @@ fun AppRoot(
         }
     }
 
-    when (currentScreen) {
-        AppScreenState.ONBOARDING -> {
-            OnboardingFlow(
-                channelDao = channelDao,
-                pinManager = pinManager,
-                onboardingManager = onboardingManager,
-                onFinished = { firstChildId ->
-                    activeProfileId = firstChildId
-                    selectedChildTab = ChildTab.HOME
-                    currentScreen = AppScreenState.CHILD_FEED
-                }
-            )
-        }
+    val playerSessionVisible = isPlayerSessionActive &&
+        selectedVideo != null &&
+        (
+            currentScreen == AppScreenState.VIDEO_PLAYER ||
+                currentScreen == AppScreenState.CHANNEL ||
+                currentScreen == AppScreenState.PLAYLIST
+        )
 
-        AppScreenState.PROFILE_PICKER -> {
-            ProfilePickerScreen(
-                profiles = profiles,
-                channelDao = channelDao,
-                onSelectProfile = { profile ->
-                    activeProfileId = profile.id
-                    selectedChildTab = ChildTab.HOME
-                    currentScreen = AppScreenState.CHILD_FEED
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (playerSessionVisible) {
+            val video = selectedVideo!!
+            VideoPlayerScreen(
+                video = video,
+                channelUrl = selectedChannelUrl,
+                activeProfile = if (isDadPlayingVideo) null else activeProfile,
+                sponsorBlockManager = sponsorBlockManager,
+                timeLimitManager = timeLimitManager,
+                isPlayerActive = currentScreen == AppScreenState.VIDEO_PLAYER,
+                initialPositionMs = playbackPositions[video.url] ?: 0L,
+                onPlaybackPositionChanged = { url, position ->
+                    playbackPositions[url] = position
                 },
-                onOpenSettings = { currentScreen = AppScreenState.PIN_KEYPAD }
-            )
-        }
-
-        AppScreenState.PIN_KEYPAD -> {
-            CustomPinKeypadScreen(
-                pinManager = pinManager,
-                onCancel = { currentScreen = AppScreenState.PROFILE_PICKER },
-                onSuccess = { currentScreen = AppScreenState.PARENT_DASHBOARD }
-            )
-        }
-
-        AppScreenState.CHILD_FEED -> {
-            ChildShellScreen(
-                selectedTab = selectedChildTab,
-                onTabSelected = { selectedChildTab = it },
-                channelDao = channelDao,
-                videoLibraryDao = videoLibraryDao,
-                homeState = childHomeState,
-                homeGridState = childHomeGridState,
-                activeProfile = activeProfile,
-                onSwitchAccount = { currentScreen = AppScreenState.PROFILE_PICKER },
-                onVideoClick = { video, channelUrl ->
+                onSelectSuggestedVideo = { nextVideo, nextChannelUrl ->
+                    playbackPositions.clear()
                     playlistQueue = emptyList()
-                    onAttemptPlayVideo(video, channelUrl)
+                    selectedVideo = nextVideo
+                    isPlayerSessionActive = true
+                    selectedChannelUrl = nextChannelUrl
                 },
-                onOpenChannel = { target ->
-                    selectedChannelReturnScreen = AppScreenState.CHILD_FEED
-                    selectedChannelTarget = target
-                    currentScreen = AppScreenState.CHANNEL
+                onTimeLimitReached = {
+                    endPlayerSession()
+                    currentScreen = AppScreenState.TIME_OVER_SCREEN
                 },
-                onOpenPlaylist = { playlist, header ->
-                    selectedPlaylist = playlist
-                    selectedPlaylistHeader = header
-                    selectedPlaylistReturnScreen = AppScreenState.CHILD_FEED
-                    currentScreen = AppScreenState.PLAYLIST
+                onPlaylistAdvance = if (playlistQueue.isNotEmpty()) {
+                    { advancePlaylist() }
+                } else {
+                    null
+                },
+                playlistVideos = playlistQueue,
+                playlistIndex = playlistQueueIndex,
+                onPlaylistSelected = { index -> playPlaylistIndex(index) },
+                onPlaylistPrevious = if (playlistQueue.isNotEmpty()) {
+                    {
+                        if (playlistQueueIndex > 0) {
+                            playPlaylistIndex(playlistQueueIndex - 1)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onPlaylistNext = if (playlistQueue.isNotEmpty()) {
+                    {
+                        if (playlistQueueIndex < playlistQueue.lastIndex) {
+                            playPlaylistIndex(playlistQueueIndex + 1)
+                        }
+                    }
+                } else {
+                    null
+                },
+                onOpenChannel = if (!isDadPlayingVideo && activeProfile != null) {
+                    { target: ChannelTarget ->
+                        selectedChannelReturnScreen = AppScreenState.VIDEO_PLAYER
+                        selectedChannelTarget = target
+                        currentScreen = AppScreenState.CHANNEL
+                    }
+                } else {
+                    null
+                },
+                onClose = {
+                    val destination = returnScreenAfterPlayer
+                    val keepChannel = destination == AppScreenState.CHANNEL
+                    val keepPlaylist = destination == AppScreenState.PLAYLIST
+                    val playlistReturnScreen = selectedPlaylistReturnScreen
+                    val playlistReturnsToChannel =
+                        playlistReturnScreen == AppScreenState.CHANNEL
+                    clearPlaybackSession()
+                    if (!keepChannel && !(keepPlaylist && playlistReturnsToChannel)) {
+                        selectedChannelTarget = null
+                    }
+                    if (keepPlaylist) {
+                        selectedPlaylistReturnScreen = playlistReturnScreen
+                    } else {
+                        selectedPlaylist = null
+                        selectedPlaylistHeader = null
+                    }
+                    currentScreen = destination
                 }
             )
         }
 
-        AppScreenState.CHANNEL -> {
-            val target = selectedChannelTarget
-            val profile = activeProfile
-            if (target != null && profile != null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        ChannelScreen(
-                            target = target,
-                            mode = ChannelScreenMode.Child(profile),
-                            onBack = {
-                                val returningToPlayer =
-                                    selectedChannelReturnScreen == AppScreenState.VIDEO_PLAYER &&
-                                        selectedVideo != null
-                                if (!returningToPlayer) {
-                                    selectedChannelTarget = null
-                                }
-                                currentScreen = if (returningToPlayer) {
-                                    AppScreenState.VIDEO_PLAYER
-                                } else {
-                                    AppScreenState.CHILD_FEED
-                                }
-                            },
-                            onExitParentMode = {
-                                selectedChannelTarget = null
-                                currentScreen = AppScreenState.CHILD_FEED
-                            },
-                            onPlayVideo = { video, url ->
-                                playlistQueue = emptyList()
-                                selectedChannelReturnScreen = AppScreenState.CHILD_FEED
-                                onAttemptPlayVideo(
-                                    video = video.toStreamInfoItem(),
-                                    currentChannelUrl = url,
-                                    returnScreen = AppScreenState.CHANNEL
-                                )
-                            },
-                            onOpenPlaylist = { playlist, header ->
-                                selectedPlaylist = playlist
-                                selectedPlaylistHeader = header
-                                selectedPlaylistReturnScreen = AppScreenState.CHANNEL
-                                currentScreen = AppScreenState.PLAYLIST
-                            }
-                        )
+        when (currentScreen) {
+            AppScreenState.ONBOARDING -> {
+                OnboardingFlow(
+                    channelDao = channelDao,
+                    pinManager = pinManager,
+                    onboardingManager = onboardingManager,
+                    onFinished = { firstChildId ->
+                        activeProfileId = firstChildId
+                        selectedChildTab = ChildTab.HOME
+                        currentScreen = AppScreenState.CHILD_FEED
                     }
-
-                    ChildBottomBar(
-                        selectedTab = selectedChildTab,
-                        onTabSelected = { tab ->
-                            selectedChildTab = tab
-                            selectedChannelTarget = null
-                            currentScreen = AppScreenState.CHILD_FEED
-                        }
-                    )
-                }
-            } else {
-                LaunchedEffect(Unit) {
-                    selectedChannelTarget = null
-                    currentScreen = AppScreenState.CHILD_FEED
-                }
+                )
             }
-        }
 
-        AppScreenState.PLAYLIST -> {
-            val playlist = selectedPlaylist
-            val header = selectedPlaylistHeader
-            val profile = activeProfile
-            if (playlist != null && header != null && profile != null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        PlaylistDetailScreen(
-                            playlist = playlist,
-                            header = header,
-                            activeProfile = profile,
-                            onBack = {
-                                selectedPlaylist = null
-                                selectedPlaylistHeader = null
-                                currentScreen =
-                                    if (
-                                        selectedPlaylistReturnScreen == AppScreenState.CHANNEL &&
-                                        selectedChannelTarget != null
-                                    ) {
-                                        AppScreenState.CHANNEL
-                                    } else {
-                                        AppScreenState.CHILD_FEED
+            AppScreenState.PROFILE_PICKER -> {
+                ProfilePickerScreen(
+                    profiles = profiles,
+                    channelDao = channelDao,
+                    onSelectProfile = { profile ->
+                        endPlayerSession()
+                        activeProfileId = profile.id
+                        selectedChildTab = ChildTab.HOME
+                        currentScreen = AppScreenState.CHILD_FEED
+                    },
+                    onOpenSettings = { currentScreen = AppScreenState.PIN_KEYPAD }
+                )
+            }
+
+            AppScreenState.PIN_KEYPAD -> {
+                CustomPinKeypadScreen(
+                    pinManager = pinManager,
+                    onCancel = { currentScreen = AppScreenState.PROFILE_PICKER },
+                    onSuccess = { currentScreen = AppScreenState.PARENT_DASHBOARD }
+                )
+            }
+
+            AppScreenState.CHILD_FEED -> {
+                ChildShellScreen(
+                    selectedTab = selectedChildTab,
+                    onTabSelected = { selectedChildTab = it },
+                    channelDao = channelDao,
+                    videoLibraryDao = videoLibraryDao,
+                    homeState = childHomeState,
+                    homeGridState = childHomeGridState,
+                    activeProfile = activeProfile,
+                    onSwitchAccount = {
+                        endPlayerSession()
+                        currentScreen = AppScreenState.PROFILE_PICKER
+                    },
+                    onVideoClick = { video, channelUrl ->
+                        playlistQueue = emptyList()
+                        onAttemptPlayVideo(video, channelUrl)
+                    },
+                    onOpenChannel = { target ->
+                        selectedChannelReturnScreen = AppScreenState.CHILD_FEED
+                        selectedChannelTarget = target
+                        currentScreen = AppScreenState.CHANNEL
+                    },
+                    onOpenPlaylist = { playlist, header ->
+                        selectedPlaylist = playlist
+                        selectedPlaylistHeader = header
+                        selectedPlaylistReturnScreen = AppScreenState.CHILD_FEED
+                        currentScreen = AppScreenState.PLAYLIST
+                    }
+                )
+            }
+
+            AppScreenState.CHANNEL -> {
+                val target = selectedChannelTarget
+                val profile = activeProfile
+                if (target != null && profile != null) {
+                    PlayerOverlay {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                ChannelScreen(
+                                    target = target,
+                                    mode = ChannelScreenMode.Child(profile),
+                                    onBack = {
+                                        val returningToPlayer =
+                                            selectedChannelReturnScreen == AppScreenState.VIDEO_PLAYER &&
+                                                selectedVideo != null &&
+                                                isPlayerSessionActive
+                                        if (returningToPlayer) {
+                                            currentScreen = AppScreenState.VIDEO_PLAYER
+                                        } else {
+                                            endPlayerSession()
+                                            currentScreen = AppScreenState.CHILD_FEED
+                                        }
+                                    },
+                                    onExitParentMode = {
+                                        endPlayerSession()
+                                        currentScreen = AppScreenState.CHILD_FEED
+                                    },
+                                    onPlayVideo = { video, url ->
+                                        playlistQueue = emptyList()
+                                        onAttemptPlayVideo(
+                                            video = video.toStreamInfoItem(),
+                                            currentChannelUrl = url,
+                                            returnScreen = AppScreenState.CHANNEL
+                                        )
+                                    },
+                                    onOpenPlaylist = { playlist, header ->
+                                        selectedPlaylist = playlist
+                                        selectedPlaylistHeader = header
+                                        selectedPlaylistReturnScreen = AppScreenState.CHANNEL
+                                        currentScreen = AppScreenState.PLAYLIST
                                     }
-                            },
-                            onPlayAll = { videos ->
-                                startPlaylistPlayback(videos, 0)
-                            },
-                            onPlayVideo = { videos, index ->
-                                startPlaylistPlayback(videos, index)
+                                )
                             }
-                        )
-                    }
 
-                    ChildBottomBar(
-                        selectedTab = selectedChildTab,
-                        onTabSelected = { tab ->
-                            selectedChildTab = tab
-                            selectedPlaylist = null
-                            selectedPlaylistHeader = null
-                            selectedChannelTarget = null
-                            currentScreen = AppScreenState.CHILD_FEED
+                            ChildBottomBar(
+                                selectedTab = selectedChildTab,
+                                onTabSelected = { tab ->
+                                    selectedChildTab = tab
+                                    endPlayerSession()
+                                    currentScreen = AppScreenState.CHILD_FEED
+                                }
+                            )
                         }
-                    )
-                }
-            } else {
-                LaunchedEffect(Unit) {
-                    selectedPlaylist = null
-                    selectedPlaylistHeader = null
-                    currentScreen = AppScreenState.CHILD_FEED
+                    }
+                } else {
+                    LaunchedEffect(Unit) {
+                        endPlayerSession()
+                        currentScreen = AppScreenState.CHILD_FEED
+                    }
                 }
             }
-        }
 
-        AppScreenState.VIDEO_PLAYER -> {
-            if (selectedVideo != null) {
-                VideoPlayerScreen(
-                    video = selectedVideo!!,
-                    channelUrl = selectedChannelUrl,
-                    activeProfile = if (isDadPlayingVideo) null else activeProfile,
+            AppScreenState.PLAYLIST -> {
+                val playlist = selectedPlaylist
+                val header = selectedPlaylistHeader
+                val profile = activeProfile
+                if (playlist != null && header != null && profile != null) {
+                    PlayerOverlay {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                PlaylistDetailScreen(
+                                    playlist = playlist,
+                                    header = header,
+                                    activeProfile = profile,
+                                    onBack = {
+                                        val destination =
+                                            if (
+                                                selectedPlaylistReturnScreen == AppScreenState.CHANNEL &&
+                                                selectedChannelTarget != null
+                                            ) {
+                                                AppScreenState.CHANNEL
+                                            } else {
+                                                AppScreenState.CHILD_FEED
+                                            }
+                                        selectedPlaylist = null
+                                        selectedPlaylistHeader = null
+                                        if (destination == AppScreenState.CHILD_FEED) {
+                                            endPlayerSession()
+                                        }
+                                        currentScreen = destination
+                                    },
+                                    onPlayAll = { videos ->
+                                        startPlaylistPlayback(videos, 0)
+                                    },
+                                    onPlayVideo = { videos, index ->
+                                        startPlaylistPlayback(videos, index)
+                                    }
+                                )
+                            }
+
+                            ChildBottomBar(
+                                selectedTab = selectedChildTab,
+                                onTabSelected = { tab ->
+                                    selectedChildTab = tab
+                                    endPlayerSession()
+                                    currentScreen = AppScreenState.CHILD_FEED
+                                }
+                            )
+                        }
+                    }
+                } else {
+                    LaunchedEffect(Unit) {
+                        endPlayerSession()
+                        currentScreen = AppScreenState.CHILD_FEED
+                    }
+                }
+            }
+
+            AppScreenState.VIDEO_PLAYER -> Unit
+
+            AppScreenState.TIME_OVER_SCREEN -> {
+                TimeOverScreen(
+                    onBackToProfiles = {
+                        endPlayerSession()
+                        currentScreen = AppScreenState.PROFILE_PICKER
+                    }
+                )
+            }
+
+            AppScreenState.PARENT_DASHBOARD -> {
+                ParentDashboardScreen(
+                    channelDao = channelDao,
+                    pinManager = pinManager,
                     sponsorBlockManager = sponsorBlockManager,
-                    timeLimitManager = timeLimitManager,
-                    initialPositionMs = selectedVideoPositionMs,
-                    onPlaybackPositionChanged = { selectedVideoPositionMs = it },
-                    onSelectSuggestedVideo = { nextVideo, nextChannelUrl ->
+                    profiles = profiles,
+                    onSelectVideoToWatch = { video, url ->
+                        playbackPositions.clear()
                         playlistQueue = emptyList()
-                        selectedVideo = nextVideo
-                        selectedVideoPositionMs = 0L
-                        selectedChannelUrl = nextChannelUrl
+                        selectedVideo = video
+                        isPlayerSessionActive = true
+                        selectedChannelUrl = url
+                        isDadPlayingVideo = true
+                        returnScreenAfterPlayer = AppScreenState.PARENT_DASHBOARD
+                        currentScreen = AppScreenState.VIDEO_PLAYER
                     },
-                    onTimeLimitReached = {
-                        playlistQueue = emptyList()
-                        currentScreen = AppScreenState.TIME_OVER_SCREEN
-                    },
-                    onPlaylistAdvance = if (playlistQueue.isNotEmpty()) {
-                        { advancePlaylist() }
-                    } else {
-                        null
-                    },
-                    playlistVideos = playlistQueue,
-                    playlistIndex = playlistQueueIndex,
-                    onPlaylistSelected = { index -> playPlaylistIndex(index) },
-                    onPlaylistPrevious = if (playlistQueue.isNotEmpty()) {
-                        {
-                            if (playlistQueueIndex > 0) {
-                                playPlaylistIndex(playlistQueueIndex - 1)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    onPlaylistNext = if (playlistQueue.isNotEmpty()) {
-                        {
-                            if (playlistQueueIndex < playlistQueue.lastIndex) {
-                                playPlaylistIndex(playlistQueueIndex + 1)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    onOpenChannel = if (!isDadPlayingVideo && activeProfile != null) {
-                        { target: ChannelTarget ->
-                            selectedChannelReturnScreen = AppScreenState.VIDEO_PLAYER
-                            selectedChannelTarget = target
-                            currentScreen = AppScreenState.CHANNEL
-                        }
-                    } else {
-                        null
-                    },
-                    onClose = {
-                        selectedVideo = null
-                        selectedVideoPositionMs = 0L
-                        playlistQueue = emptyList()
-                        currentScreen = returnScreenAfterPlayer
+                    onExitParentMode = {
+                        endPlayerSession()
+                        currentScreen = AppScreenState.PROFILE_PICKER
                     }
                 )
             }
         }
+    }
+}
 
-        AppScreenState.TIME_OVER_SCREEN -> {
-            TimeOverScreen(
-                onBackToProfiles = { currentScreen = AppScreenState.PROFILE_PICKER }
-            )
-        }
-
-        AppScreenState.PARENT_DASHBOARD -> {
-            ParentDashboardScreen(
-                channelDao = channelDao,
-                pinManager = pinManager,
-                sponsorBlockManager = sponsorBlockManager,
-                profiles = profiles,
-                onSelectVideoToWatch = { video, url ->
-                    playlistQueue = emptyList()
-                    selectedVideo = video
-                    selectedVideoPositionMs = 0L
-                    selectedChannelUrl = url
-                    isDadPlayingVideo = true
-                    returnScreenAfterPlayer = AppScreenState.PARENT_DASHBOARD
-                    currentScreen = AppScreenState.VIDEO_PLAYER
-                },
-                onExitParentMode = { currentScreen = AppScreenState.PROFILE_PICKER }
-            )
-        }
+@Composable
+private fun PlayerOverlay(content: @Composable () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(BgCream)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Initial)
+                                .changes
+                                .forEach { it.consume() }
+                        }
+                    }
+                }
+        )
+        content()
     }
 }
