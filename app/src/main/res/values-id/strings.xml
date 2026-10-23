@@ -126,6 +126,14 @@
     <string name="search_title">Pencarian</string>
     <string name="allow_search_label">Izinkan pencarian</string>
     <string name="allow_search_caption">Hanya mencari di channel yang disetujui</string>
+    <string name="cast_title">Cast ke TV</string>
+    <string name="allow_cast_label">Izinkan cast ke TV</string>
+    <string name="allow_cast_caption">Anak dapat mengirim video ke perangkat Chromecast</string>
+    <string name="casting_to_tv">Melakukan cast ke TV…</string>
+    <string name="cast_connecting">Menghubungkan ke TV…</string>
+    <string name="cast_buffering">Memuat di TV…</string>
+    <string name="cast_reconnecting">Menghubungkan kembali ke TV…</string>
+    <string name="cast_unavailable">Video ini tidak dapat di-cast</string>
     <string name="profile_password_title">Kata sandi profil</string>
     <string name="profile_password_label">Kata sandi untuk profil ini</string>
     <string name="change_password">Ubah kata sandi</string>

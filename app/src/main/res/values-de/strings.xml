@@ -126,6 +126,14 @@
     <string name="search_title">Suche</string>
     <string name="allow_search_label">Suche erlauben</string>
     <string name="allow_search_caption">Durchsucht nur genehmigte Kanäle</string>
+    <string name="cast_title">Auf TV streamen</string>
+    <string name="allow_cast_label">Streamen auf TV erlauben</string>
+    <string name="allow_cast_caption">Das Kind kann Videos an Chromecast-Geräte senden</string>
+    <string name="casting_to_tv">Wird auf TV gestreamt…</string>
+    <string name="cast_connecting">Verbindung zum TV wird hergestellt…</string>
+    <string name="cast_buffering">Wird auf TV geladen…</string>
+    <string name="cast_reconnecting">Verbindung zum TV wird wiederhergestellt…</string>
+    <string name="cast_unavailable">Dieses Video kann nicht gestreamt werden</string>
     <string name="profile_password_title">Profilpasswort</string>
     <string name="profile_password_label">Passwort für dieses Profil</string>
     <string name="change_password">Passwort ändern</string>

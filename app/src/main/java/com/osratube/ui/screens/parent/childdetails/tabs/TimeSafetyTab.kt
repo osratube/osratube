@@ -233,6 +233,44 @@ fun TimeSafetyTab(
 
         item {
             SettingsCard {
+                Text(
+                    text = stringResource(id = R.string.cast_title),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.allow_cast_label),
+                        fontSize = 14.sp,
+                        color = TextSecondary
+                    )
+                    Switch(
+                        checked = child.castEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch(Dispatchers.IO) {
+                                channelDao.updateCastEnabled(child.id, enabled)
+                            }
+                        },
+                        colors = tealSwitchColors()
+                    )
+                }
+
+                Text(
+                    text = stringResource(id = R.string.allow_cast_caption),
+                    fontSize = 11.sp,
+                    color = TextMuted
+                )
+            }
+        }
+
+        item {
+            SettingsCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

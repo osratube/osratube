@@ -74,6 +74,7 @@ private val SleepTimerOptions = listOf(5, 10, 20, 30, 45, 60)
 @Composable
 internal fun PlayerSettingsSheet(
     playbackSpeed: Float,
+    speedSelectable: Boolean,
     audioTracks: List<PlayerAudioTrack>,
     selectedAudioTrack: PlayerAudioTrack?,
     audioSelectable: Boolean,
@@ -190,6 +191,7 @@ internal fun PlayerSettingsSheet(
                         iconRes = R.drawable.ic_speed,
                         title = stringResource(id = R.string.playback_speed_title),
                         value = formatSpeed(playbackSpeed),
+                        enabled = speedSelectable,
                         onClick = { pageName = PlayerSettingsPage.SPEED.name }
                     )
                     HorizontalDivider(color = DividerNeutral.copy(alpha = 0.7f))

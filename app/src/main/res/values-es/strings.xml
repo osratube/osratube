@@ -126,6 +126,14 @@
     <string name="search_title">Búsqueda</string>
     <string name="allow_search_label">Permitir búsqueda</string>
     <string name="allow_search_caption">Solo busca en los canales aprobados</string>
+    <string name="cast_title">Transmitir al televisor</string>
+    <string name="allow_cast_label">Permitir transmisión al televisor</string>
+    <string name="allow_cast_caption">El niño puede enviar videos a dispositivos Chromecast</string>
+    <string name="casting_to_tv">Transmitiendo al televisor…</string>
+    <string name="cast_connecting">Conectando al televisor…</string>
+    <string name="cast_buffering">Cargando en el televisor…</string>
+    <string name="cast_reconnecting">Reconectando con el televisor…</string>
+    <string name="cast_unavailable">Este video no se puede transmitir</string>
     <string name="profile_password_title">Contraseña del perfil</string>
     <string name="profile_password_label">Contraseña para este perfil</string>
     <string name="change_password">Cambiar contraseña</string>

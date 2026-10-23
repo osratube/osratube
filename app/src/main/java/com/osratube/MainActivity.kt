@@ -384,6 +384,7 @@ fun AppRoot(
                 activeProfile = if (isDadPlayingVideo) null else activeProfile,
                 sponsorBlockManager = sponsorBlockManager,
                 timeLimitManager = timeLimitManager,
+                isCastAllowed = isDadPlayingVideo || activeProfile?.castEnabled == true,
                 isPlayerActive = currentScreen == AppScreenState.VIDEO_PLAYER,
                 initialPositionMs = playbackPositions[video.url] ?: 0L,
                 onPlaybackPositionChanged = { url, position ->

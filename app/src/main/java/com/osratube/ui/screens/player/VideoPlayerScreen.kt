@@ -1,5 +1,6 @@
 package com.osratube.ui.screens.player
 
+import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.util.Log
@@ -36,8 +37,17 @@ import androidx.core.text.HtmlCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.media3.cast.Cast
+import androidx.media3.cast.RemoteCastPlayer
+import androidx.media3.cast.SessionAvailabilityListener
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
@@ -48,6 +58,8 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.google.android.gms.cast.framework.CastSession
+import com.google.android.gms.cast.framework.SessionManagerListener
 import com.osratube.R
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
@@ -94,6 +106,7 @@ fun VideoPlayerScreen(
     activeProfile: ChildProfile?,
     sponsorBlockManager: SponsorBlockManager,
     timeLimitManager: TimeLimitManager,
+    isCastAllowed: Boolean = false,
     isPlayerActive: Boolean = true,
     initialPositionMs: Long = 0L,
     onPlaybackPositionChanged: (String, Long) -> Unit = { _, _ -> },
@@ -130,6 +143,17 @@ fun VideoPlayerScreen(
     var currentPositionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(1L) }
 
+    var isCasting by remember { mutableStateOf(false) }
+    var isCastConnecting by remember { mutableStateOf(false) }
+    var isCastReconnecting by remember { mutableStateOf(false) }
+    var isCastRetrying by remember { mutableStateOf(false) }
+    var castRetryCount by remember { mutableIntStateOf(0) }
+    var castMediaItem by remember { mutableStateOf<MediaItem?>(null) }
+    var castStartPositionMs by remember { mutableStateOf(0L) }
+    var castShouldPlay by remember { mutableStateOf(true) }
+    var lastCastPositionMs by remember { mutableStateOf(0L) }
+    var isStoppingCastForBackground by remember { mutableStateOf(false) }
+
     var availableQualities by remember { mutableStateOf<List<QualityTrack>>(emptyList()) }
     var currentQuality by remember { mutableStateOf<QualityTrack?>(null) }
     var availableAudioTracks by remember { mutableStateOf<List<PlayerAudioTrack>>(emptyList()) }
@@ -156,7 +180,8 @@ fun VideoPlayerScreen(
 
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val keepScreenOn = isPlayerActive && (isLoading || isBuffering || isPlaying)
+    val keepScreenOn = isPlayerActive &&
+        (isLoading || isBuffering || isPlaying || isCastReconnecting || isCastConnecting)
     var likeCount by remember(video.url) { mutableStateOf(-1L) }
     val videoId = remember(video.url) { extractVideoId(video.url) }
     val displayTitle = rememberOriginalVideoTitle(videoId, video.name)
@@ -188,9 +213,13 @@ fun VideoPlayerScreen(
 
     val currentVideoUrl by rememberUpdatedState(video.url)
     val currentIsPlayerActive by rememberUpdatedState(isPlayerActive)
+    val currentIsCastAllowed by rememberUpdatedState(isCastAllowed)
+    val currentIsCasting by rememberUpdatedState(isCasting)
     val currentIsLooping by rememberUpdatedState(isLooping)
     val currentOnPlaybackPositionChanged by rememberUpdatedState(onPlaybackPositionChanged)
     val currentOnPlaylistAdvance by rememberUpdatedState(onPlaylistAdvance)
+    val currentDisplayTitle by rememberUpdatedState(displayTitle)
+    val currentVideo by rememberUpdatedState(video)
     var endedVideoUrl by remember { mutableStateOf<String?>(null) }
 
     val dataSourceFactory = remember {
@@ -206,6 +235,7 @@ fun VideoPlayerScreen(
         ExoPlayer.Builder(context).build().apply {
             addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (isCasting) return
                     isBuffering = (playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_ENDED) {
                         isEnded = true
@@ -221,20 +251,316 @@ fun VideoPlayerScreen(
                     }
                 }
                 override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
+                    if (!isCasting) {
+                        isPlaying = playing
+                    }
                 }
             })
         }
     }
 
+    val remoteCastPlayer = remember(context) {
+        RemoteCastPlayer.Builder(context).build()
+    }
+
+    fun finishCastSession() {
+        if (!isCasting && !isCastConnecting) return
+        // Read position directly from remoteCastPlayer if it is in a valid state,
+        // avoiding the 500ms polling lag from lastCastPositionMs.
+        val finalPosition = if (remoteCastPlayer.playbackState == Player.STATE_READY ||
+                remoteCastPlayer.playbackState == Player.STATE_BUFFERING) {
+            remoteCastPlayer.currentPosition.coerceAtLeast(0L)
+        } else {
+            lastCastPositionMs.coerceAtLeast(0L)
+        }
+        isCasting = false
+        isCastConnecting = false
+        isCastReconnecting = false
+        isCastRetrying = false
+        castRetryCount = 0
+        isBuffering = false
+        isPlaying = false
+        currentOnPlaybackPositionChanged(currentVideoUrl, finalPosition)
+        exoPlayer.seekTo(finalPosition)
+        // Always pause on return to local player — never auto-resume.
+        exoPlayer.pause()
+        isStoppingCastForBackground = false
+    }
+
+    DisposableEffect(remoteCastPlayer) {
+        var isDisposed = false
+        val playerListener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (isDisposed || !currentIsCasting) return
+                if (playbackState == Player.STATE_BUFFERING) {
+                    isBuffering = true
+                } else if (playbackState == Player.STATE_READY) {
+                    isBuffering = false
+                    // Reset retry state upon successful playback on TV
+                    castRetryCount = 0
+                    isCastRetrying = false
+                } else if (playbackState == Player.STATE_ENDED) {
+                    isBuffering = false
+                }
+                // Update lastCastPositionMs immediately on state changes to minimise polling lag
+                if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) {
+                    val pos = remoteCastPlayer.currentPosition
+                    if (pos > 0) lastCastPositionMs = pos
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    isEnded = true
+                    val url = currentVideoUrl
+                    if (endedVideoUrl != url) {
+                        endedVideoUrl = url
+                        currentOnPlaylistAdvance?.invoke()
+                    }
+                } else if (playbackState == Player.STATE_READY ||
+                    playbackState == Player.STATE_BUFFERING
+                ) {
+                    isEnded = false
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                if (!isDisposed && currentIsCasting) {
+                    isPlaying = playing
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (isDisposed || !currentIsCasting) return
+                Log.e("Cast", "Cast player error code=${error.errorCode}: ${error.message}")
+                if (isCastRetrying) return
+
+                if (castRetryCount >= 1) {
+                    Log.e("Cast", "Cast retry limit reached (1 attempt exhausted). Ending session safely.")
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.cast_unavailable),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    finishCastSession()
+                    Cast.getSingletonInstance(context).endCurrentSession(true)
+                    return
+                }
+
+                isCastRetrying = true
+                isBuffering = true
+                castRetryCount++
+
+                scope.launch {
+                    try {
+                        // مهلة انتظار معقولة (2.5 ثانية) لمراعاة بطء الشبكة ومنح مشغل التلفاز مهلة للاستقرار
+                        delay(2500)
+                        if (!currentIsCasting || isDisposed) {
+                            isCastRetrying = false
+                            return@launch
+                        }
+
+                        val refreshedInfo = withContext(Dispatchers.IO) {
+                            StreamInfo.getInfo(ServiceList.YouTube, currentVideoUrl)
+                        }
+                        val newItem = buildCastMediaItem(currentVideo, currentDisplayTitle, refreshedInfo)
+                        if (newItem != null && currentIsCasting && !isDisposed) {
+                            Log.d("Cast", "Cast retry: retrying with refreshed media item")
+                            val retryPosition = if (lastCastPositionMs > 10_000L) lastCastPositionMs else 0L
+                            remoteCastPlayer.setMediaItem(newItem, retryPosition)
+                            remoteCastPlayer.prepare()
+                            remoteCastPlayer.playWhenReady = castShouldPlay && currentIsPlayerActive
+                        } else {
+                            Log.e("Cast", "Cast retry: no valid stream after refresh")
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.cast_unavailable),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            finishCastSession()
+                            Cast.getSingletonInstance(context).endCurrentSession(true)
+                        }
+                    } catch (e: Exception) {
+                        Log.e("Cast", "Cast retry failed: ${e.message}")
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.cast_unavailable),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        finishCastSession()
+                        Cast.getSingletonInstance(context).endCurrentSession(true)
+                    } finally {
+                        isCastRetrying = false
+                    }
+                }
+            }
+        }
+
+        val sessionListener = object : SessionAvailabilityListener {
+            override fun onCastSessionAvailable() {
+                if (isDisposed) return
+                if (!currentIsCastAllowed) {
+                    Cast.getSingletonInstance(context).endCurrentSession(true)
+                    return
+                }
+                isCastConnecting = false
+                isCastReconnecting = false
+                isCastRetrying = false
+                castRetryCount = 0
+                if (currentIsCasting) {
+                    isBuffering = remoteCastPlayer.playbackState == Player.STATE_BUFFERING
+                    isPlaying = remoteCastPlayer.isPlaying
+                    return
+                }
+
+                val localPosition = if (isLoading) {
+                    initialSeekPosition
+                } else {
+                    exoPlayer.currentPosition
+                }
+                val startPosition = if (isEnded) 0L else localPosition.coerceAtLeast(0L)
+                castStartPositionMs = startPosition
+                val shouldPlay = if (isLoading) {
+                    currentIsPlayerActive
+                } else {
+                    exoPlayer.playWhenReady
+                }
+                castShouldPlay = shouldPlay && !isEnded
+                lastCastPositionMs = startPosition
+                isCasting = true
+                isBuffering = true
+                isPlaying = false
+                showQualitySheet = false
+                showSettingsSheet = false
+                exoPlayer.pause()
+            }
+
+            override fun onCastSessionUnavailable() {
+                if (isDisposed) return
+                isCastConnecting = false
+                isCastReconnecting = false
+                isCastRetrying = false
+                castRetryCount = 0
+                isStoppingCastForBackground = false
+                if (currentIsCasting) {
+                    // Cast disconnected unexpectedly (TV turned off, network loss, etc.)
+                    finishCastSession()
+                }
+            }
+        }
+
+        val sessionManagerListener = object : SessionManagerListener<CastSession> {
+            override fun onSessionStarting(session: CastSession) {
+                isCastConnecting = true
+                isBuffering = true
+                exoPlayer.pause()
+            }
+
+            override fun onSessionStarted(session: CastSession, sessionId: String) {
+                isCastConnecting = false
+                isCastReconnecting = false
+                castRetryCount = 0
+            }
+
+            override fun onSessionStartFailed(session: CastSession, error: Int) {
+                Log.e("Cast", "Session start failed: error=$error")
+                isCastConnecting = false
+                isCastReconnecting = false
+                finishCastSession()
+            }
+
+            override fun onSessionEnding(session: CastSession) = Unit
+
+            override fun onSessionEnded(session: CastSession, error: Int) {
+                Log.d("Cast", "Cast session ended: error=$error")
+                isCastConnecting = false
+                isCastReconnecting = false
+                finishCastSession()
+            }
+
+            override fun onSessionResuming(session: CastSession, sessionId: String) = Unit
+
+            override fun onSessionResumed(session: CastSession, wasSuspended: Boolean) {
+                isCastConnecting = false
+                isCastReconnecting = false
+            }
+
+            override fun onSessionResumeFailed(session: CastSession, error: Int) {
+                Log.d("Cast", "Cast session resume failed: error=$error")
+                isCastConnecting = false
+                isCastReconnecting = false
+                finishCastSession()
+            }
+
+            override fun onSessionSuspended(session: CastSession, reason: Int) {
+                if (isDisposed || !currentIsCasting) return
+                Log.d("Cast", "Cast session suspended: reason=$reason")
+                // Capture current position immediately before suspension
+                val pos = remoteCastPlayer.currentPosition
+                if (pos > 0) lastCastPositionMs = pos
+                currentOnPlaybackPositionChanged(currentVideoUrl, lastCastPositionMs)
+                isCastReconnecting = true
+                isBuffering = true
+            }
+        }
+
+        remoteCastPlayer.addListener(playerListener)
+        remoteCastPlayer.setSessionAvailabilityListener(sessionListener)
+        Cast.getSingletonInstance(context).addSessionManagerListener(sessionManagerListener)
+        onDispose {
+            isDisposed = true
+            // Only remove listeners and release here.
+            // Cast session ending is handled in DisposableEffect(Unit) which runs first (LIFO order).
+            Cast.getSingletonInstance(context).removeSessionManagerListener(sessionManagerListener)
+            remoteCastPlayer.removeListener(playerListener)
+            remoteCastPlayer.setSessionAvailabilityListener(null)
+            remoteCastPlayer.release()
+        }
+    }
+
+    LaunchedEffect(isCastAllowed) {
+        if (!isCastAllowed && isCasting) {
+            currentOnPlaybackPositionChanged(currentVideoUrl, lastCastPositionMs)
+            Cast.getSingletonInstance(context).endCurrentSession(true)
+        }
+    }
+
+    DisposableEffect(activity) {
+        val owner = activity as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && currentIsCasting) {
+                if (activeProfile != null) {
+                    // Child mode: end cast session immediately when app goes to background.
+                    // The screen-time counter stops in background, so we must stop the session
+                    // to prevent the child from bypassing the daily limit via Chromecast.
+                    val pos = if (remoteCastPlayer.playbackState == Player.STATE_READY ||
+                            remoteCastPlayer.playbackState == Player.STATE_BUFFERING) {
+                        remoteCastPlayer.currentPosition.coerceAtLeast(0L)
+                    } else {
+                        lastCastPositionMs
+                    }
+                    currentOnPlaybackPositionChanged(currentVideoUrl, pos)
+                    isStoppingCastForBackground = true
+                    Cast.getSingletonInstance(context).endCurrentSession(true)
+                }
+                // Parent mode (activeProfile == null): allow cast to continue in background.
+            }
+        }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+        }
+    }
+
+    fun activePlayer(): Player = if (isCasting) remoteCastPlayer else exoPlayer
+
     fun savePlaybackPosition() {
-        currentOnPlaybackPositionChanged(video.url, exoPlayer.currentPosition)
+        val position = if (isCasting) lastCastPositionMs else exoPlayer.currentPosition
+        currentOnPlaybackPositionChanged(video.url, position)
     }
 
     val sponsorSkippedText = stringResource(id = R.string.sponsorblock_skipped)
     val noStreamText = stringResource(id = R.string.no_stream_available)
     val playbackFailedText = stringResource(id = R.string.video_playback_failed)
     val sleepTimerFinishedText = stringResource(id = R.string.sleep_timer_finished)
+    val castUnavailableText = stringResource(id = R.string.cast_unavailable)
 
     DisposableEffect(isFullscreen) {
         if (activity == null) {
@@ -297,23 +623,27 @@ fun VideoPlayerScreen(
     LaunchedEffect(isPlayerActive) {
         if (isPlayerActive) {
             areControlsVisible = true
-            exoPlayer.play()
+            activePlayer().play()
         } else {
             savePlaybackPosition()
-            exoPlayer.pause()
+            activePlayer().pause()
             isFullscreen = false
         }
     }
 
     LaunchedEffect(playbackSpeed) {
-        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        if (!isCasting) {
+            exoPlayer.setPlaybackSpeed(playbackSpeed)
+        }
     }
 
     LaunchedEffect(isLooping) {
-        exoPlayer.repeatMode = if (isLooping) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
+        if (!isCasting) {
+            exoPlayer.repeatMode = if (isLooping) {
+                Player.REPEAT_MODE_ONE
+            } else {
+                Player.REPEAT_MODE_OFF
+            }
         }
     }
 
@@ -328,7 +658,7 @@ fun VideoPlayerScreen(
             val now = System.currentTimeMillis()
             sleepTimerNowMs = now
             if (now >= endAt) {
-                exoPlayer.pause()
+                activePlayer().pause()
                 sleepTimerEndAtMs = null
                 sleepTimerMinutes = null
                 Toast.makeText(context, sleepTimerFinishedText, Toast.LENGTH_SHORT).show()
@@ -346,6 +676,19 @@ fun VideoPlayerScreen(
                 WindowCompat.setDecorFitsSystemWindows(act.window, true)
                 val insetsController = WindowCompat.getInsetsController(act.window, act.window.decorView)
                 insetsController.show(WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars())
+            }
+            if (isCasting) {
+                // This DisposableEffect runs first (LIFO) while remoteCastPlayer is still alive.
+                // Read the most accurate position directly from the cast player.
+                val finalPos = if (remoteCastPlayer.playbackState == Player.STATE_READY ||
+                        remoteCastPlayer.playbackState == Player.STATE_BUFFERING) {
+                    remoteCastPlayer.currentPosition.coerceAtLeast(0L)
+                } else {
+                    lastCastPositionMs.coerceAtLeast(0L)
+                }
+                currentOnPlaybackPositionChanged(video.url, finalPos)
+                // End session before exoPlayer is released (order guaranteed by LIFO)
+                Cast.getSingletonInstance(context).endCurrentSession(true)
             }
             exoPlayer.release()
         }
@@ -406,28 +749,33 @@ fun VideoPlayerScreen(
         applyCaptionSelection(captionLanguage)
         exoPlayer.setMediaSource(mediaSource, seekPos.coerceAtLeast(0L))
         exoPlayer.setPlaybackSpeed(playbackSpeed)
-        exoPlayer.prepare()
-        exoPlayer.playWhenReady = shouldPlay && currentIsPlayerActive
+        if (!isCasting) {
+            // Skip prepare() while casting — avoids unnecessary network and CPU usage
+            exoPlayer.prepare()
+        }
+        exoPlayer.playWhenReady = shouldPlay && currentIsPlayerActive && !isCasting
     }
 
     fun seekBy(deltaMs: Long) {
         isEnded = false
         endedVideoUrl = null
-        val maxPosition = exoPlayer.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
-        val target = (exoPlayer.currentPosition + deltaMs).coerceIn(0L, maxPosition)
-        exoPlayer.seekTo(target)
+        val player = activePlayer()
+        val maxPosition = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = (player.currentPosition + deltaMs).coerceIn(0L, maxPosition)
+        player.seekTo(target)
     }
 
     fun togglePlayback() {
+        val player = activePlayer()
         if (isEnded) {
-            exoPlayer.seekTo(0L)
-            exoPlayer.play()
+            player.seekTo(0L)
+            player.play()
             isEnded = false
             endedVideoUrl = null
-        } else if (exoPlayer.isPlaying) {
-            exoPlayer.pause()
+        } else if (player.isPlaying) {
+            player.pause()
         } else {
-            exoPlayer.play()
+            player.play()
         }
     }
 
@@ -443,6 +791,7 @@ fun VideoPlayerScreen(
     }
 
     fun selectQuality(track: QualityTrack) {
+        if (isCasting) return
         val resume = exoPlayer.isPlaying
         val position = exoPlayer.currentPosition
         val audio = if (track.isVideoOnly) selectedAudioTrack else null
@@ -459,6 +808,7 @@ fun VideoPlayerScreen(
     }
 
     fun selectAudio(track: PlayerAudioTrack) {
+        if (isCasting) return
         val videoOnlyQuality = availableQualities
             .filter { it.isVideoOnly }
             .maxByOrNull { it.height }
@@ -539,6 +889,18 @@ fun VideoPlayerScreen(
         availableAudioTracks = emptyList()
         selectedAudioTrack = null
         availableCaptionTracks = emptyList()
+        castMediaItem = null
+        castStartPositionMs = 0L
+        isCastConnecting = false
+        isCastRetrying = false
+        castRetryCount = 0
+        // Reflect the actual cast player state when switching videos during an active cast session
+        castShouldPlay = if (isCasting) remoteCastPlayer.playWhenReady else isPlaying
+        lastCastPositionMs = 0L
+        if (isCasting) {
+            remoteCastPlayer.pause()
+            isBuffering = true
+        }
 
         val previousCaptionLanguage = selectedCaptionLanguage
 
@@ -568,6 +930,7 @@ fun VideoPlayerScreen(
                 val defaultAudio = audioTracks.firstOrNull { it.isOriginal }
                     ?: audioTracks.firstOrNull()
                 val qualityTracks = buildQualityTracks(
+                    context = context,
                     streamInfo = streamInfo,
                     includeVideoOnly = defaultAudio != null
                 )
@@ -622,6 +985,17 @@ fun VideoPlayerScreen(
                     descriptionText = loadedDescription
                     isDescriptionLoading = false
                     descriptionLoadFailed = false
+                    val builtCastItem = buildCastMediaItem(
+                        video = video,
+                        displayTitle = displayTitle,
+                        streamInfo = streamInfo
+                    )
+                    castMediaItem = builtCastItem
+                    // If already casting but no compatible stream was found, end the session now
+                    if (isCasting && builtCastItem == null) {
+                        Toast.makeText(context, castUnavailableText, Toast.LENGTH_SHORT).show()
+                        Cast.getSingletonInstance(context).endCurrentSession(true)
+                    }
                     if (preferred != null) {
                         playMedia(
                             track = preferred,
@@ -649,27 +1023,44 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(video.url, isLoading, isPlayerActive) {
+    // Load media into remoteCastPlayer once isCasting is true and castMediaItem is ready.
+    // Using (isCasting, castMediaItem, video.url) as keys avoids unnecessary re-runs on isLoading.
+    LaunchedEffect(isCasting, castMediaItem, video.url) {
+        if (!isCasting) return@LaunchedEffect
+        // Return early and wait — castMediaItem will become non-null after stream info loads
+        val item = castMediaItem ?: return@LaunchedEffect
+        Log.d("Cast", "Loading media into cast player: ${item.localConfiguration?.uri}")
+        remoteCastPlayer.setMediaItem(item, castStartPositionMs.coerceAtLeast(0L))
+        remoteCastPlayer.prepare()
+        remoteCastPlayer.playWhenReady = castShouldPlay && currentIsPlayerActive
+    }
+
+    LaunchedEffect(video.url, isLoading, isPlayerActive, isCasting) {
         if (!isLoading && isPlayerActive) {
             while (isActive) {
                 delay(500)
-                currentPositionMs = exoPlayer.currentPosition
-                durationMs = if (exoPlayer.duration > 0) exoPlayer.duration else 1L
+                val player = activePlayer()
+                val position = player.currentPosition.coerceAtLeast(0L)
+                val playerDuration = player.duration
+                currentPositionMs = position
+                if (isCasting && playerDuration > 0) {
+                    lastCastPositionMs = position
+                }
+                durationMs = if (playerDuration > 0) playerDuration else 1L
                 savePlaybackPosition()
 
-                if (exoPlayer.isPlaying) {
+                if (player.isPlaying) {
                     activeProfile?.let { prof ->
                         timeLimitManager.addWatchedSeconds(prof.id, 1)
                         if (timeLimitManager.hasReachedLimit(prof.id, prof.dailyLimitMinutes, prof.timeLimitEnabled)) {
-                            exoPlayer.pause()
+                            player.pause()
                             onTimeLimitReached()
                         }
                     }
 
-                    val currentPos = exoPlayer.currentPosition
-                    val segment = sponsorSegments.firstOrNull { currentPos in it.first until it.second }
+                    val segment = sponsorSegments.firstOrNull { position in it.first until it.second }
                     if (segment != null) {
-                        exoPlayer.seekTo(segment.second + 100)
+                        player.seekTo(segment.second + 100)
                         Toast.makeText(context, sponsorSkippedText, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -697,6 +1088,9 @@ fun VideoPlayerScreen(
         onLoadMore = ::loadMoreSuggestions
     )
 
+    // Show cast button while loading (optimistic) or when a valid cast stream is available
+    val castMediaAvailable = isLoading || castMediaItem != null
+
     Scaffold(containerColor = if (isFullscreen) BgDark else BgCream) { innerPadding ->
         if (isFullscreen) {
             Box(
@@ -717,11 +1111,21 @@ fun VideoPlayerScreen(
                             useController = false
                         }
                     },
+                    update = { view ->
+                        view.player = if (isCasting || isCastConnecting) null else exoPlayer
+                    },
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // عرض بوستر الفيديو مع مؤشر التحميل ريثما يبدأ البث
-                if (isLoading) {
+                if (isCasting || isCastConnecting) {
+                    CastingOverlay(
+                        posterUrl = posterUrl,
+                        isBuffering = isBuffering || isCastRetrying,
+                        isReconnecting = isCastReconnecting,
+                        isConnecting = isCastConnecting,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else if (isLoading) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AsyncImage(
                             model = posterUrl,
@@ -756,6 +1160,9 @@ fun VideoPlayerScreen(
                         isLoading = isLoading,
                         isBuffering = isBuffering,
                         isEnded = showReplay,
+                        isCasting = isCasting,
+                        isCastAllowed = isCastAllowed,
+                        castMediaAvailable = castMediaAvailable,
                         currentPositionMs = currentPositionMs,
                         durationMs = durationMs,
                         videoTitle = displayTitle,
@@ -764,9 +1171,9 @@ fun VideoPlayerScreen(
                         canGoPrevious = playlistIndex > 0,
                         canGoNext = playlistIndex in 0 until playlistVideos.lastIndex,
                         onBack = { isFullscreen = false },
-                        qualityLabel = currentQuality?.label,
+                        qualityLabel = if (isCasting) null else currentQuality?.label,
                         onQuality = { showQualitySheet = true },
-                        isLooping = isLooping,
+                        isLooping = isLooping && !isCasting,
                         onToggleLoop = { toggleLoop() },
                         onSettings = { showSettingsSheet = true },
                         onTogglePlayback = { togglePlayback() },
@@ -775,7 +1182,7 @@ fun VideoPlayerScreen(
                         onSeekTo = { ratio ->
                             isEnded = false
                             endedVideoUrl = null
-                            exoPlayer.seekTo((ratio * durationMs).toLong())
+                            activePlayer().seekTo((ratio * durationMs).toLong())
                         },
                         onPrevious = {
                             savePlaybackPosition()
@@ -815,11 +1222,21 @@ fun VideoPlayerScreen(
                                 useController = false
                             }
                         },
+                        update = { view ->
+                            view.player = if (isCasting || isCastConnecting) null else exoPlayer
+                        },
                         modifier = Modifier.fillMaxSize()
                     )
 
-                    // في الوضع الرأسي: إظهار بوستر الفيديو الجديد ولودر التحميل فوراً عند التبديل
-                    if (isLoading) {
+                    if (isCasting || isCastConnecting) {
+                        CastingOverlay(
+                            posterUrl = posterUrl,
+                            isBuffering = isBuffering || isCastRetrying,
+                            isReconnecting = isCastReconnecting,
+                            isConnecting = isCastConnecting,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (isLoading) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             AsyncImage(
                                 model = posterUrl,
@@ -854,6 +1271,9 @@ fun VideoPlayerScreen(
                             isLoading = isLoading,
                             isBuffering = isBuffering,
                             isEnded = showReplay,
+                            isCasting = isCasting,
+                            isCastAllowed = isCastAllowed,
+                            castMediaAvailable = castMediaAvailable,
                             currentPositionMs = currentPositionMs,
                             durationMs = durationMs,
                             videoTitle = displayTitle,
@@ -862,9 +1282,9 @@ fun VideoPlayerScreen(
                             canGoPrevious = playlistIndex > 0,
                             canGoNext = playlistIndex in 0 until playlistVideos.lastIndex,
                             onBack = onClose,
-                            qualityLabel = currentQuality?.label,
+                            qualityLabel = if (isCasting) null else currentQuality?.label,
                             onQuality = { showQualitySheet = true },
-                            isLooping = isLooping,
+                            isLooping = isLooping && !isCasting,
                             onToggleLoop = { toggleLoop() },
                             onSettings = { showSettingsSheet = true },
                             onTogglePlayback = { togglePlayback() },
@@ -873,7 +1293,7 @@ fun VideoPlayerScreen(
                             onSeekTo = { ratio ->
                                 isEnded = false
                                 endedVideoUrl = null
-                                exoPlayer.seekTo((ratio * durationMs).toLong())
+                                activePlayer().seekTo((ratio * durationMs).toLong())
                             },
                             onPrevious = {
                                 savePlaybackPosition()
@@ -1109,22 +1529,119 @@ fun VideoPlayerScreen(
 
     if (showSettingsSheet) {
         PlayerSettingsSheet(
-            playbackSpeed = playbackSpeed,
+            playbackSpeed = if (isCasting) 1f else playbackSpeed,
+            speedSelectable = !isCasting,
             audioTracks = availableAudioTracks,
             selectedAudioTrack = selectedAudioTrack,
-            audioSelectable = audioSelectable,
+            audioSelectable = audioSelectable && !isCasting,
             captionTracks = availableCaptionTracks,
             selectedCaptionLanguage = selectedCaptionLanguage,
-            captionsSelectable = captionsSelectable,
+            captionsSelectable = captionsSelectable && !isCasting,
             sleepTimerMinutes = sleepTimerMinutes,
             sleepTimerRemainingMs = sleepTimerRemainingMs,
-            onSpeedSelected = { playbackSpeed = it },
+            onSpeedSelected = { if (!isCasting) playbackSpeed = it },
             onAudioSelected = ::selectAudio,
-            onCaptionSelected = { selectedCaptionLanguage = it },
+            onCaptionSelected = { if (!isCasting) selectedCaptionLanguage = it },
             onSleepTimerSelected = ::setSleepTimer,
             onDismiss = { showSettingsSheet = false }
         )
     }
+}
+
+@Composable
+private fun CastingOverlay(
+    posterUrl: String?,
+    isBuffering: Boolean,
+    isReconnecting: Boolean,
+    isConnecting: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.background(Color.Black)) {
+        if (posterUrl != null) {
+            AsyncImage(
+                model = posterUrl,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (isBuffering || isConnecting) {
+                    CircularProgressIndicator(color = CoralAccent, strokeWidth = 3.dp)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                val stringRes = when {
+                    isConnecting -> R.string.cast_connecting
+                    isReconnecting -> R.string.cast_reconnecting
+                    isBuffering -> R.string.cast_buffering
+                    else -> R.string.casting_to_tv
+                }
+                Text(
+                    text = stringResource(id = stringRes),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextWhite
+                )
+            }
+        }
+    }
+}
+
+private fun buildCastMediaItem(
+    video: StreamInfoItem,
+    displayTitle: String,
+    streamInfo: StreamInfo
+): MediaItem? {
+    val videoId = video.url.substringAfter("v=", "").substringBefore("&")
+    val artworkUrl = video.thumbnails.maxByOrNull { it.width }?.url
+        ?: videoId.takeIf { it.isNotBlank() }?.let { "https://i.ytimg.com/vi/$it/hqdefault.jpg" }
+    val metadataBuilder = MediaMetadata.Builder().setTitle(displayTitle)
+    if (!artworkUrl.isNullOrBlank()) {
+        metadataBuilder.setArtworkUri(Uri.parse(artworkUrl))
+    }
+    val metadata = metadataBuilder.build()
+
+    // Strategy 1: Best muxed H.264/AVC stream at or below 1080p (typically 720p or 360p).
+    // Standalone progressive MP4 (H.264 + AAC) is natively supported by Chromecast
+    // without requiring specific request headers or custom Web Receivers.
+    val muxedStream = streamInfo.videoStreams
+        .filterNot { it.isVideoOnly }
+        .filter { stream ->
+            val codec = stream.codec?.lowercase(Locale.ROOT).orEmpty()
+            // Accept AVC/H.264 explicitly, or streams with no codec info (assume compatible)
+            (codec.startsWith("avc") || codec.startsWith("h264") || codec.isBlank()) &&
+                stream.height <= 1080
+        }
+        .maxByOrNull { it.height }
+
+    if (muxedStream != null) {
+        Log.d("Cast", "buildCastMediaItem: using muxed stream codec=${muxedStream.codec}, height=${muxedStream.height}p")
+        return MediaItem.Builder()
+            .setUri(Uri.parse(muxedStream.content))
+            .setMimeType(MimeTypes.VIDEO_MP4)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    // Strategy 2: HLS — use as fallback (e.g. for live streams)
+    val hlsUrl = streamInfo.hlsUrl?.takeIf { it.isNotBlank() }
+    if (hlsUrl != null) {
+        Log.d("Cast", "buildCastMediaItem: using HLS fallback")
+        return MediaItem.Builder()
+            .setUri(Uri.parse(hlsUrl))
+            .setMimeType(MimeTypes.APPLICATION_M3U8)
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
+    Log.w("Cast", "buildCastMediaItem: no compatible stream found (no H.264 muxed \u22641080p, no HLS)")
+    return null
 }
 
 private fun buildAudioTracks(streams: List<AudioStream>): List<PlayerAudioTrack> {
@@ -1152,6 +1669,7 @@ private fun buildAudioTracks(streams: List<AudioStream>): List<PlayerAudioTrack>
 }
 
 private fun buildQualityTracks(
+    context: Context,
     streamInfo: StreamInfo,
     includeVideoOnly: Boolean
 ): List<QualityTrack> {
@@ -1159,6 +1677,7 @@ private fun buildQualityTracks(
         streamInfo.videoOnlyStreams
             .filter { stream ->
                 PlayerCodecSupport.isVideoSupported(
+                    context = context,
                     codec = stream.codec,
                     width = stream.width,
                     height = stream.height,
@@ -1187,6 +1706,7 @@ private fun buildQualityTracks(
     val muxed = streamInfo.videoStreams
         .filter { stream ->
             PlayerCodecSupport.isVideoSupported(
+                context = context,
                 codec = stream.codec,
                 width = stream.width,
                 height = stream.height,

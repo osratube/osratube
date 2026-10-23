@@ -199,6 +199,14 @@
     <string name="search_title">Search</string>
     <string name="allow_search_label">Allow search</string>
     <string name="allow_search_caption">Searches approved channels only</string>
+    <string name="cast_title">Cast to TV</string>
+    <string name="allow_cast_label">Allow casting to TV</string>
+    <string name="allow_cast_caption">Child can send videos to Chromecast devices</string>
+    <string name="casting_to_tv">Casting to TV…</string>
+    <string name="cast_connecting">Connecting to TV…</string>
+    <string name="cast_buffering">Loading on TV…</string>
+    <string name="cast_reconnecting">Reconnecting to TV…</string>
+    <string name="cast_unavailable">This video cannot be cast</string>
     <string name="profile_password_title">Profile password</string>
     <string name="profile_password_label">Password for this profile</string>
     <string name="change_password">Change password</string>

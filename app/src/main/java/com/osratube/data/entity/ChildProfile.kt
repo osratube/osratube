@@ -13,5 +13,6 @@ data class ChildProfile(
     val passwordEnabled: Boolean = false,
     val pinHash: String? = null,
     val pinSalt: String? = null,
-    val showOriginalTitles: Boolean = true
+    val showOriginalTitles: Boolean = true,
+    val castEnabled: Boolean = false
 )

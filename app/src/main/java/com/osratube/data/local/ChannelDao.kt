@@ -44,6 +44,9 @@ interface ChannelDao {
     @Query("UPDATE child_profiles SET showOriginalTitles = :enabled WHERE id = :profileId")
     suspend fun updateShowOriginalTitles(profileId: String, enabled: Boolean)
 
+    @Query("UPDATE child_profiles SET castEnabled = :enabled WHERE id = :profileId")
+    suspend fun updateCastEnabled(profileId: String, enabled: Boolean)
+
     @Query("UPDATE child_profiles SET passwordEnabled = :enabled, pinHash = :hash, pinSalt = :salt WHERE id = :profileId")
     suspend fun updateProfilePassword(profileId: String, enabled: Boolean, hash: String?, salt: String?)
 

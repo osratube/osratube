@@ -126,6 +126,14 @@
     <string name="search_title">Recherche</string>
     <string name="allow_search_label">Autoriser la recherche</string>
     <string name="allow_search_caption">Recherche uniquement dans les chaînes approuvées</string>
+    <string name="cast_title">Diffuser sur TV</string>
+    <string name="allow_cast_label">Autoriser la diffusion sur TV</string>
+    <string name="allow_cast_caption">L’enfant peut envoyer des vidéos vers des appareils Chromecast</string>
+    <string name="casting_to_tv">Diffusion sur TV…</string>
+    <string name="cast_connecting">Connexion au téléviseur…</string>
+    <string name="cast_buffering">Chargement sur la TV…</string>
+    <string name="cast_reconnecting">Reconnexion au téléviseur…</string>
+    <string name="cast_unavailable">Cette vidéo ne peut pas être diffusée</string>
     <string name="profile_password_title">Mot de passe du profil</string>
     <string name="profile_password_label">Mot de passe pour ce profil</string>
     <string name="change_password">Modifier le mot de passe</string>

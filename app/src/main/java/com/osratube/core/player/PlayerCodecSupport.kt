@@ -1,5 +1,6 @@
 package com.osratube.core.player
 
+import android.content.Context
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -10,6 +11,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 object PlayerCodecSupport {
 
     fun isVideoSupported(
+        context: Context,
         codec: String?,
         width: Int,
         height: Int,
@@ -35,7 +37,7 @@ object PlayerCodecSupport {
                 false,
                 false
             ).any { decoderInfo ->
-                decoderInfo.isFormatFunctionallySupported(format)
+                decoderInfo.isFormatFunctionallySupported(context, format)
             }
         } catch (_: Exception) {
             false

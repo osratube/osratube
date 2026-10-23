@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -46,6 +48,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.cast.MediaRouteButton
+import androidx.media3.common.util.UnstableApi
 import com.osratube.R
 import com.osratube.ui.theme.BgWhite
 import com.osratube.ui.theme.CoralAccent
@@ -55,7 +59,7 @@ import java.util.Locale
 private val ControlBackground = Color.Black.copy(alpha = 0.45f)
 private val ControlBorder = Color.White.copy(alpha = 0.12f)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 internal fun PlayerControlsOverlay(
     isFullscreen: Boolean,
@@ -63,6 +67,9 @@ internal fun PlayerControlsOverlay(
     isLoading: Boolean,
     isBuffering: Boolean,
     isEnded: Boolean,
+    isCasting: Boolean,
+    isCastAllowed: Boolean,
+    castMediaAvailable: Boolean = true,
     currentPositionMs: Long,
     durationMs: Long,
     videoTitle: String,
@@ -156,11 +163,21 @@ internal fun PlayerControlsOverlay(
                         Spacer(modifier = Modifier.weight(1f))
                     }
 
+                    if (isCastAllowed && (isCasting || castMediaAvailable)) {
+                        PlayerCastButton(
+                            isCasting = isCasting,
+                            size = topButtonSize,
+                            modifier = Modifier
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+
                     PlayerQualityButton(
                         qualityLabel = qualityLabel,
                         contentDescription = stringResource(id = R.string.quality_title),
                         size = topButtonSize,
                         iconSize = topIconSize,
+                        enabled = !isCasting,
                         onClick = onQuality
                     )
 
@@ -172,6 +189,7 @@ internal fun PlayerControlsOverlay(
                         size = topButtonSize,
                         iconSize = topIconSize,
                         isActive = isLooping,
+                        enabled = !isCasting,
                         onClick = onToggleLoop
                     )
 
@@ -331,12 +349,40 @@ internal fun PlayerControlsOverlay(
     }
 }
 
+@OptIn(UnstableApi::class, ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerCastButton(
+    isCasting: Boolean,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(if (isCasting) CoralAccent.copy(alpha = 0.9f) else ControlBackground)
+            .border(
+                width = 1.dp,
+                color = if (isCasting) Color.White.copy(alpha = 0.45f) else ControlBorder,
+                shape = CircleShape
+            )
+    ) {
+        CompositionLocalProvider(
+            LocalContentColor provides TextWhite,
+            LocalMinimumInteractiveComponentSize provides 0.dp
+        ) {
+            MediaRouteButton(modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
 @Composable
 private fun PlayerQualityButton(
     qualityLabel: String?,
     contentDescription: String,
     size: Dp,
     iconSize: Dp,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     val label = qualityLabel
@@ -347,10 +393,11 @@ private fun PlayerQualityButton(
     Box(
         modifier = Modifier
             .size(size)
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(ControlBackground)
             .border(width = 1.dp, color = ControlBorder, shape = CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (label == null) {
@@ -391,11 +438,13 @@ private fun PlayerCircleButton(
     size: Dp,
     iconSize: Dp,
     isActive: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(size)
+            .alpha(if (enabled) 1f else 0.45f)
             .clip(CircleShape)
             .background(if (isActive) CoralAccent.copy(alpha = 0.9f) else ControlBackground)
             .border(
@@ -403,7 +452,7 @@ private fun PlayerCircleButton(
                 color = if (isActive) Color.White.copy(alpha = 0.45f) else ControlBorder,
                 shape = CircleShape
             )
-            .clickable(onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(

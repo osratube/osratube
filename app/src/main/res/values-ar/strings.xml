@@ -199,6 +199,14 @@
     <string name="search_title">البحث</string>
     <string name="allow_search_label">السماح بالبحث</string>
     <string name="allow_search_caption">يبحث في القنوات المعتمدة فقط</string>
+    <string name="cast_title">البث إلى التلفاز</string>
+    <string name="allow_cast_label">السماح بالبث إلى التلفاز</string>
+    <string name="allow_cast_caption">يستطيع الطفل إرسال الفيديو إلى أجهزة Chromecast</string>
+    <string name="casting_to_tv">جارٍ البث إلى التلفاز…</string>
+    <string name="cast_connecting">جارٍ الاتصال بالتلفاز…</string>
+    <string name="cast_buffering">جارٍ التحميل على التلفاز…</string>
+    <string name="cast_reconnecting">جارٍ إعادة الاتصال بالتلفاز…</string>
+    <string name="cast_unavailable">لا يمكن بث هذا الفيديو</string>
     <string name="profile_password_title">كلمة سر الملف</string>
     <string name="profile_password_label">كلمة سر لهذا الملف</string>
     <string name="change_password">تغيير كلمة السر</string>
