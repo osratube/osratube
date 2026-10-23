@@ -1,19 +1,57 @@
 package com.osratube.ui.screens.onboarding
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -21,24 +59,75 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.osratube.R
 import com.osratube.core.util.LocaleHelper
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.AllowedChannel
+import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.manager.ChildAvatarStore
 import com.osratube.data.manager.OnboardingManager
+import com.osratube.data.model.PresetChannel
+import com.osratube.data.preset.PresetChannels
 import com.osratube.data.security.PinManager
+import com.osratube.ui.components.ChildAvatarPreview
+import com.osratube.ui.components.GenderSelector
 import com.osratube.ui.screens.parent.dialogs.LanguageSelectionDialog
-import com.osratube.ui.theme.*
+import com.osratube.ui.theme.BgCream
+import com.osratube.ui.theme.BgWhite
+import com.osratube.ui.theme.BorderNeutral
+import com.osratube.ui.theme.ErrorRed
+import com.osratube.ui.theme.PastelBlue
+import com.osratube.ui.theme.PastelLavender
+import com.osratube.ui.theme.PastelMint
+import com.osratube.ui.theme.TealLight
+import com.osratube.ui.theme.TealPrimary
+import com.osratube.ui.theme.TextMuted
+import com.osratube.ui.theme.TextPrimary
+import com.osratube.ui.theme.TextSecondary
+import com.osratube.ui.theme.TextWhite
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import java.util.UUID
+
+private data class ChildDraft(
+    val id: String,
+    val name: String,
+    val gender: ChildGender?,
+    val avatarPath: String?
+)
+
+private val ChildDraftsSaver = listSaver<List<ChildDraft>, String>(
+    save = { drafts ->
+        drafts.flatMap { draft ->
+            listOf(draft.id, draft.name, draft.gender?.name.orEmpty(), draft.avatarPath.orEmpty())
+        }
+    },
+    restore = { values ->
+        values.chunked(4).map { parts ->
+            ChildDraft(
+                id = parts[0],
+                name = parts[1],
+                gender = parts[2].takeIf { it.isNotBlank() }?.let(ChildGender::valueOf),
+                avatarPath = parts[3].takeIf { it.isNotBlank() }
+            )
+        }
+    }
+)
+
+private val StringSetSaver = listSaver<Set<String>, String>(
+    save = { it.toList() },
+    restore = { it.toSet() }
+)
 
 @Composable
 fun OnboardingFlow(
@@ -50,37 +139,160 @@ fun OnboardingFlow(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    var step by rememberSaveable { mutableStateOf(1) } // 1 إلى 5
+    var step by rememberSaveable { mutableStateOf(1) }
     var showLanguageDialog by remember { mutableStateOf(false) }
 
     var tempPin by rememberSaveable { mutableStateOf("") }
     var tempConfirmPin by rememberSaveable { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
 
-    var childName by rememberSaveable { mutableStateOf("") }
-    var createdChildId by rememberSaveable { mutableStateOf("") }
-    var childCreated by rememberSaveable { mutableStateOf(false) }
-    var isCreatingChild by rememberSaveable { mutableStateOf(false) }
+    var drafts by rememberSaveable(stateSaver = ChildDraftsSaver) {
+        mutableStateOf(
+            listOf(
+                ChildDraft(
+                    id = UUID.randomUUID().toString(),
+                    name = "",
+                    gender = null,
+                    avatarPath = null
+                )
+            )
+        )
+    }
+    var isCreatingProfiles by remember { mutableStateOf(false) }
+    var profileError by remember { mutableStateOf<String?>(null) }
 
     var channelInput by rememberSaveable { mutableStateOf("") }
+    var approvedPresetUrls by rememberSaveable(stateSaver = StringSetSaver) {
+        mutableStateOf<Set<String>>(emptySet())
+    }
+    var approvedSearchCount by rememberSaveable { mutableIntStateOf(0) }
+    var existingChannelCount by remember { mutableIntStateOf(0) }
+    var approvingUrl by remember { mutableStateOf<String?>(null) }
+    var isAddingSearch by remember { mutableStateOf(false) }
+    var channelError by remember { mutableStateOf<String?>(null) }
+
+    val canContinueWithChildren = drafts.isNotEmpty() && drafts.all {
+        it.name.isNotBlank() && it.gender != null
+    }
+    val hasApprovedChannel = approvedPresetUrls.isNotEmpty() ||
+        approvedSearchCount > 0 ||
+        existingChannelCount > 0
+
+    fun updateDraft(updated: ChildDraft) {
+        drafts = drafts.map { if (it.id == updated.id) updated else it }
+    }
+
+    fun addChannelForAll(url: String, onSuccess: () -> Unit, onFailure: () -> Unit = {}) {
+        scope.launch {
+            try {
+                val info = withContext(Dispatchers.IO) {
+                    ChannelInfo.getInfo(ServiceList.YouTube, url)
+                }
+                val channelName = info.name
+                val avatarUrl = info.avatars.firstOrNull()?.url.orEmpty()
+                val channelKey = resolveChannelKey(
+                    channelId = info.id,
+                    channelUrl = url
+                )
+                withContext(Dispatchers.IO) {
+                    drafts.forEach { draft ->
+                        val alreadyApproved = channelDao.isChannelAllowed(
+                            profileId = draft.id,
+                            channelUrl = url,
+                            channelName = channelName
+                        ) > 0
+                        if (!alreadyApproved) {
+                            channelDao.insertChannel(
+                                AllowedChannel(
+                                    profileId = draft.id,
+                                    channelId = info.id ?: channelName,
+                                    channelName = channelName,
+                                    channelUrl = url,
+                                    thumbnailUrl = avatarUrl,
+                                    channelKey = channelKey
+                                )
+                            )
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.onboarding_channel_added, channelName),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    onSuccess()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    channelError = context.getString(R.string.onboarding_channel_add_failed)
+                    onFailure()
+                }
+            }
+        }
+    }
+
+    fun approvePreset(preset: PresetChannel) {
+        if (approvingUrl != null || isAddingSearch) return
+        approvingUrl = preset.url
+        channelError = null
+        addChannelForAll(
+            url = preset.url,
+            onSuccess = {
+                approvedPresetUrls = approvedPresetUrls + preset.url
+                approvingUrl = null
+                channelError = null
+            },
+            onFailure = { approvingUrl = null }
+        )
+    }
+
+    fun approveSearchChannel() {
+        val raw = channelInput.trim()
+        if (raw.isBlank() || isAddingSearch || approvingUrl != null) return
+        val fullUrl = when {
+            raw.startsWith("http://") || raw.startsWith("https://") -> raw
+            raw.startsWith("@") -> "https://www.youtube.com/$raw"
+            else -> "https://www.youtube.com/@$raw"
+        }
+        isAddingSearch = true
+        channelError = null
+        addChannelForAll(
+            url = fullUrl,
+            onSuccess = {
+                approvedSearchCount += 1
+                channelInput = ""
+                isAddingSearch = false
+                channelError = null
+            },
+            onFailure = { isAddingSearch = false }
+        )
+    }
+
+    LaunchedEffect(step) {
+        if (step == 4) {
+            existingChannelCount = withContext(Dispatchers.IO) {
+                drafts.sumOf { draft ->
+                    channelDao.getChannelsForProfile(draft.id).first().size
+                }
+            }
+        }
+    }
 
     Scaffold(containerColor = BgCream) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
+                .padding(innerPadding),
             contentAlignment = Alignment.Center
         ) {
             when (step) {
-                // -----------------------------------------------------------------
-                // الخطوة 1: شاشة الترحيب واختيار اللغة (تفتح نافذة اللغات المتاحة)
-                // -----------------------------------------------------------------
                 1 -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
                             modifier = Modifier
@@ -119,7 +331,6 @@ fun OnboardingFlow(
 
                         Spacer(modifier = Modifier.height(32.dp))
 
-                        // زر فتح نافذة اختيار اللغة المنسدلة
                         OutlinedButton(
                             onClick = { showLanguageDialog = true },
                             shape = RoundedCornerShape(16.dp),
@@ -158,12 +369,11 @@ fun OnboardingFlow(
                     }
                 }
 
-                // -----------------------------------------------------------------
-                // الخطوة 2: إنشاء الرقم السري للأب وتأكيده
-                // -----------------------------------------------------------------
                 2 -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
@@ -186,7 +396,7 @@ fun OnboardingFlow(
                         OutlinedTextField(
                             value = tempPin,
                             onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) tempPin = it },
-                            placeholder = { Text("•••• (PIN)") },
+                            placeholder = { Text("••••") },
                             singleLine = true,
                             visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -240,58 +450,231 @@ fun OnboardingFlow(
                     }
                 }
 
-                // -----------------------------------------------------------------
-                // الخطوة 3: إضافة أول طفل
-                // -----------------------------------------------------------------
                 3 -> {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
                     ) {
                         Text(
-                            text = stringResource(id = R.string.onboarding_child_title),
+                            text = stringResource(id = R.string.onboarding_children_title),
                             fontSize = 24.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
-                            textAlign = TextAlign.Center
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
-
-                        Spacer(modifier = Modifier.height(32.dp))
-
-                        OutlinedTextField(
-                            value = childName,
-                            onValueChange = { childName = it },
-                            placeholder = { Text(stringResource(id = R.string.onboarding_child_name_hint)) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp),
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(id = R.string.onboarding_children_subtitle),
+                            fontSize = 13.sp,
+                            color = TextMuted,
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(modifier = Modifier.height(32.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        LazyColumn(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            contentPadding = PaddingValues(bottom = 12.dp)
+                        ) {
+                            itemsIndexed(drafts, key = { _, draft -> draft.id }) { index, draft ->
+                                ChildDraftEditor(
+                                    draft = draft,
+                                    canRemove = drafts.size > 1,
+                                    onChange = ::updateDraft,
+                                    onRemove = {
+                                        ChildAvatarStore.deleteAvatar(context, draft.avatarPath)
+                                        drafts = drafts.filterNot { it.id == draft.id }
+                                    }
+                                )
+                            }
+
+                            item {
+                                OutlinedButton(
+                                    onClick = {
+                                        drafts = drafts + ChildDraft(
+                                            id = UUID.randomUUID().toString(),
+                                            name = "",
+                                            gender = null,
+                                            avatarPath = null
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp),
+                                    shape = RoundedCornerShape(16.dp),
+                                    border = BorderStroke(1.5.dp, TealPrimary)
+                                ) {
+                                    Text(
+                                        text = stringResource(id = R.string.onboarding_add_another_child),
+                                        color = TealPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        if (profileError != null) {
+                            Text(
+                                text = profileError!!,
+                                color = ErrorRed,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
+
+                        if (!canContinueWithChildren) {
+                            Text(
+                                text = stringResource(id = R.string.onboarding_child_validation),
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(bottom = 6.dp)
+                            )
+                        }
 
                         Button(
                             onClick = {
-                                when {
-                                    isCreatingChild -> Unit
-                                    childCreated -> step = 4
-                                    childName.isNotBlank() -> {
-                                        isCreatingChild = true
-                                        val newId = UUID.randomUUID().toString()
-                                        createdChildId = newId
-                                        scope.launch(Dispatchers.IO) {
-                                            val profile = ChildProfile(id = newId, name = childName.trim(), dailyLimitMinutes = 0)
-                                            channelDao.insertProfile(profile)
-                                            onboardingManager.setCompleted(true)
+                                if (canContinueWithChildren && !isCreatingProfiles) {
+                                    isCreatingProfiles = true
+                                    profileError = null
+                                    scope.launch(Dispatchers.IO) {
+                                        try {
+                                            drafts.forEach { draft ->
+                                                val gender = draft.gender ?: return@forEach
+                                                channelDao.insertProfile(
+                                                    ChildProfile(
+                                                        id = draft.id,
+                                                        name = draft.name.trim(),
+                                                        gender = gender,
+                                                        avatarPath = draft.avatarPath
+                                                    )
+                                                )
+                                            }
                                             withContext(Dispatchers.Main) {
-                                                childCreated = true
-                                                isCreatingChild = false
+                                                isCreatingProfiles = false
                                                 step = 4
+                                            }
+                                        } catch (e: Exception) {
+                                            withContext(Dispatchers.Main) {
+                                                isCreatingProfiles = false
+                                                profileError = context.getString(R.string.onboarding_create_failed)
                                             }
                                         }
                                     }
                                 }
                             },
-                            enabled = childName.isNotBlank() && !isCreatingChild,
+                            enabled = canContinueWithChildren && !isCreatingProfiles,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            shape = RoundedCornerShape(28.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
+                        ) {
+                            if (isCreatingProfiles) {
+                                CircularProgressIndicator(
+                                    color = TextWhite,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(id = R.string.btn_next),
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextWhite
+                                )
+                            }
+                        }
+                    }
+                }
+
+                4 -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 20.dp, vertical = 16.dp)
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.onboarding_channel_title),
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = TextPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(id = R.string.onboarding_channel_subtitle),
+                            fontSize = 14.sp,
+                            color = TextMuted,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(18.dp))
+
+                        PresetChannelCarousel(
+                            approvedUrls = approvedPresetUrls,
+                            approvingUrl = approvingUrl,
+                            onApprove = ::approvePreset
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedTextField(
+                            value = channelInput,
+                            onValueChange = { channelInput = it },
+                            placeholder = { Text(stringResource(id = R.string.onboarding_channel_search_hint)) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            trailingIcon = {
+                                TextButton(
+                                    onClick = ::approveSearchChannel,
+                                    enabled = channelInput.isNotBlank() && !isAddingSearch
+                                ) {
+                                    if (isAddingSearch) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Text(stringResource(id = R.string.btn_add_short))
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        if (channelError != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(text = channelError!!, color = ErrorRed, fontSize = 12.sp)
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        if (!hasApprovedChannel) {
+                            Text(
+                                text = stringResource(id = R.string.onboarding_channel_required),
+                                color = TextMuted,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                if (hasApprovedChannel) {
+                                    onboardingManager.setCompleted(true)
+                                    onFinished(drafts.first().id)
+                                }
+                            },
+                            enabled = hasApprovedChannel,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(56.dp),
@@ -307,196 +690,6 @@ fun OnboardingFlow(
                         }
                     }
                 }
-
-                // -----------------------------------------------------------------
-                // الخطوة 4: اعتماد أول قناة
-                // -----------------------------------------------------------------
-                4 -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            text = stringResource(id = R.string.onboarding_channel_title),
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = stringResource(id = R.string.onboarding_channel_subtitle),
-                            fontSize = 14.sp,
-                            color = TextMuted,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        com.osratube.data.preset.PresetChannels.list.forEach { preset ->
-                            OutlinedCard(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .clickable {
-                                        scope.launch(Dispatchers.IO) {
-                                            try {
-                                                val info = ChannelInfo.getInfo(ServiceList.YouTube, preset.url)
-                                                channelDao.insertChannel(
-                                                    AllowedChannel(
-                                                        profileId = createdChildId,
-                                                        channelId = info.id ?: info.name,
-                                                        channelName = info.name,
-                                                        channelUrl = preset.url,
-                                                        thumbnailUrl = info.avatars.firstOrNull()?.url ?: "",
-                                                        channelKey = resolveChannelKey(
-                                                            channelId = info.id,
-                                                            channelUrl = preset.url
-                                                        )
-                                                    )
-                                                )
-                                                withContext(Dispatchers.Main) {
-                                                    Toast.makeText(context, "تمت إضافة ${preset.name} بنجاح", Toast.LENGTH_SHORT).show()
-                                                    step = 5
-                                                }
-                                            } catch (e: Exception) {
-                                                withContext(Dispatchers.Main) {
-                                                    Toast.makeText(context, "تعذر إضافة القناة", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
-                                    },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = BgWhite)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(preset.name, fontWeight = FontWeight.Bold, color = TextPrimary, fontSize = 16.sp)
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(preset.description, fontSize = 12.sp, color = TextMuted)
-                                    }
-                                    Text("+ اعتماد", color = TealPrimary, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        OutlinedTextField(
-                            value = channelInput,
-                            onValueChange = { channelInput = it },
-                            placeholder = { Text("أو اكتب رابط القناة / المعرف @") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { step = 5 },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(26.dp)
-                            ) {
-                                Text(stringResource(id = R.string.btn_skip), color = TextSecondary)
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (channelInput.isNotBlank()) {
-                                        scope.launch(Dispatchers.IO) {
-                                            try {
-                                                val fullUrl = if (channelInput.startsWith("http")) channelInput else "https://www.youtube.com/${channelInput.trim()}"
-                                                val info = ChannelInfo.getInfo(ServiceList.YouTube, fullUrl)
-                                                channelDao.insertChannel(
-                                                    AllowedChannel(
-                                                        profileId = createdChildId,
-                                                        channelId = info.id ?: info.name,
-                                                        channelName = info.name,
-                                                        channelUrl = fullUrl,
-                                                        thumbnailUrl = info.avatars.firstOrNull()?.url ?: "",
-                                                        channelKey = resolveChannelKey(
-                                                            channelId = info.id,
-                                                            channelUrl = fullUrl
-                                                        )
-                                                    )
-                                                )
-                                                withContext(Dispatchers.Main) {
-                                                    step = 5
-                                                }
-                                            } catch (e: Exception) {
-                                                withContext(Dispatchers.Main) {
-                                                    Toast.makeText(context, "تعذر جلب القناة", Toast.LENGTH_SHORT).show()
-                                                }
-                                            }
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(52.dp),
-                                shape = RoundedCornerShape(26.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
-                            ) {
-                                Text(stringResource(id = R.string.btn_next), color = TextWhite)
-                            }
-                        }
-                    }
-                }
-
-                // -----------------------------------------------------------------
-                // الخطوة 5: شاشة النجاح والانطلاق
-                // -----------------------------------------------------------------
-                5 -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text("🎉", fontSize = 70.sp)
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Text(
-                            text = stringResource(id = R.string.onboarding_success_title),
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(modifier = Modifier.height(40.dp))
-
-                        Button(
-                            onClick = {
-                                onboardingManager.setCompleted(true)
-                                onFinished(createdChildId)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(56.dp),
-                            shape = RoundedCornerShape(28.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = CoralAccent)
-                        ) {
-                            Text(
-                                text = stringResource(id = R.string.onboarding_success_btn),
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextWhite
-                            )
-                        }
-                    }
-                }
             }
         }
     }
@@ -505,5 +698,306 @@ fun OnboardingFlow(
         LanguageSelectionDialog(
             onDismiss = { showLanguageDialog = false }
         )
+    }
+}
+
+@Composable
+private fun ChildDraftEditor(
+    draft: ChildDraft,
+    canRemove: Boolean,
+    onChange: (ChildDraft) -> Unit,
+    onRemove: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val path = ChildAvatarStore.saveAvatar(context, draft.id, uri, draft.avatarPath)
+                if (path != null) {
+                    withContext(Dispatchers.Main) {
+                        onChange(draft.copy(avatarPath = path))
+                    }
+                }
+            }
+        }
+    }
+
+    OutlinedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = BgWhite),
+        border = BorderStroke(1.dp, BorderNeutral)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChildAvatarPreview(
+                    avatarPath = draft.avatarPath,
+                    gender = draft.gender,
+                    seed = draft.id,
+                    size = 72.dp
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    TextButton(
+                        onClick = {
+                            photoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    ) {
+                        Text(
+                            text = stringResource(
+                                id = if (draft.avatarPath == null) R.string.choose_photo else R.string.change_photo
+                            ),
+                            color = TealPrimary,
+                            fontSize = 13.sp
+                        )
+                    }
+                    if (draft.avatarPath != null) {
+                        TextButton(
+                            onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    ChildAvatarStore.deleteAvatar(context, draft.avatarPath)
+                                    withContext(Dispatchers.Main) {
+                                        onChange(draft.copy(avatarPath = null))
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.remove_photo),
+                                color = TextMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                if (canRemove) {
+                    IconButton(onClick = onRemove) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_delete),
+                            contentDescription = stringResource(id = R.string.onboarding_remove_child),
+                            tint = ErrorRed
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = draft.name,
+                onValueChange = { onChange(draft.copy(name = it)) },
+                placeholder = { Text(stringResource(id = R.string.onboarding_child_name_hint)) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Text(
+                text = stringResource(id = R.string.gender_label),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = TextMuted
+            )
+
+            GenderSelector(
+                selected = draft.gender,
+                onSelect = { onChange(draft.copy(gender = it)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun PresetChannelCarousel(
+    approvedUrls: Set<String>,
+    approvingUrl: String?,
+    onApprove: (PresetChannel) -> Unit
+) {
+    val presets = PresetChannels.list
+    val pagerState = rememberPagerState(pageCount = { presets.size })
+    var avatarUrls by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    LaunchedEffect(Unit) {
+        presets.forEach { preset ->
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    ChannelInfo.getInfo(ServiceList.YouTube, preset.url)
+                }
+            }.onSuccess { info ->
+                avatarUrls = avatarUrls + (preset.url to info.avatars.firstOrNull()?.url.orEmpty())
+            }
+        }
+    }
+
+    Column {
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+        ) { page ->
+            val preset = presets[page]
+            PresetChannelCard(
+                preset = preset,
+                avatarUrl = avatarUrls[preset.url].orEmpty(),
+                approved = preset.url in approvedUrls,
+                isApproving = approvingUrl == preset.url,
+                backgroundColor = when (page % 3) {
+                    0 -> PastelBlue
+                    1 -> PastelLavender
+                    else -> PastelMint
+                },
+                onApprove = { onApprove(preset) }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            presets.indices.forEach { index ->
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .width(if (pagerState.currentPage == index) 20.dp else 8.dp)
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (pagerState.currentPage == index) TealPrimary else BorderNeutral
+                        )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PresetChannelCard(
+    preset: PresetChannel,
+    avatarUrl: String,
+    approved: Boolean,
+    isApproving: Boolean,
+    backgroundColor: androidx.compose.ui.graphics.Color,
+    onApprove: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxSize(),
+        shape = RoundedCornerShape(26.dp),
+        colors = CardDefaults.cardColors(containerColor = backgroundColor)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(102.dp)
+                    .clip(CircleShape)
+                    .background(BgWhite),
+                contentAlignment = Alignment.Center
+            ) {
+                if (avatarUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = avatarUrl,
+                        contentDescription = preset.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = preset.name.firstOrNull()?.toString().orEmpty(),
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TealPrimary
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = preset.name,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = stringResource(id = preset.descriptionRes),
+                fontSize = 13.sp,
+                color = TextSecondary,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.weight(1f))
+
+            if (approved) {
+                OutlinedButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(23.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_check),
+                        contentDescription = null,
+                        tint = TextMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(id = R.string.btn_approved), color = TextMuted)
+                }
+            } else {
+                Button(
+                    onClick = onApprove,
+                    enabled = !isApproving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp),
+                    shape = RoundedCornerShape(23.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
+                ) {
+                    if (isApproving) {
+                        CircularProgressIndicator(
+                            color = TextWhite,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(id = R.string.btn_approve),
+                            color = TextWhite,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
     }
 }

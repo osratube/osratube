@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.osratube.data.entity.AllowedChannel
@@ -16,6 +17,7 @@ import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.VideoMetadata
 import com.osratube.data.entity.WatchHistory
 
+@TypeConverters(ChildGenderConverter::class)
 @Database(
     entities = [
         ChildProfile::class,
@@ -28,12 +30,14 @@ import com.osratube.data.entity.WatchHistory
         VideoMetadata::class,
         WatchHistory::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun channelDao(): ChannelDao
+
+    abstract fun watchHistoryDao(): WatchHistoryDao
 
     abstract fun videoLibraryDao(): VideoLibraryDao
 
@@ -216,6 +220,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE child_profiles ADD COLUMN gender TEXT NOT NULL DEFAULT 'BOY'"
+                )
+                db.execSQL(
+                    "ALTER TABLE child_profiles ADD COLUMN avatarPath TEXT"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS watch_history_new (
+                        videoId TEXT NOT NULL,
+                        profileId TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        thumbnailUrl TEXT NOT NULL,
+                        durationSeconds INTEGER NOT NULL,
+                        lastPositionMs INTEGER NOT NULL,
+                        lastWatchedAt INTEGER NOT NULL,
+                        PRIMARY KEY(profileId, videoId)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT OR REPLACE INTO watch_history_new (
+                        videoId, profileId, title, channelName, channelUrl,
+                        thumbnailUrl, durationSeconds, lastPositionMs, lastWatchedAt
+                    )
+                    SELECT
+                        videoId, profileId, title, channelName, channelUrl,
+                        thumbnailUrl, durationSeconds, lastPositionMs, lastWatchedAt
+                    FROM watch_history
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE watch_history")
+                db.execSQL("ALTER TABLE watch_history_new RENAME TO watch_history")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_watch_history_profileId_lastWatchedAt " +
+                        "ON watch_history (profileId, lastWatchedAt)"
+                )
+            }
+        }
+
         private val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -249,7 +298,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .fallbackToDestructiveMigration()
                 .build()

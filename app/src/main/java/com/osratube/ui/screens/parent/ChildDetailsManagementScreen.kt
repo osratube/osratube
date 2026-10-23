@@ -1,5 +1,8 @@
 package com.osratube.ui.screens.parent
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +15,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.manager.ChildAvatarStore
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.ui.screens.parent.childdetails.components.ChildDetailsTabs
 import com.osratube.ui.screens.parent.childdetails.components.ChildDetailsTopBar
@@ -30,6 +35,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChildDetailsManagementScreen(
     child: ChildProfile,
+    initialTab: Int = 0,
     channelDao: ChannelDao,
     sponsorBlockManager: SponsorBlockManager,
     onBack: () -> Unit,
@@ -37,6 +43,7 @@ fun ChildDetailsManagementScreen(
     onOpenChannel: (ChannelTarget) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val latestChild by channelDao.getProfileById(child.id).collectAsState(initial = child)
     val currentChild = latestChild ?: child
@@ -48,7 +55,22 @@ fun ChildDetailsManagementScreen(
         .getBlockedVideos(currentChild.id)
         .collectAsState(initial = emptyList())
 
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable(currentChild.id, initialTab) {
+        mutableIntStateOf(initialTab.coerceIn(0, 3))
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val path = ChildAvatarStore.saveAvatar(context, currentChild.id, uri, currentChild.avatarPath)
+                if (path != null) {
+                    channelDao.updateAvatarPath(currentChild.id, path)
+                }
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -62,8 +84,13 @@ fun ChildDetailsManagementScreen(
         )
 
         ChildProfileHeader(
-            name = currentChild.name,
-            approvedChannelsCount = approvedChannels.size
+            profile = currentChild,
+            approvedChannelsCount = approvedChannels.size,
+            onAvatarClick = {
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            }
         )
 
         ChildDetailsTabs(

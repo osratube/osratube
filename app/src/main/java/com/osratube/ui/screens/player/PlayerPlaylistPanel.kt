@@ -1,20 +1,15 @@
 package com.osratube.ui.screens.player
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,23 +23,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.osratube.R
 import com.osratube.core.model.ChannelVideoUi
+import com.osratube.ui.components.VideoRowCard
 import com.osratube.ui.components.rememberOriginalVideoTitle
+import com.osratube.ui.components.videoRowPalette
 import com.osratube.ui.theme.BgWhite
 import com.osratube.ui.theme.BlueButton
 import com.osratube.ui.theme.CoralAccent
-import com.osratube.ui.theme.TextMuted
-import com.osratube.ui.theme.TextPrimary
 import com.osratube.ui.theme.TextSecondary
 import com.osratube.ui.theme.TextWhite
 
@@ -122,6 +114,8 @@ fun PlaylistQueuePanel(
     videos: List<ChannelVideoUi>,
     currentIndex: Int,
     currentVideoUrl: String,
+    currentChannelUrl: String,
+    currentChannelAvatarUrl: String,
     onSelect: (Int) -> Unit
 ) {
     val listState = rememberLazyListState()
@@ -150,6 +144,11 @@ fun PlaylistQueuePanel(
         ) { index, queuedVideo ->
             PlaylistQueueRow(
                 video = queuedVideo,
+                channelAvatarUrl = if (queuedVideo.channelUrl == currentChannelUrl) {
+                    currentChannelAvatarUrl
+                } else {
+                    ""
+                },
                 isCurrent = index == resolvedIndex,
                 onClick = {
                     if (index != resolvedIndex) onSelect(index)
@@ -162,80 +161,34 @@ fun PlaylistQueuePanel(
 @Composable
 private fun PlaylistQueueRow(
     video: ChannelVideoUi,
+    channelAvatarUrl: String,
     isCurrent: Boolean,
     onClick: () -> Unit
 ) {
     val displayTitle = rememberOriginalVideoTitle(video.videoId, video.title)
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(if (isCurrent) CoralAccent.copy(alpha = 0.10f) else BgWhite)
-            .then(
-                if (isCurrent) {
-                    Modifier.border(1.5.dp, CoralAccent, shape)
-                } else {
-                    Modifier
-                }
-            )
-            .clickable(enabled = !isCurrent, onClick = onClick)
-            .padding(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(104.dp)
-                .height(60.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(TextMuted.copy(alpha = 0.16f)),
-            contentAlignment = Alignment.Center
-        ) {
-            if (video.thumbnailUrl.isNotBlank()) {
-                AsyncImage(
-                    model = video.thumbnailUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_playlist),
-                    contentDescription = null,
-                    tint = TextMuted,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = displayTitle,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            if (isCurrent) {
-                Text(
-                    text = stringResource(id = R.string.now_playing),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = CoralAccent
-                )
-            } else {
-                Text(
-                    text = video.channelName,
-                    fontSize = 12.sp,
-                    color = TextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+    val thumbnail = video.thumbnailUrl.ifBlank {
+        "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
     }
+
+    VideoRowCard(
+        title = displayTitle,
+        thumbnailUrl = thumbnail,
+        durationSeconds = video.durationSeconds,
+        backgroundColor = if (isCurrent) {
+            CoralAccent.copy(alpha = 0.10f)
+        } else {
+            videoRowPalette(video.videoId)
+        },
+        onClick = onClick,
+        channelName = video.channelName,
+        channelAvatarUrl = channelAvatarUrl,
+        metadataText = if (isCurrent) {
+            stringResource(id = R.string.now_playing)
+        } else {
+            video.channelName
+        },
+        metadataColor = if (isCurrent) CoralAccent else TextSecondary,
+        enabled = !isCurrent,
+        borderColor = if (isCurrent) CoralAccent else null
+    )
 }

@@ -7,6 +7,8 @@ import androidx.room.PrimaryKey
 data class ChildProfile(
     @PrimaryKey val id: String,
     val name: String,
+    val gender: ChildGender = ChildGender.BOY,
+    val avatarPath: String? = null,
     val dailyLimitMinutes: Int = 0,
     val timeLimitEnabled: Boolean = true,
     val searchEnabled: Boolean = true,

@@ -45,6 +45,7 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.security.ProfilePinHasher
+import com.osratube.ui.components.GenderSelector
 import com.osratube.ui.screens.parent.childdetails.components.PillChip
 import com.osratube.ui.screens.parent.childdetails.dialogs.CustomTimeLimitDialog
 import com.osratube.ui.screens.parent.childdetails.dialogs.SetProfilePasswordDialog
@@ -79,6 +80,25 @@ fun TimeSafetyTab(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SettingsCard {
+                Text(
+                    text = stringResource(id = R.string.gender_label),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                GenderSelector(
+                    selected = child.gender,
+                    onSelect = { gender ->
+                        scope.launch(Dispatchers.IO) {
+                            channelDao.updateGender(child.id, gender)
+                        }
+                    }
+                )
+            }
+        }
+
         item {
             SettingsCard {
                 Text(

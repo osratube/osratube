@@ -5,7 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -30,7 +30,11 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.security.ProfilePinHasher
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
-import com.osratube.ui.theme.*
+import com.osratube.ui.theme.BgCream
+import com.osratube.ui.theme.BgWhite
+import com.osratube.ui.theme.BorderNeutral
+import com.osratube.ui.theme.TextPrimary
+import com.osratube.ui.theme.TextSecondary
 
 @Composable
 fun ProfilePickerScreen(
@@ -39,7 +43,6 @@ fun ProfilePickerScreen(
     onSelectProfile: (ChildProfile) -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val ringColors = listOf(RingPink, RingBlue, RingGreen, RingOrange)
     var profileToUnlock by remember { mutableStateOf<ChildProfile?>(null) }
 
     val lockedProfile = profileToUnlock
@@ -111,13 +114,11 @@ fun ProfilePickerScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)
             ) {
-                itemsIndexed(profiles) { index, profile ->
-                    val ringColor = ringColors[index % ringColors.size]
+                items(profiles) { profile ->
                     val channelsCount by channelDao.getChannelsForProfile(profile.id).collectAsState(initial = emptyList())
 
                     ChildProfileCard(
                         profile = profile,
-                        ringColor = ringColor,
                         channelsCount = channelsCount.size,
                         onClick = {
                             if (profile.passwordEnabled) {

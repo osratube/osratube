@@ -3,6 +3,7 @@ package com.osratube.ui.screens.player
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import android.view.WindowManager
 import android.widget.Toast
@@ -71,6 +72,7 @@ import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.findActivity
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
+import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
@@ -90,6 +92,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -97,6 +100,12 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.SubtitlesStream
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.util.Locale
+
+private data class SuggestedVideoUi(
+    val video: StreamInfoItem,
+    val channelUrl: String,
+    val channelAvatarUrl: String
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -126,6 +135,7 @@ fun VideoPlayerScreen(
     val scope = rememberCoroutineScope()
     val database = remember(context) { AppDatabase.getDatabase(context) }
     val videoLibraryDao = remember(database) { database.videoLibraryDao() }
+    val watchHistoryDao = remember(database) { database.watchHistoryDao() }
 
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var areControlsVisible by remember { mutableStateOf(true) }
@@ -136,6 +146,8 @@ fun VideoPlayerScreen(
     var sleepTimerMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
     var sleepTimerEndAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var sleepTimerNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    val historyWriteState = remember(video.url, activeProfile?.id) { longArrayOf(0L) }
+    val watchTickState = remember(video.url, activeProfile?.id) { longArrayOf(0L) }
 
     var isPlaying by remember { mutableStateOf(true) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -161,10 +173,14 @@ fun VideoPlayerScreen(
     var availableCaptionTracks by remember { mutableStateOf<List<PlayerCaptionTrack>>(emptyList()) }
     var selectedCaptionLanguage by rememberSaveable { mutableStateOf<String?>(null) }
 
-    var dynamicSuggestedVideos by remember { mutableStateOf<List<Pair<StreamInfoItem, String>>>(emptyList()) }
+    var currentChannelAvatarUrl by remember(video.url) {
+        mutableStateOf(video.uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty())
+    }
+    var dynamicSuggestedVideos by remember { mutableStateOf<List<SuggestedVideoUi>>(emptyList()) }
     var isSuggestionsLoading by remember { mutableStateOf(true) }
     var suggestionsSource by remember(video.url) { mutableStateOf<ChannelVideoSource?>(null) }
     var suggestedChannelUrl by remember(video.url) { mutableStateOf(channelUrl) }
+    var suggestedChannelAvatarUrl by remember(video.url) { mutableStateOf("") }
     var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
     var suggestionsLoadMoreError by remember { mutableStateOf(false) }
     var selectedContentTab by rememberSaveable {
@@ -848,9 +864,9 @@ fun VideoPlayerScreen(
                 val (newVideos, nextSource) = ChannelVideoPager.fetchMore(source)
                 val additions = newVideos
                     .filterNot { it.url == video.url }
-                    .map { it to suggestedChannelUrl }
+                    .map { SuggestedVideoUi(it, suggestedChannelUrl, suggestedChannelAvatarUrl) }
                 dynamicSuggestedVideos = (dynamicSuggestedVideos + additions)
-                    .distinctBy { it.first.url }
+                    .distinctBy { it.video.url }
                 suggestionsSource = nextSource
             } catch (e: Exception) {
                 suggestionsLoadMoreError = true
@@ -884,6 +900,8 @@ fun VideoPlayerScreen(
         isLoadingMoreSuggestions = false
         suggestionsLoadMoreError = false
         dynamicSuggestedVideos = emptyList()
+        currentChannelAvatarUrl = video.uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty()
+        suggestedChannelAvatarUrl = ""
         availableQualities = emptyList()
         currentQuality = null
         availableAudioTracks = emptyList()
@@ -920,6 +938,16 @@ fun VideoPlayerScreen(
             }
 
             if (streamInfo != null) {
+                val streamInfoAvatar = streamInfo.uploaderAvatars
+                    .maxByOrNull { it.width }?.url.orEmpty()
+                val resolvedChannelAvatar = streamInfoAvatar.ifBlank {
+                    streamInfo.uploaderUrl?.takeIf { it.isNotBlank() }?.let { uploaderUrl ->
+                        runCatching {
+                            ChannelInfo.getInfo(ServiceList.YouTube, uploaderUrl)
+                                .avatars.maxByOrNull { it.width }?.url.orEmpty()
+                        }.getOrDefault("")
+                    }.orEmpty()
+                }
                 val loadedDescription = streamInfo.description?.content
                     ?.let {
                         HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY)
@@ -946,13 +974,25 @@ fun VideoPlayerScreen(
 
                 var nextSuggestionsSource: ChannelVideoSource? = null
                 var suggestionSourceUrl = channelUrl
+                var loadedSuggestedChannelAvatarUrl = ""
                 val newSuggestions = try {
                     if (activeProfile == null) {
                         // وضع الأب: استخدام مقترحات يوتيوب الحقيقية التابعة للفيديو
                         streamInfo.relatedItems
                             .filterIsInstance<StreamInfoItem>()
                             .filterNot { YouTubeExtractorHelper.isShortVideo(it) || it.url == video.url }
-                            .map { it to (it.url) }
+                            .map { item ->
+                                val itemAvatar = item.uploaderAvatars
+                                    .maxByOrNull { it.width }?.url.orEmpty()
+                                val avatar = itemAvatar.ifBlank {
+                                    if (item.uploaderUrl == streamInfo.uploaderUrl) {
+                                        resolvedChannelAvatar
+                                    } else {
+                                        ""
+                                    }
+                                }
+                                SuggestedVideoUi(item, item.url, avatar)
+                            }
                     } else {
                         // وضع الطفل: جلب الفيديوهات المعتمدة من قناة الفيديو
                         val safeChannelUrl = streamInfo.uploaderUrl ?: channelUrl
@@ -960,11 +1000,13 @@ fun VideoPlayerScreen(
                             safeChannelUrl,
                             includePlaylists = false
                         )
+                        val channelAvatar = page.header.avatarUrl.ifBlank { resolvedChannelAvatar }
                         suggestionSourceUrl = safeChannelUrl
                         nextSuggestionsSource = page.source
+                        loadedSuggestedChannelAvatarUrl = channelAvatar
                         page.videos
                             .filterNot { it.url == video.url }
-                            .map { it to safeChannelUrl }
+                            .map { SuggestedVideoUi(it, safeChannelUrl, channelAvatar) }
                     }
                 } catch (e: Exception) {
                     emptyList()
@@ -977,8 +1019,10 @@ fun VideoPlayerScreen(
                     selectedAudioTrack = defaultAudio
                     availableCaptionTracks = captionTracks
                     selectedCaptionLanguage = resolvedCaptionLanguage
+                    currentChannelAvatarUrl = resolvedChannelAvatar.ifBlank { currentChannelAvatarUrl }
                     dynamicSuggestedVideos = newSuggestions
                     suggestedChannelUrl = suggestionSourceUrl
+                    suggestedChannelAvatarUrl = loadedSuggestedChannelAvatarUrl
                     suggestionsSource = nextSuggestionsSource
                     isSuggestionsLoading = false
                     likeCount = streamInfo.likeCount
@@ -1051,7 +1095,34 @@ fun VideoPlayerScreen(
 
                 if (player.isPlaying) {
                     activeProfile?.let { prof ->
-                        timeLimitManager.addWatchedSeconds(prof.id, 1)
+                        val elapsedNow = SystemClock.elapsedRealtime()
+                        if (watchTickState[0] == 0L) {
+                            watchTickState[0] = elapsedNow
+                        }
+                        val elapsedMs = elapsedNow - watchTickState[0]
+                        if (elapsedMs >= 1000L) {
+                            val elapsedSeconds = elapsedMs / 1000L
+                            watchTickState[0] += elapsedSeconds * 1000L
+                            timeLimitManager.addWatchedSeconds(prof.id, elapsedSeconds)
+                        }
+                        val now = System.currentTimeMillis()
+                        if (historyWriteState[0] == 0L || now - historyWriteState[0] >= 5000L) {
+                            historyWriteState[0] = now
+                            val history = WatchHistory(
+                                videoId = extractVideoId(video.url),
+                                profileId = prof.id,
+                                title = video.name,
+                                channelName = video.uploaderName.orEmpty(),
+                                channelUrl = channelUrl,
+                                thumbnailUrl = video.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
+                                durationSeconds = video.duration,
+                                lastPositionMs = position,
+                                lastWatchedAt = now
+                            )
+                            withContext(Dispatchers.IO) {
+                                watchHistoryDao.upsert(history)
+                            }
+                        }
                         if (timeLimitManager.hasReachedLimit(prof.id, prof.dailyLimitMinutes, prof.timeLimitEnabled)) {
                             player.pause()
                             onTimeLimitReached()
@@ -1063,6 +1134,8 @@ fun VideoPlayerScreen(
                         player.seekTo(segment.second + 100)
                         Toast.makeText(context, sponsorSkippedText, Toast.LENGTH_SHORT).show()
                     }
+                } else {
+                    watchTickState[0] = 0L
                 }
             }
         }
@@ -1336,8 +1409,7 @@ fun VideoPlayerScreen(
                                         ChannelTarget(
                                             channelUrl = channelUrl,
                                             channelName = video.uploaderName.orEmpty(),
-                                            avatarUrl = video.uploaderAvatars
-                                                .maxByOrNull { it.width }?.url.orEmpty(),
+                                            avatarUrl = currentChannelAvatarUrl,
                                             subscriberCount = -1
                                         )
                                     )
@@ -1345,7 +1417,7 @@ fun VideoPlayerScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ChannelAvatar(
-                                imageUrl = video.uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty(),
+                                imageUrl = currentChannelAvatarUrl,
                                 name = video.uploaderName.orEmpty(),
                                 size = 32.dp
                             )
@@ -1435,6 +1507,8 @@ fun VideoPlayerScreen(
                             videos = playlistVideos,
                             currentIndex = playlistIndex,
                             currentVideoUrl = video.url,
+                            currentChannelUrl = channelUrl,
+                            currentChannelAvatarUrl = currentChannelAvatarUrl,
                             onSelect = { index ->
                                 savePlaybackPosition()
                                 onPlaylistSelected(index)
@@ -1464,12 +1538,13 @@ fun VideoPlayerScreen(
                             contentPadding = PaddingValues(16.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            items(dynamicSuggestedVideos) { (suggested, chUrl) ->
+                            items(dynamicSuggestedVideos) { suggested ->
                                 SuggestedVideoRowCard(
-                                    video = suggested,
+                                    video = suggested.video,
+                                    channelAvatarUrl = suggested.channelAvatarUrl,
                                     onClick = {
                                         // الضغط يوقف القديم فوراً ويبدأ الجديد
-                                        onSelectSuggestedVideo(suggested, chUrl)
+                                        onSelectSuggestedVideo(suggested.video, suggested.channelUrl)
                                     }
                                 )
                             }

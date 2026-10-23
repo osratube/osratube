@@ -1,5 +1,6 @@
 package com.osratube.data.preset
 
+import com.osratube.R
 import com.osratube.data.model.PresetChannel
 
 object PresetChannels {
@@ -7,48 +8,17 @@ object PresetChannels {
         PresetChannel(
             name = "تعلم مع زكريا",
             url = "https://www.youtube.com/@LearnWithZakaria",
-            description = "قصار السور والحروف والأرقام"
+            descriptionRes = R.string.preset_channel_zakaria_desc
         ),
         PresetChannel(
             name = "بنين وبنات",
             url = "https://www.youtube.com/@kids.islamweb",
-            description = "قصص الأنبياء وأخلاق وتجويد"
+            descriptionRes = R.string.preset_channel_kids_islamweb_desc
         ),
         PresetChannel(
             name = "عدنان معلم القرآن",
             url = "https://www.youtube.com/@AdnanQuran",
-            description = "سور وأذكار وأناشيد للأطفال"
+            descriptionRes = R.string.preset_channel_adnan_desc
         )
-        /*
-        PresetChannel(
-            name = "مبدعون",
-            url = "https://www.youtube.com/@Mobdeoon",
-            description = "تبسيط الأحكام وتعليم الصلاة"
-        ),
-        PresetChannel(
-            name = "عالم زيدو",
-            url = "https://www.youtube.com/@zidoworld3421",
-            description = "أحاديث وقصص وأناشيد تربوية"
-        ),
-        PresetChannel(
-            name = "مسك",
-            url = "https://www.youtube.com/@MuskChannel",
-            description = "تعلم القرآن وتفسير القصار"
-        ),
-        PresetChannel(
-            name = "المعتصم بالله همام فخر الدين",
-            url = "https://www.youtube.com/@Almoatsm.Fakhreddin",
-            description = "يوميات تربوية بالفصحى"
-        ),
-        PresetChannel(
-            name = "أنس حافظ القرآن",
-            url = "https://www.youtube.com/@AnasforQuran",
-            description = "سور بطريقة المصحف المعلم"
-        ),
-        PresetChannel(
-            name = "المسلم الصغير",
-            url = "https://www.youtube.com/@themuslimkid7608",
-            description = "قصص القرآن والسيرة والأذكار"
-        )*/
     )
 }

@@ -1,19 +1,16 @@
 package com.osratube.ui.screens.parent
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -22,7 +19,15 @@ import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
-import com.osratube.ui.theme.*
+import com.osratube.data.local.WatchHistoryDao
+import com.osratube.data.manager.ChildAvatarStore
+import com.osratube.ui.components.ChildAvatar
+import com.osratube.ui.theme.BgWhite
+import com.osratube.ui.theme.ErrorRed
+import com.osratube.ui.theme.TealPrimary
+import com.osratube.ui.theme.TextMuted
+import com.osratube.ui.theme.TextPrimary
+import com.osratube.ui.theme.TextWhite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -30,13 +35,14 @@ import kotlinx.coroutines.launch
 fun ChildrenManagementTab(
     profiles: List<ChildProfile>,
     channelDao: ChannelDao,
+    watchHistoryDao: WatchHistoryDao,
     onChildClick: (ChildProfile) -> Unit,
     onAddChild: () -> Unit,
     onOpenApproveChannels: () -> Unit,
     onExitParentMode: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val ringColors = listOf(RingPink, RingBlue, RingGreen, RingOrange)
+    val context = LocalContext.current
 
     var childToDelete by remember { mutableStateOf<ChildProfile?>(null) }
 
@@ -66,8 +72,7 @@ fun ChildrenManagementTab(
             verticalArrangement = Arrangement.spacedBy(14.dp),
             contentPadding = PaddingValues(vertical = 4.dp)
         ) {
-            itemsIndexed(profiles) { index, profile ->
-                val ringColor = ringColors[index % ringColors.size]
+            itemsIndexed(profiles) { _, profile ->
                 val channels by channelDao.getChannelsForProfile(profile.id).collectAsState(initial = emptyList())
 
                 Card(
@@ -84,24 +89,11 @@ fun ChildrenManagementTab(
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // صورة البروفايل
-                        Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .border(3.dp, ringColor, CircleShape)
-                                .padding(2.5.dp)
-                                .clip(CircleShape)
-                                .background(ringColor.copy(alpha = 0.15f))
-                                .clickable { onChildClick(profile) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_child),
-                                contentDescription = profile.name,
-                                tint = ringColor,
-                                modifier = Modifier.size(32.dp)
-                            )
-                        }
+                        ChildAvatar(
+                            profile = profile,
+                            size = 60.dp,
+                            onClick = { onChildClick(profile) }
+                        )
 
                         Spacer(modifier = Modifier.width(16.dp))
 
@@ -210,6 +202,9 @@ fun ChildrenManagementTab(
                     onClick = {
                         scope.launch(Dispatchers.IO) {
                             channelDao.deleteChannelsForProfile(target.id)
+                            channelDao.deleteBlockedVideosForProfile(target.id)
+                            watchHistoryDao.deleteForProfile(target.id)
+                            ChildAvatarStore.deleteAvatar(context, target.avatarPath)
                             channelDao.deleteProfile(target)
                         }
                         childToDelete = null

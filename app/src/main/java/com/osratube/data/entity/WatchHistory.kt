@@ -2,14 +2,14 @@ package com.osratube.data.entity
 
 import androidx.room.Entity
 import androidx.room.Index
-import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "watch_history",
-    indices = [Index(value = ["profileId"])]
+    primaryKeys = ["profileId", "videoId"],
+    indices = [Index(value = ["profileId", "lastWatchedAt"])]
 )
 data class WatchHistory(
-    @PrimaryKey val videoId: String,
+    val videoId: String,
     val profileId: String,
     val title: String,
     val channelName: String,

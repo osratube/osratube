@@ -1,0 +1,30 @@
+package com.osratube.data.local
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.osratube.data.entity.WatchHistory
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface WatchHistoryDao {
+
+    @Query("SELECT * FROM watch_history WHERE profileId = :profileId ORDER BY lastWatchedAt DESC LIMIT :limit")
+    fun observeRecent(profileId: String, limit: Int): Flow<List<WatchHistory>>
+
+    @Query("SELECT * FROM watch_history WHERE lastWatchedAt >= :since ORDER BY lastWatchedAt DESC LIMIT :limit")
+    fun observeRecentSince(since: Long, limit: Int): Flow<List<WatchHistory>>
+
+    @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND videoId = :videoId LIMIT 1")
+    suspend fun getEntry(profileId: String, videoId: String): WatchHistory?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(history: WatchHistory)
+
+    @Query("DELETE FROM watch_history WHERE profileId = :profileId")
+    suspend fun deleteForProfile(profileId: String)
+
+    @Query("DELETE FROM watch_history WHERE lastWatchedAt < :before")
+    suspend fun deleteOlderThan(before: Long)
+}

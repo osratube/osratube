@@ -55,6 +55,7 @@ import com.osratube.data.local.AppDatabase
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.LoadMoreButton
+import com.osratube.ui.components.videoRowPalette
 import com.osratube.ui.screens.channel.components.ChildChannelVideoRow
 import com.osratube.ui.screens.channel.components.ChannelPlaylistRow
 import com.osratube.ui.screens.channel.components.ParentChannelVideoRow
@@ -66,12 +67,6 @@ import com.osratube.ui.theme.BgWhite
 import com.osratube.ui.theme.BlueButton
 import com.osratube.ui.theme.BorderNeutral
 import com.osratube.ui.theme.CoralAccent
-import com.osratube.ui.theme.PastelBlue
-import com.osratube.ui.theme.PastelButter
-import com.osratube.ui.theme.PastelLavender
-import com.osratube.ui.theme.PastelMint
-import com.osratube.ui.theme.PastelSky
-import com.osratube.ui.theme.PastelYellow
 import com.osratube.ui.theme.RingBlue
 import com.osratube.ui.theme.TealLight
 import com.osratube.ui.theme.TealPrimary
@@ -242,7 +237,7 @@ private fun ChildChannelContent(
                                 ChildChannelVideoRow(
                                     video = video,
                                     channelAvatarUrl = state.header.avatarUrl,
-                                    backgroundColor = childRowPalette(video.videoId),
+                                    backgroundColor = videoRowPalette(video.videoId),
                                     onPlay = { onPlayVideo(video, state.header.channelUrl) }
                                 )
                             }
@@ -407,11 +402,14 @@ private fun ParentChannelContent(
             items = visibleVideos,
             key = { it.videoId }
         ) { video ->
-            ParentChannelVideoRow(
-                video = video,
-                onPlay = { onPlayVideo(video, state.header.channelUrl) },
-                onBlock = { state.requestBlock(video) }
-            )
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) {
+                ParentChannelVideoRow(
+                    video = video,
+                    channelAvatarUrl = state.header.avatarUrl,
+                    onPlay = { onPlayVideo(video, state.header.channelUrl) },
+                    onBlock = { state.requestBlock(video) }
+                )
+            }
         }
 
         if (visibleVideos.isNotEmpty() && (state.canLoadMore || state.isLoadingMore)) {
@@ -691,16 +689,4 @@ private fun ChannelAccessDenied() {
             textAlign = TextAlign.Center
         )
     }
-}
-
-private fun childRowPalette(videoId: String): Color {
-    val palette = listOf(
-        PastelLavender,
-        PastelSky,
-        PastelMint,
-        PastelYellow,
-        PastelBlue,
-        PastelButter
-    )
-    return palette[(videoId.hashCode() and Int.MAX_VALUE) % palette.size]
 }

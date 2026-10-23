@@ -1,7 +1,6 @@
 package com.osratube.ui.screens.child
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -30,7 +29,11 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.ui.components.AutoLoadMoreEffect
+import com.osratube.ui.components.ChildAvatar
 import com.osratube.ui.components.LoadMoreButton
+import com.osratube.ui.components.VideoStackedCard
+import com.osratube.ui.components.rememberOriginalVideoTitle
+import com.osratube.ui.components.videoRowPalette
 import com.osratube.ui.theme.*
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.ServiceList
@@ -54,7 +57,10 @@ fun ChildHomeScreen(
 
     val videos = state.videos
     val channels = state.channels
-    val cardPastels = listOf(PastelYellow, PastelMint, PastelMint, PastelYellow, PastelLavender, PastelMint)
+
+    val channelAvatars = remember(channels) {
+        channels.associate { it.channelKey to it.avatarUrl }
+    }
 
     val visibleVideos = remember(videos, searchQuery) {
         val query = searchQuery.trim()
@@ -90,22 +96,7 @@ fun ChildHomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(54.dp)
-                            .border(3.dp, RingPink, CircleShape)
-                            .padding(2.5.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFFEBEE)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_child),
-                            contentDescription = activeProfile?.name,
-                            tint = RingPink,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
+                    ChildAvatar(profile = activeProfile, size = 54.dp)
 
                     Spacer(modifier = Modifier.width(12.dp))
 
@@ -191,7 +182,7 @@ fun ChildHomeScreen(
                     visibleVideos.isNotEmpty() -> {
                         LazyVerticalGrid(
                             state = gridState,
-                            columns = GridCells.Fixed(2),
+                            columns = GridCells.Fixed(1),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(bottom = 20.dp, top = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -200,25 +191,30 @@ fun ChildHomeScreen(
                             itemsIndexed(
                                 items = visibleVideos,
                                 key = { _, video -> "${video.channelKey}:${video.videoId}" }
-                            ) { index, video ->
-                                val pastelColor = cardPastels[index % cardPastels.size]
+                            ) { _, video ->
                                 val stream = video.toStreamInfoItem()
-                                ChildVideoGridCard(
-                                    video = stream,
-                                    bgColor = pastelColor,
+                                val displayTitle = rememberOriginalVideoTitle(video.videoId, video.title)
+                                val thumbnail = video.thumbnailUrl.ifBlank {
+                                    "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
+                                }
+                                VideoStackedCard(
+                                    title = displayTitle,
+                                    thumbnailUrl = thumbnail,
+                                    durationSeconds = video.durationSeconds,
+                                    viewCount = video.viewCount,
+                                    backgroundColor = videoRowPalette(video.videoId),
                                     onClick = {
                                         onVideoClick(stream, video.channelUrl)
                                     },
+                                    channelName = video.channelName,
+                                    channelAvatarUrl = channelAvatars[video.channelKey].orEmpty(),
                                     onChannelClick = {
                                         onOpenChannel(
                                             ChannelTarget(
                                                 channelUrl = video.channelUrl,
                                                 channelName = video.channelName,
                                                 channelKey = video.channelKey,
-                                                avatarUrl = channels
-                                                    .firstOrNull { it.channelKey == video.channelKey }
-                                                    ?.avatarUrl
-                                                    .orEmpty(),
+                                                avatarUrl = channelAvatars[video.channelKey].orEmpty(),
                                                 subscriberCount = -1
                                             )
                                         )

@@ -3,6 +3,7 @@ package com.osratube.data.local
 import androidx.room.*
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import kotlinx.coroutines.flow.Flow
 
@@ -46,6 +47,12 @@ interface ChannelDao {
 
     @Query("UPDATE child_profiles SET castEnabled = :enabled WHERE id = :profileId")
     suspend fun updateCastEnabled(profileId: String, enabled: Boolean)
+
+    @Query("UPDATE child_profiles SET gender = :gender WHERE id = :profileId")
+    suspend fun updateGender(profileId: String, gender: ChildGender)
+
+    @Query("UPDATE child_profiles SET avatarPath = :avatarPath WHERE id = :profileId")
+    suspend fun updateAvatarPath(profileId: String, avatarPath: String?)
 
     @Query("UPDATE child_profiles SET passwordEnabled = :enabled, pinHash = :hash, pinSalt = :salt WHERE id = :profileId")
     suspend fun updateProfilePassword(profileId: String, enabled: Boolean, hash: String?, salt: String?)
@@ -140,6 +147,9 @@ interface ChannelDao {
     @Query("SELECT videoId FROM blocked_videos WHERE profileId = :profileId")
     fun getBlockedVideoIds(profileId: String): Flow<List<String>>
 
+    @Query("SELECT * FROM blocked_videos ORDER BY id DESC")
+    fun getAllBlockedVideos(): Flow<List<BlockedVideo>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun blockVideo(video: BlockedVideo)
 
@@ -148,4 +158,10 @@ interface ChannelDao {
 
     @Delete
     suspend fun unblockVideo(video: BlockedVideo)
+
+    @Query("DELETE FROM blocked_videos WHERE profileId = :profileId AND videoId = :videoId")
+    suspend fun unblockVideoByKey(profileId: String, videoId: String)
+
+    @Query("DELETE FROM blocked_videos WHERE profileId = :profileId")
+    suspend fun deleteBlockedVideosForProfile(profileId: String)
 }

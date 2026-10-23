@@ -1,39 +1,34 @@
 package com.osratube.ui.screens.parent
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import com.osratube.R
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.navigation.ParentNavTab
-import com.osratube.core.util.extractVideoId
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.WatchHistoryDao
+import com.osratube.data.manager.ChildAvatarStore
 import com.osratube.data.manager.SponsorBlockManager
+import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.security.PinManager
-import com.osratube.extractor.YouTubeExtractorHelper
-import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.screens.channel.ChannelScreen
 import com.osratube.ui.screens.channel.ChannelScreenMode
 import com.osratube.ui.screens.parent.dialogs.AddChildDialog
 import com.osratube.ui.screens.parent.dialogs.ChangePinDialog
-import com.osratube.ui.theme.*
+import com.osratube.ui.theme.BgCream
+import com.osratube.ui.theme.BgWhite
+import com.osratube.ui.theme.CoralAccent
+import com.osratube.ui.theme.TealLight
+import com.osratube.ui.theme.TealPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -43,16 +38,21 @@ import java.util.UUID
 @Composable
 fun ParentDashboardScreen(
     channelDao: ChannelDao,
+    watchHistoryDao: WatchHistoryDao,
     pinManager: PinManager,
     sponsorBlockManager: SponsorBlockManager,
+    timeLimitManager: TimeLimitManager,
     profiles: List<ChildProfile>,
     onSelectVideoToWatch: (StreamInfoItem, String) -> Unit,
     onExitParentMode: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
     var selectedTab by remember { mutableStateOf(ParentNavTab.HOME) }
     var selectedChildForDetails by remember { mutableStateOf<ChildProfile?>(null) }
+    var selectedChildInitialTab by remember { mutableIntStateOf(0) }
     var isApproveChannelsOpen by remember { mutableStateOf(false) }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelChildId by remember { mutableStateOf<String?>(null) }
@@ -77,13 +77,13 @@ fun ParentDashboardScreen(
 
     Scaffold(
         containerColor = BgCream,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (!isApproveChannelsOpen) {
                 NavigationBar(
                     containerColor = BgWhite,
                     tonalElevation = 8.dp
                 ) {
-                    // 1. الرئيسية: استكشاف يوتيوب الحر للأب
                     NavigationBarItem(
                         selected = selectedTab == ParentNavTab.HOME,
                         onClick = {
@@ -94,7 +94,7 @@ fun ParentDashboardScreen(
                         },
                         icon = {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_play),
+                                painter = painterResource(id = R.drawable.ic_home),
                                 contentDescription = stringResource(id = R.string.nav_home),
                                 modifier = Modifier.size(20.dp)
                             )
@@ -224,6 +224,7 @@ fun ParentDashboardScreen(
 
                 ChildDetailsManagementScreen(
                     child = selectedChild,
+                    initialTab = selectedChildInitialTab,
                     channelDao = channelDao,
                     sponsorBlockManager = sponsorBlockManager,
                     onBack = { selectedChildForDetails = null },
@@ -236,10 +237,17 @@ fun ParentDashboardScreen(
             } else {
                 when (selectedTab) {
                     ParentNavTab.HOME -> {
-                        DadExploreFeed(
-                            onVideoClick = { video, url ->
-                                onSelectVideoToWatch(video, url)
+                        ParentHomeTab(
+                            profiles = profiles,
+                            channelDao = channelDao,
+                            watchHistoryDao = watchHistoryDao,
+                            timeLimitManager = timeLimitManager,
+                            snackbarHostState = snackbarHostState,
+                            onOpenChild = { child, initialTab ->
+                                selectedChildInitialTab = initialTab
+                                selectedChildForDetails = child
                             },
+                            onAddChild = { showAddProfileDialog = true },
                             onExitParentMode = { showExitConfirmDialog = true }
                         )
                     }
@@ -261,7 +269,11 @@ fun ParentDashboardScreen(
                         ChildrenManagementTab(
                             profiles = profiles,
                             channelDao = channelDao,
-                            onChildClick = { child -> selectedChildForDetails = child },
+                            watchHistoryDao = watchHistoryDao,
+                            onChildClick = { child ->
+                                selectedChildInitialTab = 0
+                                selectedChildForDetails = child
+                            },
                             onAddChild = { showAddProfileDialog = true },
                             onOpenApproveChannels = { isApproveChannelsOpen = true },
                             onExitParentMode = { showExitConfirmDialog = true }
@@ -308,13 +320,19 @@ fun ParentDashboardScreen(
         AddChildDialog(
             onDismiss = { showAddProfileDialog = false },
             isSaving = isAddingChild,
-            onConfirm = { name ->
+            onConfirm = { name, gender, avatarUri ->
                 if (!isAddingChild) {
                     isAddingChild = true
                     scope.launch(Dispatchers.IO) {
+                        val newId = UUID.randomUUID().toString()
+                        val avatarPath = avatarUri?.let {
+                            ChildAvatarStore.saveAvatar(context, newId, it)
+                        }
                         val newProfile = ChildProfile(
-                            id = UUID.randomUUID().toString(),
+                            id = newId,
                             name = name,
+                            gender = gender,
+                            avatarPath = avatarPath,
                             dailyLimitMinutes = 0
                         )
                         channelDao.insertProfile(newProfile)
@@ -333,114 +351,5 @@ fun ParentDashboardScreen(
             pinManager = pinManager,
             onDismiss = { showChangePinDialog = false }
         )
-    }
-}
-
-// شاشة استكشاف يوتيوب المفتوحة للأب
-@Composable
-fun DadExploreFeed(
-    onVideoClick: (StreamInfoItem, String) -> Unit,
-    onExitParentMode: () -> Unit
-) {
-    var videos by remember { mutableStateOf<List<StreamInfoItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
-
-    LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) {
-            try {
-                val sampleChannels = listOf(
-                    "https://www.youtube.com/@TEDEd",
-                    "https://www.youtube.com/@NASA",
-                    "https://www.youtube.com/@Veritasium"
-                )
-                val all = mutableListOf<StreamInfoItem>()
-                for (url in sampleChannels) {
-                    all.addAll(YouTubeExtractorHelper.loadChannelVideos(url).take(6))
-                }
-                withContext(Dispatchers.Main) {
-                    videos = all.shuffled()
-                    isLoading = false
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) { isLoading = false }
-            }
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = stringResource(id = R.string.dad_feed_title),
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
-            ParentExitButton(onClick = onExitParentMode)
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        if (isLoading) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = TealPrimary)
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                itemsIndexed(videos) { _, video ->
-                    val videoId = remember(video.url) { extractVideoId(video.url) }
-                    val displayTitle = rememberOriginalVideoTitle(videoId, video.name)
-
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onVideoClick(video, video.url) },
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = BgWhite),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(8.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(16f / 10f)
-                                    .clip(RoundedCornerShape(12.dp))
-                            ) {
-                                val fallbackUrl = if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
-                                val imageUrl = video.thumbnails.maxByOrNull { it.width }?.url ?: fallbackUrl
-
-                                AsyncImage(
-                                    model = imageUrl,
-                                    contentDescription = displayTitle,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = displayTitle,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 2,
-                                color = TextPrimary
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }

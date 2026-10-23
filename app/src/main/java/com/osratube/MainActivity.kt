@@ -656,8 +656,10 @@ fun AppRoot(
             AppScreenState.PARENT_DASHBOARD -> {
                 ParentDashboardScreen(
                     channelDao = channelDao,
+                    watchHistoryDao = database.watchHistoryDao(),
                     pinManager = pinManager,
                     sponsorBlockManager = sponsorBlockManager,
+                    timeLimitManager = timeLimitManager,
                     profiles = profiles,
                     onSelectVideoToWatch = { video, url ->
                         playbackPositions.clear()

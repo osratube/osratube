@@ -20,8 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.data.entity.ChildProfile
-import com.osratube.ui.screens.parent.childdetails.components.ChannelAvatar
-import com.osratube.ui.theme.RingBlue
+import com.osratube.ui.components.ChildAvatar
 import com.osratube.ui.theme.TextPrimary
 import com.osratube.ui.theme.TextSecondary
 
@@ -64,12 +63,7 @@ fun ChooseChildDialog(
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ChannelAvatar(
-                                imageUrl = "",
-                                name = profile.name,
-                                size = 34.dp,
-                                ringColor = RingBlue
-                            )
+                            ChildAvatar(profile = profile, size = 34.dp)
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = profile.name,
