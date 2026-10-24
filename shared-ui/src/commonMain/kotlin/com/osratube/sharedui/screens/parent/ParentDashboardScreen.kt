@@ -21,14 +21,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.osratube.core.navigation.ParentNavTab
+import androidx.compose.material3.AlertDialog
+import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
@@ -69,6 +74,7 @@ import org.jetbrains.compose.resources.stringResource
 data class ParentDashboardData(
     val profiles: List<ChildProfile>,
     val channelsCounts: Map<String, Int>,
+    val channelsByProfile: Map<String, List<AllowedChannel>>,
     val watchedSecondsToday: Map<String, Long>,
     val history: List<WatchHistory>,
     val blockedVideos: List<BlockedVideo>
@@ -91,16 +97,35 @@ private val parentNavItems = listOf(
 fun ParentDashboardScreen(
     data: ParentDashboardData,
     language: AppLanguage,
+    actions: ChildManagementActions,
     onLanguageChange: (AppLanguage) -> Unit,
     onExitParentMode: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(ParentNavTab.HOME) }
+    var selectedChildId by remember { mutableStateOf<String?>(null) }
+    var showAddChildDialog by remember { mutableStateOf(false) }
+    var childToEdit by remember { mutableStateOf<ChildProfile?>(null) }
+    var childToDelete by remember { mutableStateOf<ChildProfile?>(null) }
+
     val profileIds = remember(data.profiles) { data.profiles.map { it.id }.toSet() }
     val history = remember(data.history, profileIds) {
         data.history.filter { it.profileId in profileIds }
     }
     val blockedVideos = remember(data.blockedVideos, profileIds) {
         data.blockedVideos.filter { it.profileId in profileIds }
+    }
+    val selectedChild = data.profiles.firstOrNull { it.id == selectedChildId }
+
+    if (selectedChild != null) {
+        ChildManagementScreen(
+            child = selectedChild,
+            approvedChannels = data.channelsByProfile[selectedChild.id].orEmpty(),
+            blockedVideos = data.blockedVideos.filter { it.profileId == selectedChild.id },
+            watchedSecondsToday = data.watchedSecondsToday[selectedChild.id] ?: 0,
+            actions = actions,
+            onBack = { selectedChildId = null }
+        )
+        return
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
@@ -121,10 +146,17 @@ fun ParentDashboardScreen(
                     ParentNavTab.HOME -> ParentHomeContent(
                         data = data,
                         history = history,
-                        blockedVideos = blockedVideos
+                        blockedVideos = blockedVideos,
+                        onOpenChild = { selectedChildId = it.id }
                     )
 
-                    ParentNavTab.CHILDREN -> ParentChildrenContent(data = data)
+                    ParentNavTab.CHILDREN -> ParentChildrenContent(
+                        data = data,
+                        onOpenChild = { selectedChildId = it.id },
+                        onAddChild = { showAddChildDialog = true },
+                        onEditChild = { childToEdit = it },
+                        onDeleteChild = { childToDelete = it }
+                    )
                     ParentNavTab.SEARCH -> ParentPlaceholder(
                         icon = Res.drawable.ic_search,
                         title = stringResource(Res.string.parent_search_title),
@@ -139,6 +171,65 @@ fun ParentDashboardScreen(
                 }
             }
         }
+    }
+
+    if (showAddChildDialog) {
+        ChildFormDialog(
+            title = stringResource(Res.string.dialog_add_child_title),
+            confirmLabel = stringResource(Res.string.btn_save),
+            onDismiss = { showAddChildDialog = false },
+            onConfirm = { name, gender ->
+                actions.addChild(name, gender)
+                showAddChildDialog = false
+            }
+        )
+    }
+
+    val editTarget = childToEdit
+    if (editTarget != null) {
+        ChildFormDialog(
+            title = stringResource(Res.string.dialog_edit_child_title),
+            initialName = editTarget.name,
+            initialGender = editTarget.gender,
+            confirmLabel = stringResource(Res.string.btn_save),
+            onDismiss = { childToEdit = null },
+            onConfirm = { name, gender ->
+                actions.updateChild(editTarget.copy(name = name, gender = gender))
+                childToEdit = null
+            }
+        )
+    }
+
+    val deleteTarget = childToDelete
+    if (deleteTarget != null) {
+        AlertDialog(
+            onDismissRequest = { childToDelete = null },
+            title = { Text(stringResource(Res.string.dialog_delete_child_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        Res.string.dialog_delete_child_message,
+                        deleteTarget.name
+                    )
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        actions.deleteChild(deleteTarget)
+                        childToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) {
+                    Text(stringResource(Res.string.btn_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { childToDelete = null }) {
+                    Text(stringResource(Res.string.cancel))
+                }
+            }
+        )
     }
 }
 
@@ -217,7 +308,8 @@ private fun ParentSidebar(
 private fun ParentHomeContent(
     data: ParentDashboardData,
     history: List<WatchHistory>,
-    blockedVideos: List<BlockedVideo>
+    blockedVideos: List<BlockedVideo>,
+    onOpenChild: (ChildProfile) -> Unit
 ) {
     Text(
         text = stringResource(Res.string.parent_home_title),
@@ -280,7 +372,8 @@ private fun ParentHomeContent(
                 ChildOverviewRow(
                     profile = profile,
                     channelsCount = data.channelsCounts[profile.id] ?: 0,
-                    watchedSecondsToday = data.watchedSecondsToday[profile.id] ?: 0
+                    watchedSecondsToday = data.watchedSecondsToday[profile.id] ?: 0,
+                    onClick = { onOpenChild(profile) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
             }
@@ -334,13 +427,28 @@ private fun ParentHomeContent(
 }
 
 @Composable
-private fun ParentChildrenContent(data: ParentDashboardData) {
-    Text(
-        text = stringResource(Res.string.parent_children_title),
-        fontSize = 32.sp,
-        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-        color = TextPrimary
-    )
+private fun ParentChildrenContent(
+    data: ParentDashboardData,
+    onOpenChild: (ChildProfile) -> Unit,
+    onAddChild: () -> Unit,
+    onEditChild: (ChildProfile) -> Unit,
+    onDeleteChild: (ChildProfile) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(Res.string.parent_children_title),
+            fontSize = 32.sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+            color = TextPrimary
+        )
+        Button(onClick = onAddChild) {
+            Text(stringResource(Res.string.btn_add_child))
+        }
+    }
     Spacer(modifier = Modifier.height(20.dp))
 
     ParentSectionCard(title = stringResource(Res.string.parent_summary_children)) {
@@ -355,7 +463,10 @@ private fun ParentChildrenContent(data: ParentDashboardData) {
                 ChildOverviewRow(
                     profile = profile,
                     channelsCount = data.channelsCounts[profile.id] ?: 0,
-                    watchedSecondsToday = data.watchedSecondsToday[profile.id] ?: 0
+                    watchedSecondsToday = data.watchedSecondsToday[profile.id] ?: 0,
+                    onClick = { onOpenChild(profile) },
+                    onEdit = { onEditChild(profile) },
+                    onDelete = { onDeleteChild(profile) }
                 )
                 Spacer(modifier = Modifier.height(10.dp))
             }
@@ -546,7 +657,10 @@ private fun SummaryCard(
 private fun ChildOverviewRow(
     profile: ChildProfile,
     channelsCount: Int,
-    watchedSecondsToday: Long
+    watchedSecondsToday: Long,
+    onClick: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
 ) {
     val watchedMinutes = (watchedSecondsToday / 60).toInt()
     val hasLimit = profile.timeLimitEnabled && profile.dailyLimitMinutes > 0
@@ -560,6 +674,7 @@ private fun ChildOverviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(BgCream.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .clickable(enabled = onClick != null) { onClick?.invoke() }
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -593,6 +708,26 @@ private fun ChildOverviewRow(
                 fontSize = 12.sp,
                 color = if (hasLimit && remainingMinutes == 0) ErrorRed else TealPrimary
             )
+        }
+        if (onEdit != null) {
+            IconButton(onClick = onEdit) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_edit),
+                    contentDescription = stringResource(Res.string.btn_edit_child),
+                    tint = TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+        if (onDelete != null) {
+            IconButton(onClick = onDelete) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_delete),
+                    contentDescription = stringResource(Res.string.btn_delete),
+                    tint = ErrorRed,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
