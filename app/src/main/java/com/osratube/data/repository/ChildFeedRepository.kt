@@ -7,6 +7,7 @@ import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.VideoLibraryDao
+import com.osratube.extractor.NewPipeVideoExtractor
 import kotlinx.coroutines.flow.Flow
 
 data class FeedChannel(
@@ -32,7 +33,8 @@ class RoomChildFeedStore(
     private val videoLibraryDao: VideoLibraryDao,
     private val channelRepository: ChannelScreenRepository = ChannelScreenRepository(
         channelDao = channelDao,
-        videoLibraryDao = videoLibraryDao
+        videoLibraryDao = videoLibraryDao,
+        extractor = NewPipeVideoExtractor
     )
 ) : ChildFeedStore {
 

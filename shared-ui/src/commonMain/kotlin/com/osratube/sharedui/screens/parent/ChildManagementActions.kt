@@ -1,5 +1,6 @@
 package com.osratube.sharedui.screens.parent
 
+import com.osratube.core.extractor.SearchChannel
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
@@ -21,4 +22,6 @@ interface ChildManagementActions {
     fun removeChannel(channel: AllowedChannel)
 
     fun unblockVideo(video: BlockedVideo)
+
+    fun approveChannel(profileId: String, channel: SearchChannel)
 }

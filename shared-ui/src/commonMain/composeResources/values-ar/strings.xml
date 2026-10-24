@@ -123,4 +123,22 @@
     <string name="blocked_videos_tab">الفيديوهات المحجوبة</string>
     <string name="controls_tab">الوقت والأمان</string>
     <string name="custom_minutes_label">دقائق مخصصة</string>
+    <string name="search_hint">ابحث عن قنوات أو فيديوهات يوتيوب</string>
+    <string name="search_action">بحث</string>
+    <string name="search_no_results">لا توجد نتائج.</string>
+    <string name="search_failed">فشل البحث. حاول مرة أخرى.</string>
+    <string name="select_child">الاعتماد لـ</string>
+    <string name="approve_channel">اعتماد</string>
+    <string name="approved_channel">معتمد</string>
+    <string name="open_channel">فتح القناة</string>
+    <string name="search_channels_section">القنوات</string>
+    <string name="search_videos_section">الفيديوهات</string>
+    <string name="subscribers_count">%1$s مشترك</string>
+    <string name="load_more">تحميل المزيد</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="no_videos">لا توجد فيديوهات.</string>
+    <string name="no_playlists">لا توجد قوائم تشغيل.</string>
+    <string name="channel_videos">الفيديوهات</string>
+    <string name="channel_playlists">قوائم التشغيل</string>
+    <string name="loading">جارٍ التحميل…</string>
 </resources>

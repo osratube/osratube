@@ -15,7 +15,9 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.security.ProfilePinHasher
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.sharedui.screens.child.ChildShellScreen
 import com.osratube.sharedui.screens.parent.ParentDashboardData
 import com.osratube.sharedui.screens.parent.ParentDashboardScreen
@@ -69,7 +71,15 @@ private fun DesktopRoot(services: DesktopServices) {
         DesktopChildManagementActions(services, scope)
     }
     val channelDao = remember { services.database.channelDao() }
+    val videoLibraryDao = remember { services.database.videoLibraryDao() }
     val watchHistoryDao = remember { services.database.watchHistoryDao() }
+    val channelRepository = remember(channelDao, videoLibraryDao) {
+        ChannelScreenRepository(
+            channelDao = channelDao,
+            videoLibraryDao = videoLibraryDao,
+            extractor = NewPipeVideoExtractor
+        )
+    }
     val profilesFlow = remember(channelDao) { channelDao.getAllProfiles() }
     val profiles by profilesFlow.collectAsState(initial = emptyList())
     val channelsByProfile by produceState(
@@ -218,6 +228,8 @@ private fun DesktopRoot(services: DesktopServices) {
                     data = parentData,
                     language = language,
                     actions = actions,
+                    extractor = NewPipeVideoExtractor,
+                    channelRepository = channelRepository,
                     onLanguageChange = { nextLanguage ->
                         services.setLanguage(nextLanguage)
                         language = nextLanguage

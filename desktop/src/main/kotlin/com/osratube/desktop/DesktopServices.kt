@@ -6,6 +6,7 @@ import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.openDesktopDatabase
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.security.PinManager
+import com.osratube.extractor.NewPipeInitializer
 import com.osratube.sharedui.theme.AppLanguage
 import java.io.File
 import java.util.Locale as JavaLocale
@@ -29,11 +30,13 @@ class DesktopServices(
         language = AppLanguage.entries.firstOrNull {
             it.name.equals(settings.getString("language"), ignoreCase = true)
         } ?: AppLanguage.Arabic
+        NewPipeInitializer.initialize(language.tag)
     }
 
     fun setLanguage(language: AppLanguage) {
         settings.putString("language", language.name)
         JavaLocale.setDefault(JavaLocale.forLanguageTag(language.tag))
+        NewPipeInitializer.initialize(language.tag)
     }
 
     fun hasReachedLimit(profile: ChildProfile): Boolean {

@@ -43,14 +43,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.osratube.core.navigation.ParentNavTab
 import androidx.compose.material3.AlertDialog
+import com.osratube.core.extractor.VideoExtractor
+import com.osratube.core.model.ChannelTarget
+import com.osratube.core.navigation.ParentNavTab
+import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
 import com.osratube.sharedui.components.ProfileAvatar
 import com.osratube.sharedui.resources.*
+import com.osratube.sharedui.screens.channel.ChannelScreen
 import com.osratube.sharedui.theme.AppLanguage
 import com.osratube.sharedui.theme.BgCream
 import com.osratube.sharedui.theme.BgWhite
@@ -98,11 +102,15 @@ fun ParentDashboardScreen(
     data: ParentDashboardData,
     language: AppLanguage,
     actions: ChildManagementActions,
+    extractor: VideoExtractor,
+    channelRepository: ChannelScreenRepository,
     onLanguageChange: (AppLanguage) -> Unit,
     onExitParentMode: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(ParentNavTab.HOME) }
     var selectedChildId by remember { mutableStateOf<String?>(null) }
+    var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
+    var selectedChannelProfileId by remember { mutableStateOf<String?>(null) }
     var showAddChildDialog by remember { mutableStateOf(false) }
     var childToEdit by remember { mutableStateOf<ChildProfile?>(null) }
     var childToDelete by remember { mutableStateOf<ChildProfile?>(null) }
@@ -115,6 +123,21 @@ fun ParentDashboardScreen(
         data.blockedVideos.filter { it.profileId in profileIds }
     }
     val selectedChild = data.profiles.firstOrNull { it.id == selectedChildId }
+    val channelTarget = selectedChannelTarget
+    val channelProfileId = selectedChannelProfileId
+
+    if (channelTarget != null && channelProfileId != null) {
+        ChannelScreen(
+            target = channelTarget,
+            profileId = channelProfileId,
+            repository = channelRepository,
+            onBack = {
+                selectedChannelTarget = null
+                selectedChannelProfileId = null
+            }
+        )
+        return
+    }
 
     if (selectedChild != null) {
         ChildManagementScreen(
@@ -157,10 +180,14 @@ fun ParentDashboardScreen(
                         onEditChild = { childToEdit = it },
                         onDeleteChild = { childToDelete = it }
                     )
-                    ParentNavTab.SEARCH -> ParentPlaceholder(
-                        icon = Res.drawable.ic_search,
-                        title = stringResource(Res.string.parent_search_title),
-                        body = stringResource(Res.string.parent_search_placeholder)
+                    ParentNavTab.SEARCH -> ParentSearchScreen(
+                        data = data,
+                        actions = actions,
+                        extractor = extractor,
+                        onOpenChannel = { target, profileId ->
+                            selectedChannelTarget = target
+                            selectedChannelProfileId = profileId
+                        }
                     )
 
                     ParentNavTab.SETTINGS -> ParentSettingsContent(

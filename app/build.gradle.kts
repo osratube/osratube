@@ -42,6 +42,7 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":extractor-newpipe"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)

@@ -1,5 +1,7 @@
 package com.osratube.desktop
 
+import com.osratube.core.extractor.SearchChannel
+import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
@@ -79,6 +81,25 @@ class DesktopChildManagementActions(
     override fun unblockVideo(video: BlockedVideo) {
         scope.launch(Dispatchers.IO) {
             channelDao.unblockVideo(video)
+        }
+    }
+
+    override fun approveChannel(profileId: String, channel: SearchChannel) {
+        scope.launch(Dispatchers.IO) {
+            channelDao.insertChannel(
+                AllowedChannel(
+                    profileId = profileId,
+                    channelId = channel.channelUrl,
+                    channelName = channel.name,
+                    channelUrl = channel.channelUrl,
+                    thumbnailUrl = channel.thumbnailUrl,
+                    videoCount = channel.videoCount,
+                    channelKey = resolveChannelKey(
+                        channelId = channel.channelUrl,
+                        channelUrl = channel.channelUrl
+                    )
+                )
+            )
         }
     }
 }

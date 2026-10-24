@@ -10,6 +10,7 @@ import com.osratube.core.model.ChannelVideoUi
 import com.osratube.core.policy.VideoWhitelist
 import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.core.util.normalizeChannelUrl
+import com.osratube.core.util.nowMillis
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
@@ -17,7 +18,6 @@ import com.osratube.data.entity.ChannelSyncState
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.VideoLibraryDao
-import com.osratube.extractor.NewPipeVideoExtractor
 
 data class ChannelInitialResult(
     val header: ChannelHeaderUi,
@@ -30,7 +30,7 @@ data class ChannelInitialResult(
 class ChannelScreenRepository(
     private val channelDao: ChannelDao,
     private val videoLibraryDao: VideoLibraryDao,
-    private val extractor: VideoExtractor = NewPipeVideoExtractor
+    private val extractor: VideoExtractor
 ) {
     private val whitelist = VideoWhitelist(channelDao)
 
@@ -44,7 +44,7 @@ class ChannelScreenRepository(
 
     suspend fun shouldRefresh(channelKey: String, force: Boolean = false): Boolean {
         val state = videoLibraryDao.getSyncState(channelKey) ?: return true
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         if (state.nextAttemptAt > now) return false
         if (force) return true
         return now - state.lastFetchedAt >= FetchConfig.HOME_REFRESH_TTL_MS
@@ -169,7 +169,7 @@ class ChannelScreenRepository(
 
     private suspend fun cacheVideos(header: ChannelHeaderUi, videos: List<ChannelVideoUi>) {
         if (videos.isEmpty()) return
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         videoLibraryDao.upsertVideos(
             videos.map { it.toEntity(header, now) }
         )
@@ -177,7 +177,7 @@ class ChannelScreenRepository(
     }
 
     private suspend fun markSuccess(header: ChannelHeaderUi) {
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         videoLibraryDao.upsertSyncState(
             ChannelSyncState(
                 channelKey = header.channelKey,
@@ -199,7 +199,7 @@ class ChannelScreenRepository(
             ?: target.channelUrl
         val previous = videoLibraryDao.getSyncState(key)
         val failures = (previous?.consecutiveFailures ?: 0) + 1
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         videoLibraryDao.upsertSyncState(
             ChannelSyncState(
                 channelKey = key,

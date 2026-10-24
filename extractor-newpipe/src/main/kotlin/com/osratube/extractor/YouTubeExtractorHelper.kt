@@ -1,6 +1,7 @@
 package com.osratube.extractor
 
-import android.util.Log
+import java.util.logging.Level
+import java.util.logging.Logger
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
@@ -8,6 +9,8 @@ import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 object YouTubeExtractorHelper {
+
+    private val logger = Logger.getLogger("OsraTube")
 
     fun isShortVideo(video: StreamInfoItem): Boolean {
         val isShortUrl = video.url.contains("/shorts/")
@@ -33,7 +36,7 @@ object YouTubeExtractorHelper {
                 val clean = items.filterNot { isShortVideo(it) }
                 if (clean.isNotEmpty()) return clean
             } catch (e: Exception) {
-                Log.e("OsraTube", "Failed to fetch videos tab", e)
+                logger.log(Level.WARNING, "Failed to fetch videos tab", e)
             }
         }
 
@@ -47,7 +50,7 @@ object YouTubeExtractorHelper {
                 )
                 return playlist.relatedItems.filterNot { isShortVideo(it) }
             } catch (e: Exception) {
-                Log.e("OsraTube", "Failed to fetch UULF playlist", e)
+                logger.log(Level.WARNING, "Failed to fetch UULF playlist", e)
             }
         }
 

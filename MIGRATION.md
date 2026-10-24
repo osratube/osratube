@@ -45,6 +45,11 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Issue: resizing the window to its minimum size distorts elements in the Parent dashboard and Child interface.
   - Appears on: Desktop Parent dashboard and Child interface.
   - Status: deferred to Phase 8 (polish) as part of the window size class system.
+- Child search enable/disable is not enforced in Desktop ChildShell.
+  - Issue: when `searchEnabled` is disabled for a child, the Search tab remains visible in the child sidebar.
+  - Appears on: ChildShell on Desktop.
+  - Reference: Android honors this setting; Desktop ChildShell likely does not read `searchEnabled` from the child record.
+  - Status: deferred and unresolved.
 
 ## In Progress
 - Phase 5: iOS adaptation

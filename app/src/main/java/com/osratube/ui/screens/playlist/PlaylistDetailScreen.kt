@@ -55,6 +55,7 @@ import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
 import com.osratube.data.repository.ChannelScreenRepository
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.LoadMoreButton
 import com.osratube.ui.screens.channel.components.ChildChannelVideoRow
@@ -93,7 +94,8 @@ fun PlaylistDetailScreen(
     val repository = remember(database) {
         ChannelScreenRepository(
             channelDao = database.channelDao(),
-            videoLibraryDao = database.videoLibraryDao()
+            videoLibraryDao = database.videoLibraryDao(),
+            extractor = NewPipeVideoExtractor
         )
     }
     val state = remember(playlist.url, activeProfile.id) {
