@@ -22,22 +22,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.osratube.R
-import com.osratube.core.util.extractVideoId
+import com.osratube.core.extractor.SearchResults
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.InfoItem
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun SearchAndCurateTab(
@@ -51,7 +47,7 @@ fun SearchAndCurateTab(
     val context = LocalContext.current
 
     var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<InfoItem>>(emptyList()) }
+    var searchResults by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
     var isSearching by remember { mutableStateOf(false) }
 
     val approvedChannels by channelDao.getChannelsForProfile(selectedTargetChild?.id ?: "").collectAsState(initial = emptyList())
@@ -106,11 +102,9 @@ fun SearchAndCurateTab(
                                 isSearching = true
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        // 1. توليد كائن الاستعلام عبر searchQHFactory
-                                        val queryHandler = ServiceList.YouTube.searchQHFactory.fromQuery(searchQuery.trim())
-                                        val info = SearchInfo.getInfo(ServiceList.YouTube, queryHandler)
+                                        val results = NewPipeVideoExtractor.search(searchQuery.trim())
                                         withContext(Dispatchers.Main) {
-                                            searchResults = info.relatedItems
+                                            searchResults = results
                                             isSearching = false
                                         }
                                     } catch (e: Exception) {
@@ -160,7 +154,7 @@ fun SearchAndCurateTab(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary)
                 }
-            } else if (searchResults.isEmpty()) {
+            } else if (searchResults.videos.isEmpty() && searchResults.channels.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (searchQuery.isBlank())
@@ -175,158 +169,154 @@ fun SearchAndCurateTab(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(searchResults) { item ->
-                        when (item) {
-                            is ChannelInfoItem -> {
-                                val isApproved = approvedChannels.any {
-                                    it.channelUrl.contains(item.url) || it.channelName == item.name
-                                }
-                                Row(
+                    items(searchResults.channels) { item ->
+                        val isApproved = approvedChannels.any {
+                            it.channelUrl.contains(item.channelUrl) || it.channelName == item.name
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(BgWhite, RoundedCornerShape(16.dp))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(BgWhite, RoundedCornerShape(16.dp))
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(TealSubtle),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(TealSubtle),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_child),
-                                                contentDescription = null,
-                                                tint = TealPrimary,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = item.name,
-                                                fontWeight = FontWeight.Bold,
-                                                color = TextPrimary,
-                                                maxLines = 1
-                                            )
-                                            Text(
-                                                text = stringResource(id = R.string.subscribers_count, item.subscriberCount.toString()),
-                                                fontSize = 12.sp,
-                                                color = TextMuted
-                                            )
-                                        }
-                                    }
-
-                                    if (isApproved) {
-                                        Button(
-                                            onClick = {},
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = TealLight)
-                                        ) {
-                                            Text(
-                                                text = stringResource(id = R.string.btn_approved),
-                                                color = TealPrimary,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    } else {
-                                        Button(
-                                            onClick = {
-                                                val target = selectedTargetChild ?: return@Button
-                                                scope.launch(Dispatchers.IO) {
-                                                    channelDao.insertChannel(
-                                                        AllowedChannel(
-                                                            profileId = target.id,
-                                                            channelId = item.url, // استخدام url كمعرف ثابت ومضمون
-                                                            channelName = item.name,
-                                                            channelUrl = item.url,
-                                                            thumbnailUrl = item.thumbnails.firstOrNull()?.url ?: "",
-                                                            channelKey = resolveChannelKey(
-                                                                channelId = item.url,
-                                                                channelUrl = item.url
-                                                            )
-                                                        )
-                                                    )
-                                                    withContext(Dispatchers.Main) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            context.getString(R.string.toast_channel_approved, item.name, target.name),
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
-                                        ) {
-                                            Text(
-                                                text = stringResource(id = R.string.btn_approve),
-                                                color = TextWhite
-                                            )
-                                        }
-                                    }
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_child),
+                                        contentDescription = null,
+                                        tint = TealPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        text = item.name,
+                                        fontWeight = FontWeight.Bold,
+                                        color = TextPrimary,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = stringResource(id = R.string.subscribers_count, item.subscriberCount.toString()),
+                                        fontSize = 12.sp,
+                                        color = TextMuted
+                                    )
                                 }
                             }
-                            is StreamInfoItem -> {
-                                val videoId = extractVideoId(item.url)
-                                val displayTitle = rememberOriginalVideoTitle(videoId, item.name)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(BgWhite, RoundedCornerShape(16.dp))
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+
+                            if (isApproved) {
+                                Button(
+                                    onClick = {},
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = TealLight)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = displayTitle,
-                                            fontWeight = FontWeight.Bold,
-                                            color = TextPrimary,
-                                            maxLines = 2,
-                                            fontSize = 13.sp
-                                        )
-                                        Text(
-                                            text = item.uploaderName,
-                                            fontSize = 11.sp,
-                                            color = TextMuted
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    TextButton(
-                                        onClick = {
-                                            val target = selectedTargetChild ?: return@TextButton
-                                            scope.launch(Dispatchers.IO) {
-                                                channelDao.blockVideo(
-                                                    BlockedVideo(
-                                                        profileId = target.id,
-                                                        videoId = videoId,
-                                                        videoTitle = displayTitle,
-                                                        channelName = item.uploaderName
+                                    Text(
+                                        text = stringResource(id = R.string.btn_approved),
+                                        color = TealPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = {
+                                        val target = selectedTargetChild ?: return@Button
+                                        scope.launch(Dispatchers.IO) {
+                                            channelDao.insertChannel(
+                                                AllowedChannel(
+                                                    profileId = target.id,
+                                                    channelId = item.channelUrl,
+                                                    channelName = item.name,
+                                                    channelUrl = item.channelUrl,
+                                                    thumbnailUrl = item.thumbnailUrl,
+                                                    channelKey = resolveChannelKey(
+                                                        channelId = item.channelUrl,
+                                                        channelUrl = item.channelUrl
                                                     )
                                                 )
-                                                withContext(Dispatchers.Main) {
-                                                    Toast.makeText(
-                                                        context,
-                                                        context.getString(R.string.toast_video_blocked, target.name),
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
+                                            )
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.toast_channel_approved, item.name, target.name),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }
-                                    ) {
-                                        Text(
-                                            text = stringResource(id = R.string.btn_block_video),
-                                            color = ErrorRed
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = TealPrimary)
+                                ) {
+                                    Text(
+                                        text = stringResource(id = R.string.btn_approve),
+                                        color = TextWhite
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    items(searchResults.videos) { item ->
+                        val videoId = item.videoId
+                        val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(BgWhite, RoundedCornerShape(16.dp))
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = displayTitle,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 2,
+                                    fontSize = 13.sp
+                                )
+                                Text(
+                                    text = item.channelName,
+                                    fontSize = 11.sp,
+                                    color = TextMuted
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = {
+                                    val target = selectedTargetChild ?: return@TextButton
+                                    scope.launch(Dispatchers.IO) {
+                                        channelDao.blockVideo(
+                                            BlockedVideo(
+                                                profileId = target.id,
+                                                videoId = videoId,
+                                                videoTitle = displayTitle,
+                                                channelName = item.channelName
+                                            )
                                         )
+                                        withContext(Dispatchers.Main) {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.toast_video_blocked, target.name),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
                                     }
                                 }
+                            ) {
+                                Text(
+                                    text = stringResource(id = R.string.btn_block_video),
+                                    color = ErrorRed
+                                )
                             }
                         }
                     }

@@ -1,5 +1,6 @@
 package com.osratube.extractor
 
+import com.osratube.core.extractor.ExtractorFetchPolicy
 import com.osratube.core.policy.ShortsPolicy
 import com.osratube.core.util.normalizeChannelUrl
 import org.schabi.newpipe.extractor.InfoItem

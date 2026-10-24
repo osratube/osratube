@@ -48,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.osratube.R
+import com.osratube.core.extractor.SearchChannel
+import com.osratube.core.extractor.SearchResults
+import com.osratube.core.extractor.SearchVideo
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.toChannelTarget
 import com.osratube.core.util.resolveChannelKey
@@ -55,6 +58,7 @@ import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.screens.parent.childdetails.components.ChannelAvatar
 import com.osratube.ui.screens.parent.childdetails.components.EmptyState
@@ -62,7 +66,6 @@ import com.osratube.ui.screens.parent.childdetails.components.PillButton
 import com.osratube.ui.screens.parent.childdetails.components.PillButtonStyle
 import com.osratube.ui.screens.parent.childdetails.components.SectionHeader
 import com.osratube.ui.screens.parent.childdetails.components.VideoThumbnail
-import com.osratube.ui.screens.parent.childdetails.components.extractVideoId
 import com.osratube.ui.screens.parent.childdetails.components.formatCompactCount
 import com.osratube.ui.theme.BgWhite
 import com.osratube.ui.theme.ErrorRed
@@ -72,11 +75,6 @@ import com.osratube.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.InfoItem
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun SearchAndAddTab(
@@ -90,7 +88,7 @@ fun SearchAndAddTab(
     val context = LocalContext.current
 
     var query by rememberSaveable { mutableStateOf("") }
-    var results by remember { mutableStateOf<List<InfoItem>>(emptyList()) }
+    var results by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var pendingApprovals by remember { mutableStateOf(setOf<String>()) }
@@ -104,42 +102,41 @@ fun SearchAndAddTab(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val queryHandler = ServiceList.YouTube.searchQHFactory.fromQuery(cleanQuery)
-                val info = SearchInfo.getInfo(ServiceList.YouTube, queryHandler)
+                val searchResults = NewPipeVideoExtractor.search(cleanQuery)
                 withContext(Dispatchers.Main) {
-                    results = info.relatedItems
+                    results = searchResults
                     isSearching = false
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    results = emptyList()
+                    results = SearchResults(emptyList(), emptyList())
                     isSearching = false
                 }
             }
         }
     }
 
-    fun approveChannel(item: ChannelInfoItem) {
-        if (item.url in pendingApprovals) return
-        pendingApprovals = pendingApprovals + item.url
+    fun approveChannel(item: SearchChannel) {
+        if (item.channelUrl in pendingApprovals) return
+        pendingApprovals = pendingApprovals + item.channelUrl
 
         scope.launch(Dispatchers.IO) {
             channelDao.insertChannel(
                 AllowedChannel(
                     profileId = child.id,
-                    channelId = item.url,
+                    channelId = item.channelUrl,
                     channelName = item.name,
-                    channelUrl = item.url,
-                    thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url ?: "",
-                    videoCount = if (item.streamCount > 0) item.streamCount else 0,
+                    channelUrl = item.channelUrl,
+                    thumbnailUrl = item.thumbnailUrl,
+                    videoCount = if (item.videoCount > 0) item.videoCount else 0,
                     channelKey = resolveChannelKey(
-                        channelId = item.url,
-                        channelUrl = item.url
+                        channelId = item.channelUrl,
+                        channelUrl = item.channelUrl
                     )
                 )
             )
             withContext(Dispatchers.Main) {
-                pendingApprovals = pendingApprovals - item.url
+                pendingApprovals = pendingApprovals - item.channelUrl
                 Toast.makeText(
                     context,
                     context.getString(R.string.toast_channel_approved_for_child, child.name),
@@ -149,8 +146,8 @@ fun SearchAndAddTab(
         }
     }
 
-    fun blockVideo(item: StreamInfoItem, videoTitle: String = item.name) {
-        val videoId = extractVideoId(item.url)
+    fun blockVideo(item: SearchVideo, videoTitle: String = item.title) {
+        val videoId = item.videoId
         if (videoId.isBlank()) return
 
         scope.launch(Dispatchers.IO) {
@@ -159,7 +156,7 @@ fun SearchAndAddTab(
                     profileId = child.id,
                     videoId = videoId,
                     videoTitle = videoTitle,
-                    channelName = item.uploaderName
+                    channelName = item.channelName
                 )
             )
             withContext(Dispatchers.Main) {
@@ -172,8 +169,8 @@ fun SearchAndAddTab(
         }
     }
 
-    val channelResults = results.filterIsInstance<ChannelInfoItem>()
-    val videoResults = results.filterIsInstance<StreamInfoItem>()
+    val channelResults = results.channels
+    val videoResults = results.videos
 
     Column(modifier = Modifier.fillMaxSize()) {
         TextField(
@@ -232,7 +229,7 @@ fun SearchAndAddTab(
                 EmptyState(text = stringResource(id = R.string.search_empty_hint), modifier = Modifier.weight(1f))
             }
 
-            results.isEmpty() -> {
+            results.channels.isEmpty() && results.videos.isEmpty() -> {
                 EmptyState(text = stringResource(id = R.string.search_no_results), modifier = Modifier.weight(1f))
             }
 
@@ -246,13 +243,14 @@ fun SearchAndAddTab(
                         item(key = "channels_header") {
                             SectionHeader(title = stringResource(id = R.string.section_channels))
                         }
-                        items(channelResults, key = { "ch_${it.url}" }) { channel ->
+                        items(channelResults, key = { "ch_${it.channelUrl}" }) { channel ->
                             ChannelResultRow(
                                 item = channel,
                                 isApproved = approvedChannels.any {
-                                    it.channelUrl.contains(channel.url) || it.channelName == channel.name
+                                    it.channelUrl.contains(channel.channelUrl) ||
+                                        it.channelName == channel.name
                                 },
-                                isPending = channel.url in pendingApprovals,
+                                isPending = channel.channelUrl in pendingApprovals,
                                 onApprove = { approveChannel(channel) },
                                 onOpen = { onOpenChannel(channel.toChannelTarget()) }
                             )
@@ -266,10 +264,10 @@ fun SearchAndAddTab(
                                 modifier = Modifier.padding(top = 10.dp)
                             )
                         }
-                        items(videoResults, key = { "vid_${it.url}" }) { video ->
+                        items(videoResults, key = { "vid_${it.videoUrl}" }) { video ->
                             VideoResultRow(
                                 item = video,
-                                isBlocked = blockedVideos.any { it.videoId == extractVideoId(video.url) },
+                                isBlocked = blockedVideos.any { it.videoId == video.videoId },
                                 onBlock = { title -> blockVideo(video, title) }
                             )
                         }
@@ -282,7 +280,7 @@ fun SearchAndAddTab(
 
 @Composable
 private fun ChannelResultRow(
-    item: ChannelInfoItem,
+    item: SearchChannel,
     isApproved: Boolean,
     isPending: Boolean,
     onApprove: () -> Unit,
@@ -298,7 +296,7 @@ private fun ChannelResultRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         ChannelAvatar(
-            imageUrl = item.thumbnails.maxByOrNull { it.width }?.url ?: "",
+            imageUrl = item.thumbnailUrl,
             name = item.name,
             size = 48.dp
         )
@@ -345,19 +343,20 @@ private fun ChannelResultRow(
 
 @Composable
 private fun VideoResultRow(
-    item: StreamInfoItem,
+    item: SearchVideo,
     isBlocked: Boolean,
     onBlock: (String) -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
-    val videoId = extractVideoId(item.url)
-    val displayTitle = rememberOriginalVideoTitle(videoId, item.name)
-    val thumbnailUrl = item.thumbnails.maxByOrNull { it.width }?.url
-        ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    val videoId = item.videoId
+    val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
+    val thumbnailUrl = item.thumbnailUrl.ifBlank {
+        "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    }
     val meta = listOfNotNull(
-        item.uploaderName.takeIf { it.isNotBlank() },
-        item.textualUploadDate?.takeIf { it.isNotBlank() }
+        item.channelName.takeIf { it.isNotBlank() },
+        item.uploadDateText?.takeIf { it.isNotBlank() }
     ).joinToString(" · ")
 
     Row(
@@ -370,7 +369,7 @@ private fun VideoResultRow(
     ) {
         VideoThumbnail(
             imageUrl = thumbnailUrl,
-            durationSeconds = item.duration,
+            durationSeconds = item.durationSeconds,
             modifier = Modifier
                 .width(108.dp)
                 .height(62.dp)

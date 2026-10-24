@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.osratube.R
+import com.osratube.core.extractor.SearchResults
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.toChannelTarget
 import com.osratube.core.util.resolveChannelKey
@@ -32,16 +33,12 @@ import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.InfoItem
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.extractor.search.SearchInfo
-import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun ApproveChannelsScreen(
@@ -60,13 +57,13 @@ fun ApproveChannelsScreen(
     }
 
     var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<InfoItem>>(emptyList()) }
+    var searchResults by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
     var isSearching by remember { mutableStateOf(false) }
 
     val approvedChannels by channelDao.getChannelsForProfile(currentTargetChild?.id ?: "").collectAsState(initial = emptyList())
 
-    val channelsList = remember(searchResults) { searchResults.filterIsInstance<ChannelInfoItem>() }
-    val videosList = remember(searchResults) { searchResults.filterIsInstance<StreamInfoItem>() }
+    val channelsList = remember(searchResults) { searchResults.channels }
+    val videosList = remember(searchResults) { searchResults.videos }
 
     Column(
         modifier = Modifier
@@ -121,10 +118,9 @@ fun ApproveChannelsScreen(
                                 isSearching = true
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val qh = ServiceList.YouTube.searchQHFactory.fromQuery(searchQuery.trim())
-                                        val info = SearchInfo.getInfo(ServiceList.YouTube, qh)
+                                        val results = NewPipeVideoExtractor.search(searchQuery.trim())
                                         withContext(Dispatchers.Main) {
-                                            searchResults = info.relatedItems
+                                            searchResults = results
                                             isSearching = false
                                         }
                                     } catch (e: Exception) {
@@ -175,7 +171,7 @@ fun ApproveChannelsScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary)
                 }
-            } else if (searchResults.isEmpty()) {
+            } else if (searchResults.channels.isEmpty() && searchResults.videos.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (searchQuery.isBlank())
@@ -204,7 +200,7 @@ fun ApproveChannelsScreen(
 
                         items(channelsList) { item ->
                             val isApproved = approvedChannels.any {
-                                it.channelUrl.contains(item.url) || it.channelName == item.name
+                                it.channelUrl.contains(item.channelUrl) || it.channelName == item.name
                             }
 
                             Row(
@@ -267,13 +263,13 @@ fun ApproveChannelsScreen(
                                                 channelDao.insertChannel(
                                                     AllowedChannel(
                                                         profileId = target.id,
-                                                        channelId = item.url,
+                                                        channelId = item.channelUrl,
                                                         channelName = item.name,
-                                                        channelUrl = item.url,
-                                                        thumbnailUrl = item.thumbnails.firstOrNull()?.url ?: "",
+                                                        channelUrl = item.channelUrl,
+                                                        thumbnailUrl = item.thumbnailUrl,
                                                         channelKey = resolveChannelKey(
-                                                            channelId = item.url,
-                                                            channelUrl = item.url
+                                                            channelId = item.channelUrl,
+                                                            channelUrl = item.channelUrl
                                                         )
                                                     )
                                                 )
@@ -313,10 +309,10 @@ fun ApproveChannelsScreen(
                         }
 
                         items(videosList) { item ->
-                            val videoId = item.url.substringAfter("v=").substringBefore("&")
-                            val displayTitle = rememberOriginalVideoTitle(videoId, item.name)
+                            val videoId = item.videoId
+                            val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
                             val fallbackUrl = if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
-                            val thumbUrl = item.thumbnails.maxByOrNull { it.width }?.url ?: fallbackUrl
+                            val thumbUrl = item.thumbnailUrl.ifBlank { fallbackUrl }
                             var showMenu by remember { mutableStateOf(false) }
 
                             Row(
@@ -340,8 +336,8 @@ fun ApproveChannelsScreen(
                                         contentScale = ContentScale.Crop
                                     )
 
-                                    val minutes = item.duration / 60
-                                    val seconds = item.duration % 60
+                                    val minutes = item.durationSeconds / 60
+                                    val seconds = item.durationSeconds % 60
                                     val durFormatted = String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
                                     Box(
                                         modifier = Modifier
@@ -367,7 +363,7 @@ fun ApproveChannelsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = item.uploaderName,
+                                        text = item.channelName,
                                         fontSize = 11.sp,
                                         color = TextMuted
                                     )
@@ -407,7 +403,7 @@ fun ApproveChannelsScreen(
                                                             profileId = target.id,
                                                             videoId = videoId,
                                                             videoTitle = displayTitle,
-                                                            channelName = item.uploaderName
+                                                            channelName = item.channelName
                                                         )
                                                     )
                                                     withContext(Dispatchers.Main) {

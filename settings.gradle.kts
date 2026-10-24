@@ -25,4 +25,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "OsraTube"
 include(":app")
- 
+include(":shared")
+include(":desktop")

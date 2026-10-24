@@ -4,6 +4,7 @@ import android.content.Context
 import com.osratube.data.entity.VideoMetadata
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.local.getDatabase
 import com.osratube.extractor.AppDownloader
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit

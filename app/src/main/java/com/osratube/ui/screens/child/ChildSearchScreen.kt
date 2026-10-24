@@ -42,14 +42,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.osratube.R
+import com.osratube.core.extractor.SearchVideo
 import com.osratube.core.model.ChannelTarget
+import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.util.canonicalChannelKeyFromUrl
-import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
-import com.osratube.extractor.YouTubeExtractorHelper
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.theme.BgCream
 import com.osratube.ui.theme.BlueButton
 import com.osratube.ui.theme.PastelLavender
@@ -60,8 +61,6 @@ import com.osratube.ui.theme.TextPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
@@ -77,7 +76,7 @@ fun ChildSearchScreen(
     val scope = rememberCoroutineScope()
 
     var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<Pair<StreamInfoItem, String>>>(emptyList()) }
+    var searchResults by remember { mutableStateOf<List<Pair<SearchVideo, String>>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
@@ -93,19 +92,16 @@ fun ChildSearchScreen(
 
         scope.launch(Dispatchers.IO) {
             try {
-                val queryHandler = ServiceList.YouTube.searchQHFactory.fromQuery(query)
-                val info = SearchInfo.getInfo(ServiceList.YouTube, queryHandler)
-                val matched = info.relatedItems
-                    .filterIsInstance<StreamInfoItem>()
-                    .filterNot { YouTubeExtractorHelper.isShortVideo(it) }
+                val info = NewPipeVideoExtractor.search(query)
+                val matched = info.videos
+                    .filterNot { it.isShort }
                     .mapNotNull { video ->
-                        val videoId = extractVideoId(video.url)
-                        if (blockedIds.contains(videoId)) return@mapNotNull null
+                        if (blockedIds.contains(video.videoId)) return@mapNotNull null
                         val channel = channels.firstOrNull { it.matches(video) }
                             ?: return@mapNotNull null
                         video to channel.channelUrl
                     }
-                    .distinctBy { it.first.url }
+                    .distinctBy { it.first.videoUrl }
 
                 withContext(Dispatchers.Main) {
                     searchResults = matched
@@ -266,17 +262,17 @@ fun ChildSearchScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             itemsIndexed(searchResults) { index, (video, channelUrl) ->
+                                val stream = video.toStreamInfoItem()
                                 ChildVideoGridCard(
-                                    video = video,
+                                    video = stream,
                                     bgColor = pastels[index % pastels.size],
-                                    onClick = { onVideoClick(video, channelUrl) },
+                                    onClick = { onVideoClick(stream, channelUrl) },
                                     onChannelClick = {
                                         onOpenChannel(
                                             ChannelTarget(
                                                 channelUrl = channelUrl,
-                                                channelName = video.uploaderName.orEmpty(),
-                                                avatarUrl = video.uploaderAvatars
-                                                    .maxByOrNull { it.width }?.url.orEmpty(),
+                                                channelName = video.channelName,
+                                                avatarUrl = video.channelAvatarUrl,
                                                 subscriberCount = -1
                                             )
                                         )
@@ -291,8 +287,8 @@ fun ChildSearchScreen(
     }
 }
 
-private fun AllowedChannel.matches(video: StreamInfoItem): Boolean {
-    val uploaderUrl = video.uploaderUrl ?: return false
+private fun AllowedChannel.matches(video: SearchVideo): Boolean {
+    val uploaderUrl = video.channelUrl.takeIf { it.isNotBlank() } ?: return false
     val uploaderKey = canonicalChannelKeyFromUrl(uploaderUrl)
     val approvedKey = channelKey.ifBlank {
         canonicalChannelKeyFromUrl(channelUrl).orEmpty()

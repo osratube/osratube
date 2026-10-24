@@ -1,13 +1,11 @@
 package com.osratube.data.security
 
-import android.content.Context
-import android.content.SharedPreferences
+import com.osratube.core.storage.KeyValueStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-class PinManager(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("osratube_security", Context.MODE_PRIVATE)
+class PinManager(private val store: KeyValueStore) {
 
     companion object {
         private const val KEY_SALT = "pin_salt"
@@ -24,7 +22,7 @@ class PinManager(context: Context) {
     }
 
     fun isPinSet(): Boolean {
-        return prefs.contains(KEY_HASH) && prefs.contains(KEY_SALT)
+        return store.contains(KEY_HASH) && store.contains(KEY_SALT)
     }
 
     fun setPin(pin: String) {
@@ -34,43 +32,40 @@ class PinManager(context: Context) {
         val saltBase64 = Base64.getEncoder().encodeToString(saltBytes)
 
         val hash = hashPin(pin, saltBase64)
-        prefs.edit()
-            .putString(KEY_SALT, saltBase64)
-            .putString(KEY_HASH, hash)
-            .putInt(KEY_FAILED_ATTEMPTS, 0)
-            .putLong(KEY_LOCKOUT_UNTIL, 0)
-            .apply()
+        store.putString(KEY_SALT, saltBase64)
+        store.putString(KEY_HASH, hash)
+        store.putInt(KEY_FAILED_ATTEMPTS, 0)
+        store.putLong(KEY_LOCKOUT_UNTIL, 0)
     }
 
     fun verifyPin(pin: String): Boolean {
         val currentTime = System.currentTimeMillis()
-        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0)
+        val lockoutUntil = store.getLong(KEY_LOCKOUT_UNTIL, 0)
 
         if (currentTime < lockoutUntil) {
             return false
         }
 
-        val salt = prefs.getString(KEY_SALT, null) ?: return false
-        val storedHash = prefs.getString(KEY_HASH, null) ?: return false
+        val salt = store.getString(KEY_SALT) ?: return false
+        val storedHash = store.getString(KEY_HASH) ?: return false
 
         val inputHash = hashPin(pin, salt)
         if (inputHash == storedHash) {
-            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, 0).apply()
+            store.putInt(KEY_FAILED_ATTEMPTS, 0)
             return true
         } else {
-            val attempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
-            val editor = prefs.edit().putInt(KEY_FAILED_ATTEMPTS, attempts)
+            val attempts = store.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
+            store.putInt(KEY_FAILED_ATTEMPTS, attempts)
             if (attempts >= 5) {
-                editor.putLong(KEY_LOCKOUT_UNTIL, currentTime + 30_000)
-                editor.putInt(KEY_FAILED_ATTEMPTS, 0)
+                store.putLong(KEY_LOCKOUT_UNTIL, currentTime + 30_000)
+                store.putInt(KEY_FAILED_ATTEMPTS, 0)
             }
-            editor.apply()
             return false
         }
     }
 
     fun isLockedOut(): Boolean {
-        return System.currentTimeMillis() < prefs.getLong(KEY_LOCKOUT_UNTIL, 0)
+        return System.currentTimeMillis() < store.getLong(KEY_LOCKOUT_UNTIL, 0)
     }
 
     private fun hashPin(pin: String, saltBase64: String): String {

@@ -52,6 +52,7 @@ import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.data.local.AppDatabase
+import com.osratube.data.local.getDatabase
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.LoadMoreButton

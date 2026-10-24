@@ -1,7 +1,7 @@
 package com.osratube.data.repository
 
 import com.osratube.core.config.FetchConfig
-import com.osratube.extractor.ChannelVideoSource
+import com.osratube.core.extractor.PageToken
 import kotlinx.coroutines.CancellationException
 
 data class FeedChannelFailure(
@@ -16,7 +16,7 @@ data class FeedSyncSummary(
     val skippedFresh: Int,
     val skippedBackoff: Int,
     val failures: List<FeedChannelFailure>,
-    val sources: Map<String, ChannelVideoSource?>
+    val sources: Map<String, PageToken?>
 )
 
 class ChildFeedSyncCoordinator(
@@ -43,7 +43,7 @@ class ChildFeedSyncCoordinator(
         var skippedFresh = 0
         var skippedBackoff = 0
         val failures = mutableListOf<FeedChannelFailure>()
-        val sources = linkedMapOf<String, ChannelVideoSource?>()
+        val sources = linkedMapOf<String, PageToken?>()
 
         for (channel in channels) {
             if (channel.nextAttemptAt > now) {

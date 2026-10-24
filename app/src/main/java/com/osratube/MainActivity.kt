@@ -20,6 +20,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.navigation.AppScreenState
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
@@ -29,12 +30,14 @@ import com.osratube.core.util.LocaleHelper
 import com.osratube.core.util.findActivity
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.MetadataLocaleManager
+import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
+import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.extractor.AppDownloader
 import com.osratube.ui.screens.channel.ChannelScreen
 import com.osratube.ui.screens.channel.ChannelScreenMode
@@ -71,14 +74,22 @@ class MainActivity : AppCompatActivity() {
         val database = AppDatabase.getDatabase(this)
         lifecycleScope.launch(Dispatchers.IO) {
             MetadataLocaleManager.ensureCurrentLocale(
-                applicationContext,
+                SharedPreferencesKeyValueStore(applicationContext, "metadata_prefs"),
                 database.videoLibraryDao()
             )
         }
-        val pinManager = PinManager(this)
-        val sponsorBlockManager = SponsorBlockManager(this)
-        val timeLimitManager = TimeLimitManager(this)
-        val onboardingManager = OnboardingManager(this)
+        val pinManager = PinManager(
+            SharedPreferencesKeyValueStore(this, "osratube_security")
+        )
+        val sponsorBlockManager = SponsorBlockManager(
+            SharedPreferencesKeyValueStore(this, "osratube_sponsorblock")
+        )
+        val timeLimitManager = TimeLimitManager(
+            SharedPreferencesKeyValueStore(this, "osratube_timelimits")
+        )
+        val onboardingManager = OnboardingManager(
+            SharedPreferencesKeyValueStore(this, "osratube_onboarding")
+        )
 
         setContent {
             OsraTubeTheme {

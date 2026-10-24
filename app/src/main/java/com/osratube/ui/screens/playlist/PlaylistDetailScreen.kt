@@ -53,6 +53,7 @@ import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.local.AppDatabase
+import com.osratube.data.local.getDatabase
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.LoadMoreButton

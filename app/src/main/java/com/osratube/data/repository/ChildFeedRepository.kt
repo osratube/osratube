@@ -1,12 +1,12 @@
 package com.osratube.data.repository
 
+import com.osratube.core.extractor.PageToken
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.VideoLibraryDao
-import com.osratube.extractor.ChannelVideoSource
 import kotlinx.coroutines.flow.Flow
 
 data class FeedChannel(
@@ -23,8 +23,8 @@ interface ChildFeedStore {
     suspend fun backfillChannelKeys(profileId: String)
     suspend fun getChannels(profileId: String): List<FeedChannel>
     fun observeFeed(profileId: String): Flow<List<ChannelVideo>>
-    suspend fun refreshChannel(channel: FeedChannel): ChannelVideoSource?
-    suspend fun loadMore(channel: FeedChannel, source: ChannelVideoSource): ChannelVideoSource?
+    suspend fun refreshChannel(channel: FeedChannel): PageToken?
+    suspend fun loadMore(channel: FeedChannel, source: PageToken): PageToken?
 }
 
 class RoomChildFeedStore(
@@ -67,7 +67,7 @@ class RoomChildFeedStore(
         return videoLibraryDao.observeFeed(profileId)
     }
 
-    override suspend fun refreshChannel(channel: FeedChannel): ChannelVideoSource? {
+    override suspend fun refreshChannel(channel: FeedChannel): PageToken? {
         return channelRepository.fetchInitial(
             target = channel.toTarget(),
             includePlaylists = false
@@ -76,8 +76,8 @@ class RoomChildFeedStore(
 
     override suspend fun loadMore(
         channel: FeedChannel,
-        source: ChannelVideoSource
-    ): ChannelVideoSource? {
+        source: PageToken
+    ): PageToken? {
         return channelRepository.fetchMore(channel.toHeader(), source).second
     }
 }
