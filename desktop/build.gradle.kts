@@ -21,6 +21,7 @@ kotlin {
 dependencies {
     implementation(project(":shared"))
     implementation(project(":shared-ui"))
+    implementation(project(":extractor-newpipe"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
