@@ -14,10 +14,11 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.security.ProfilePinHasher
+import com.osratube.sharedui.screens.child.ChildShellScreen
+import com.osratube.sharedui.screens.parent.ParentDashboardData
+import com.osratube.sharedui.screens.parent.ParentDashboardScreen
 import com.osratube.sharedui.screens.picker.ProfilePickerScreen
 import com.osratube.sharedui.screens.pin.PinScreen
-import com.osratube.sharedui.screens.shell.ChildShellPlaceholder
-import com.osratube.sharedui.screens.shell.ParentShellPlaceholder
 import com.osratube.sharedui.screens.shell.TimeOverPlaceholder
 import com.osratube.sharedui.theme.AppLanguage
 import com.osratube.sharedui.theme.OsraDesktopTheme
@@ -60,20 +61,38 @@ private fun DesktopRoot(services: DesktopServices) {
     var activeProfile by remember { mutableStateOf<ChildProfile?>(null) }
     var pendingProfile by remember { mutableStateOf<ChildProfile?>(null) }
 
-    val profiles by services.database.channelDao()
-        .getAllProfiles()
-        .collectAsState(initial = emptyList())
+    val channelDao = remember { services.database.channelDao() }
+    val watchHistoryDao = remember { services.database.watchHistoryDao() }
+    val profilesFlow = remember(channelDao) { channelDao.getAllProfiles() }
+    val profiles by profilesFlow.collectAsState(initial = emptyList())
     val channelsCounts by produceState(
         emptyMap<String, Int>(),
         profiles
     ) {
         value = profiles.associate { profile ->
-            profile.id to services.database.channelDao()
+            profile.id to channelDao
                 .getChannelsForProfile(profile.id)
                 .first()
                 .size
         }
     }
+    val historySince = remember { System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000 }
+    val recentHistoryFlow = remember(watchHistoryDao, historySince) {
+        watchHistoryDao.observeRecentSince(since = historySince, limit = 50)
+    }
+    val history by recentHistoryFlow.collectAsState(initial = emptyList())
+    val blockedVideosFlow = remember(channelDao) { channelDao.getAllBlockedVideos() }
+    val blockedVideos by blockedVideosFlow.collectAsState(initial = emptyList())
+    val watchedSecondsToday = profiles.associate { profile ->
+        profile.id to services.timeLimitManager.getWatchedSecondsToday(profile.id)
+    }
+    val parentData = ParentDashboardData(
+        profiles = profiles,
+        channelsCounts = channelsCounts,
+        watchedSecondsToday = watchedSecondsToday,
+        history = history,
+        blockedVideos = blockedVideos
+    )
 
     fun enterChild(profile: ChildProfile) {
         activeProfile = profile
@@ -167,8 +186,9 @@ private fun DesktopRoot(services: DesktopServices) {
                         screen = DesktopScreen.PROFILE_PICKER
                     }
                 } else {
-                    ChildShellPlaceholder(
-                        profileName = profile.name,
+                    ChildShellScreen(
+                        profile = profile,
+                        channelsCount = channelsCounts[profile.id] ?: 0,
                         onSwitchProfile = {
                             activeProfile = null
                             screen = DesktopScreen.PROFILE_PICKER
@@ -178,7 +198,13 @@ private fun DesktopRoot(services: DesktopServices) {
             }
 
             DesktopScreen.PARENT_SHELL -> {
-                ParentShellPlaceholder(
+                ParentDashboardScreen(
+                    data = parentData,
+                    language = language,
+                    onLanguageChange = { nextLanguage ->
+                        services.setLanguage(nextLanguage)
+                        language = nextLanguage
+                    },
                     onExitParentMode = {
                         activeProfile = null
                         screen = DesktopScreen.PROFILE_PICKER
