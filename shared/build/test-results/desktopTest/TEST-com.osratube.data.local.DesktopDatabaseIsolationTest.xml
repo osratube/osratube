@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="DesktopDatabaseIsolationTest[desktop]" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-10-24T04:36:08.134Z" hostname="lorigavision" time="0.801">
-  <properties/>
-  <testcase name="profilesAreIsolated[desktop]" classname="com.osratube.data.local.DesktopDatabaseIsolationTest" time="0.8"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>

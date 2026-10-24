@@ -1,0 +1,30 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="80dp"
+    android:height="80dp"
+    android:viewportWidth="80"
+    android:viewportHeight="80">
+    <!-- Sun body -->
+    <path
+        android:fillColor="#FFCA28"
+        android:pathData="M40,40m-24,0a24,24 0,1 1,48 0a24,24 0,1 1,-48 0"/>
+    <!-- Sleeping Eyes -->
+    <path
+        android:strokeColor="#5D4037"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M30,42 Q34,46 38,42 M46,42 Q50,46 54,42"/>
+    <!-- Sleeping Mouth -->
+    <path
+        android:strokeColor="#5D4037"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M40,50 Q42,52 44,50"/>
+    <!-- Nightcap Hat -->
+    <path
+        android:fillColor="#3F51B5"
+        android:pathData="M26,30 Q38,12 60,16 Q48,32 36,36 Z"/>
+    <!-- Pompom on cap -->
+    <path
+        android:fillColor="#E8EAF6"
+        android:pathData="M60,16m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0"/>
+</vector>

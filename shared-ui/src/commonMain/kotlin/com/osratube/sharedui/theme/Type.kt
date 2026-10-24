@@ -1,0 +1,40 @@
+package com.osratube.sharedui.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.osratube.sharedui.resources.NotoNaskhArabic_Bold
+import com.osratube.sharedui.resources.NotoNaskhArabic_Regular
+import com.osratube.sharedui.resources.Res
+import org.jetbrains.compose.resources.Font
+
+@Composable
+fun osraTypography(language: AppLanguage): Typography {
+    val naskh = if (language == AppLanguage.Arabic) {
+        FontFamily(
+            Font(Res.font.NotoNaskhArabic_Regular, FontWeight.Normal),
+            Font(Res.font.NotoNaskhArabic_Bold, FontWeight.Bold)
+        )
+    } else {
+        FontFamily.Default
+    }
+    val base = Typography()
+    return Typography(
+        displayLarge = base.displayLarge.copy(fontFamily = naskh),
+        displayMedium = base.displayMedium.copy(fontFamily = naskh),
+        displaySmall = base.displaySmall.copy(fontFamily = naskh),
+        headlineLarge = base.headlineLarge.copy(fontFamily = naskh),
+        headlineMedium = base.headlineMedium.copy(fontFamily = naskh),
+        headlineSmall = base.headlineSmall.copy(fontFamily = naskh),
+        titleLarge = base.titleLarge.copy(fontFamily = naskh),
+        titleMedium = base.titleMedium.copy(fontFamily = naskh),
+        titleSmall = base.titleSmall.copy(fontFamily = naskh),
+        bodyLarge = base.bodyLarge.copy(fontFamily = naskh),
+        bodyMedium = base.bodyMedium.copy(fontFamily = naskh),
+        bodySmall = base.bodySmall.copy(fontFamily = naskh),
+        labelLarge = base.labelLarge.copy(fontFamily = naskh),
+        labelMedium = base.labelMedium.copy(fontFamily = naskh),
+        labelSmall = base.labelSmall.copy(fontFamily = naskh)
+    )
+}

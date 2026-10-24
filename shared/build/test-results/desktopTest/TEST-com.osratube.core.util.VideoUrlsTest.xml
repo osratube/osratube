@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="VideoUrlsTest[desktop]" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-10-24T04:36:08.049Z" hostname="lorigavision" time="0.066">
-  <properties/>
-  <testcase name="testNormalizeChannelUrl[desktop]" classname="com.osratube.core.util.VideoUrlsTest" time="0.054"/>
-  <testcase name="testExtractVideoId[desktop]" classname="com.osratube.core.util.VideoUrlsTest" time="0.0"/>
-  <system-out><![CDATA[]]></system-out>
-  <system-err><![CDATA[]]></system-err>
-</testsuite>
