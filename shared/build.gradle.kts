@@ -31,7 +31,16 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
         }
 
+        val jvmSharedMain by creating {
+            dependsOn(commonMain.get())
+        }
+
+        val androidMain by getting {
+            dependsOn(jvmSharedMain)
+        }
+
         val desktopMain by getting {
+            dependsOn(jvmSharedMain)
             dependencies {
                 implementation(libs.androidx.sqlite.bundled)
             }

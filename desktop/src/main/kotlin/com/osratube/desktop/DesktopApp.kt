@@ -1,42 +1,196 @@
 package com.osratube.desktop
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.osratube.sharedui.gallery.DesignGallery
+import com.osratube.data.entity.ChildProfile
+import com.osratube.data.security.ProfilePinHasher
+import com.osratube.sharedui.screens.picker.ProfilePickerScreen
+import com.osratube.sharedui.screens.pin.PinScreen
+import com.osratube.sharedui.screens.shell.ChildShellPlaceholder
+import com.osratube.sharedui.screens.shell.ParentShellPlaceholder
+import com.osratube.sharedui.screens.shell.TimeOverPlaceholder
 import com.osratube.sharedui.theme.AppLanguage
 import com.osratube.sharedui.theme.OsraDesktopTheme
 import java.util.Locale as JavaLocale
+import kotlinx.coroutines.flow.first
+
+private enum class DesktopScreen {
+    PROFILE_PICKER,
+    PROFILE_PIN,
+    PARENT_PIN,
+    CHILD_SHELL,
+    PARENT_SHELL,
+    TIME_OVER
+}
 
 fun main() {
-    JavaLocale.setDefault(JavaLocale.forLanguageTag(AppLanguage.Arabic.tag))
+    val services = DesktopServices()
+    JavaLocale.setDefault(JavaLocale.forLanguageTag(services.language.tag))
 
-    application {
-        val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
-        Window(
-            onCloseRequest = ::exitApplication,
-            title = "OsraTube | أسرتيوب",
-            state = windowState
-        ) {
-            var language by remember { mutableStateOf(AppLanguage.Arabic) }
-            var selectedIndex by remember { mutableIntStateOf(0) }
+    try {
+        application {
+            val windowState = rememberWindowState(width = 1280.dp, height = 820.dp)
+            Window(
+                onCloseRequest = ::exitApplication,
+                title = "OsraTube | أسرتيوب",
+                state = windowState
+            ) {
+                DesktopRoot(services)
+            }
+        }
+    } finally {
+        services.close()
+    }
+}
 
-            OsraDesktopTheme(language = language) {
-                DesignGallery(
-                    selectedIndex = selectedIndex,
-                    onSelect = { selectedIndex = it },
+@Composable
+private fun DesktopRoot(services: DesktopServices) {
+    var language by remember { mutableStateOf(services.language) }
+    var screen by remember { mutableStateOf(DesktopScreen.PROFILE_PICKER) }
+    var activeProfile by remember { mutableStateOf<ChildProfile?>(null) }
+    var pendingProfile by remember { mutableStateOf<ChildProfile?>(null) }
+
+    val profiles by services.database.channelDao()
+        .getAllProfiles()
+        .collectAsState(initial = emptyList())
+    val channelsCounts by produceState(
+        emptyMap<String, Int>(),
+        profiles
+    ) {
+        value = profiles.associate { profile ->
+            profile.id to services.database.channelDao()
+                .getChannelsForProfile(profile.id)
+                .first()
+                .size
+        }
+    }
+
+    fun enterChild(profile: ChildProfile) {
+        activeProfile = profile
+        screen = if (services.hasReachedLimit(profile)) {
+            DesktopScreen.TIME_OVER
+        } else {
+            DesktopScreen.CHILD_SHELL
+        }
+    }
+
+    fun selectProfile(profile: ChildProfile) {
+        if (profile.passwordEnabled) {
+            pendingProfile = profile
+            screen = DesktopScreen.PROFILE_PIN
+        } else {
+            enterChild(profile)
+        }
+    }
+
+    OsraDesktopTheme(language = language) {
+        when (screen) {
+            DesktopScreen.PROFILE_PICKER -> {
+                ProfilePickerScreen(
+                    profiles = profiles,
+                    channelsCounts = channelsCounts,
                     language = language,
                     onLanguageChange = { nextLanguage ->
-                        JavaLocale.setDefault(
-                            JavaLocale.forLanguageTag(nextLanguage.tag)
-                        )
+                        services.setLanguage(nextLanguage)
                         language = nextLanguage
+                    },
+                    onSelectProfile = ::selectProfile,
+                    onOpenSettings = {
+                        pendingProfile = null
+                        screen = DesktopScreen.PARENT_PIN
+                    }
+                )
+            }
+
+            DesktopScreen.PROFILE_PIN -> {
+                val profile = pendingProfile
+                if (profile == null) {
+                    ProfilePickerScreen(
+                        profiles = profiles,
+                        channelsCounts = channelsCounts,
+                        language = language,
+                        onLanguageChange = { nextLanguage ->
+                            services.setLanguage(nextLanguage)
+                            language = nextLanguage
+                        },
+                        onSelectProfile = ::selectProfile,
+                        onOpenSettings = {
+                            pendingProfile = null
+                            screen = DesktopScreen.PARENT_PIN
+                        }
+                    )
+                } else {
+                    PinScreen(
+                        title = profile.name,
+                        onCancel = {
+                            pendingProfile = null
+                            screen = DesktopScreen.PROFILE_PICKER
+                        },
+                        onSuccess = {
+                            pendingProfile = null
+                            enterChild(profile)
+                        },
+                        verifyPin = { pin ->
+                            ProfilePinHasher.verify(
+                                pin = pin,
+                                saltBase64 = profile.pinSalt,
+                                hashBase64 = profile.pinHash
+                            )
+                        }
+                    )
+                }
+            }
+
+            DesktopScreen.PARENT_PIN -> {
+                PinScreen(
+                    onCancel = { screen = DesktopScreen.PROFILE_PICKER },
+                    onSuccess = { screen = DesktopScreen.PARENT_SHELL },
+                    verifyPin = services.pinManager::verifyPin,
+                    isLockedOut = services.pinManager::isLockedOut
+                )
+            }
+
+            DesktopScreen.CHILD_SHELL -> {
+                val profile = activeProfile
+                if (profile == null) {
+                    LaunchedEffect(Unit) {
+                        screen = DesktopScreen.PROFILE_PICKER
+                    }
+                } else {
+                    ChildShellPlaceholder(
+                        profileName = profile.name,
+                        onSwitchProfile = {
+                            activeProfile = null
+                            screen = DesktopScreen.PROFILE_PICKER
+                        }
+                    )
+                }
+            }
+
+            DesktopScreen.PARENT_SHELL -> {
+                ParentShellPlaceholder(
+                    onExitParentMode = {
+                        activeProfile = null
+                        screen = DesktopScreen.PROFILE_PICKER
+                    }
+                )
+            }
+
+            DesktopScreen.TIME_OVER -> {
+                TimeOverPlaceholder(
+                    onBackToProfiles = {
+                        activeProfile = null
+                        screen = DesktopScreen.PROFILE_PICKER
                     }
                 )
             }

@@ -1,0 +1,56 @@
+package com.osratube.desktop
+
+import com.osratube.core.storage.PropertiesKeyValueStore
+import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.AppDatabase
+import com.osratube.data.local.openDesktopDatabase
+import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.security.PinManager
+import com.osratube.sharedui.theme.AppLanguage
+import java.io.File
+import java.util.Locale as JavaLocale
+
+class DesktopServices(
+    val dataDir: File = defaultDataDir()
+) {
+    val databasePath: String = File(dataDir, "osratube_desktop.db").path
+    val database: AppDatabase
+    val settings: PropertiesKeyValueStore
+    val pinManager: PinManager
+    val timeLimitManager: TimeLimitManager
+    val language: AppLanguage
+
+    init {
+        dataDir.mkdirs()
+        database = openDesktopDatabase(databasePath)
+        settings = PropertiesKeyValueStore(File(dataDir, "desktop.properties"))
+        pinManager = PinManager(settings)
+        timeLimitManager = TimeLimitManager(settings)
+        language = AppLanguage.entries.firstOrNull {
+            it.name.equals(settings.getString("language"), ignoreCase = true)
+        } ?: AppLanguage.Arabic
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        settings.putString("language", language.name)
+        JavaLocale.setDefault(JavaLocale.forLanguageTag(language.tag))
+    }
+
+    fun hasReachedLimit(profile: ChildProfile): Boolean {
+        return timeLimitManager.hasReachedLimit(
+            profileId = profile.id,
+            limitMinutes = profile.dailyLimitMinutes,
+            enabled = profile.timeLimitEnabled
+        )
+    }
+
+    fun close() {
+        database.close()
+    }
+
+    companion object {
+        fun defaultDataDir(): File {
+            return File(System.getProperty("user.home"), ".osratube")
+        }
+    }
+}

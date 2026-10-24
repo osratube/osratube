@@ -6,6 +6,7 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.openDesktopDatabase
+import com.osratube.data.security.ProfilePinHasher
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -13,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 private const val DEFAULT_DB_NAME = "osratube_desktop.db"
 private const val DEFAULT_SETTINGS_NAME = "desktop.properties"
 private const val DEMO_PROFILE_ID = "desktop-demo"
+private const val LOCKED_PROFILE_ID = "desktop-locked"
 
 fun main(args: Array<String>) = runBlocking {
     val options = parseOptions(args)
@@ -83,7 +85,7 @@ fun main(args: Array<String>) = runBlocking {
             "seed" -> {
                 seedDemo(channelDao, libraryDao, historyDao)
                 settings.putString("last_seed_profile", DEMO_PROFILE_ID)
-                println("Seeded profile '$DEMO_PROFILE_ID'")
+                println("Seeded profiles '$DEMO_PROFILE_ID' and '$LOCKED_PROFILE_ID'")
             }
 
             "settings" -> {
@@ -118,6 +120,18 @@ private suspend fun seedDemo(
     channelDao.insertProfile(
         ChildProfile(id = DEMO_PROFILE_ID, name = "Desktop Demo")
     )
+
+    val lockedSalt = ProfilePinHasher.generateSalt()
+    channelDao.insertProfile(
+        ChildProfile(
+            id = LOCKED_PROFILE_ID,
+            name = "Locked Demo",
+            passwordEnabled = true,
+            pinHash = ProfilePinHasher.hash("1234", lockedSalt),
+            pinSalt = lockedSalt
+        )
+    )
+
     channelDao.insertChannel(
         AllowedChannel(
             profileId = DEMO_PROFILE_ID,

@@ -35,4 +35,33 @@
     <string name="chip_approved">معتمد</string>
     <string name="chip_pending">قيد الانتظار</string>
     <string name="icons_title">الأيقونات</string>
+    <string name="welcome_title">أهلاً بكم في أسرتيوب!</string>
+    <string name="welcome_subtitle">اختر حسابك للبدء في المغامرة:</string>
+    <string name="approved_channels_count">%1$d قنوات معتمدة</string>
+    <string name="settings_icon_desc">الإعدادات</string>
+    <string name="profile_picker_empty_title">لا توجد حسابات بعد</string>
+    <string name="profile_picker_empty_body">أنشئ بيانات تجريبية لقاعدة بيانات سطح المكتب أولاً.</string>
+    <string name="profile_picker_seed_hint">نفّذ :desktop:runCli --args="seed"</string>
+    <string name="profile_picker_locked">محمي برقم سري</string>
+    <string name="profile_picker_language">اللغة</string>
+    <string name="enter_pin_title">أدخل الرقم السري</string>
+    <string name="pin_incorrect">رقم سري غير صحيح</string>
+    <string name="pin_lockout">تم إيقاف المحاولات مؤقتاً، انتظر 30 ثانية</string>
+    <string name="cancel">إلغاء</string>
+    <string name="back">رجوع</string>
+    <string name="pin_keyboard_hint">اكتب الرقم السري من لوحة المفاتيح أو استخدم الأزرار</string>
+    <string name="pin_backspace">مسح</string>
+    <string name="child_shell_title">وضع الطفل</string>
+    <string name="child_shell_subtitle">أهلاً، %1$s</string>
+    <string name="child_shell_body">ستصل الرئيسية والبحث والمفضلة في المراحل القادمة.</string>
+    <string name="parent_shell_title">وضع الأب</string>
+    <string name="parent_shell_subtitle">لوحة تحكم الأب</string>
+    <string name="parent_shell_body">ستصل إدارة الأطفال والقنوات والبحث والإعدادات في المراحل القادمة.</string>
+    <string name="switch_profile">تبديل الحساب</string>
+    <string name="exit_parent_mode">الخروج من وضع الأب</string>
+    <string name="back_to_profiles">العودة لاختيار الحساب</string>
+    <string name="placeholder_under_construction">قيد الإنشاء</string>
+    <string name="mode_label">الوضع</string>
+    <string name="time_over_title">انتهى وقت الشاشة</string>
+    <string name="time_over_body">وصل هذا الحساب إلى الحد اليومي لوقت الشاشة.</string>
 </resources>

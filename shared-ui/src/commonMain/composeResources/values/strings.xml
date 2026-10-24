@@ -35,4 +35,33 @@
     <string name="chip_approved">Approved</string>
     <string name="chip_pending">Pending</string>
     <string name="icons_title">Icons</string>
+    <string name="welcome_title">Welcome to OsraTube!</string>
+    <string name="welcome_subtitle">Choose your profile to begin the adventure:</string>
+    <string name="approved_channels_count">%1$d approved channels</string>
+    <string name="settings_icon_desc">Settings</string>
+    <string name="profile_picker_empty_title">No profiles yet</string>
+    <string name="profile_picker_empty_body">Seed the desktop database to create demo profiles.</string>
+    <string name="profile_picker_seed_hint">Run :desktop:runCli --args="seed"</string>
+    <string name="profile_picker_locked">PIN protected</string>
+    <string name="profile_picker_language">Language</string>
+    <string name="enter_pin_title">Enter PIN</string>
+    <string name="pin_incorrect">Incorrect PIN</string>
+    <string name="pin_lockout">Too many attempts, please wait 30 seconds</string>
+    <string name="cancel">Cancel</string>
+    <string name="back">Back</string>
+    <string name="pin_keyboard_hint">Type the PIN on your keyboard or use the keypad</string>
+    <string name="pin_backspace">Backspace</string>
+    <string name="child_shell_title">Child mode</string>
+    <string name="child_shell_subtitle">Welcome, %1$s</string>
+    <string name="child_shell_body">The child feed, search, and favorites arrive in the next phases.</string>
+    <string name="parent_shell_title">Parent mode</string>
+    <string name="parent_shell_subtitle">Parent dashboard</string>
+    <string name="parent_shell_body">Children, channels, search, and settings arrive in the next phases.</string>
+    <string name="switch_profile">Switch profile</string>
+    <string name="exit_parent_mode">Exit parent mode</string>
+    <string name="back_to_profiles">Back to profiles</string>
+    <string name="placeholder_under_construction">Under construction</string>
+    <string name="mode_label">Mode</string>
+    <string name="time_over_title">Screen time is over</string>
+    <string name="time_over_body">This profile has reached its daily screen-time limit.</string>
 </resources>
