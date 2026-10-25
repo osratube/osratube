@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.OsraTubeTv" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#FF0A1114</item>
+        <item name="android:colorBackground">#FF0A1114</item>
+        <item name="android:statusBarColor">#FF0A1114</item>
+        <item name="android:navigationBarColor">#FF0A1114</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

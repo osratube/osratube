@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أسرتيوب TV</string>
+
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_search">البحث</string>
+    <string name="nav_favorites">المفضلة</string>
+    <string name="nav_parents">الوالدان</string>
+
+    <string name="phase_zero_badge">المرحلة 0</string>
+    <string name="phase_zero_subtitle">واجهة Android TV الأولية. الملفات والمشغّل والبحث في المراحل القادمة.</string>
+
+    <string name="placeholder_continue">متابعة المشاهدة</string>
+    <string name="placeholder_continue_body">ستظهر قوائم التشغيل والفيديوهات الأخيرة هنا.</string>
+    <string name="placeholder_profiles">ملفات الأطفال</string>
+    <string name="placeholder_profiles_body">اختيار الملف ورمز PIN في المرحلة الأولى.</string>
+    <string name="placeholder_remote">جاهز لجهاز التحكم</string>
+    <string name="placeholder_remote_body">استخدم الأسهم للتنقل، وOK للاختيار، وزر الرجوع للعودة.</string>
+</resources>

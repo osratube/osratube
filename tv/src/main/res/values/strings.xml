@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OsraTube TV</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_parents">Parents</string>
+
+    <string name="phase_zero_badge">Phase 0</string>
+    <string name="phase_zero_subtitle">Phase 0 TV shell. Profiles, playback, and search arrive in later phases.</string>
+
+    <string name="placeholder_continue">Continue watching</string>
+    <string name="placeholder_continue_body">Playlists and recent videos will appear here.</string>
+    <string name="placeholder_profiles">Child profiles</string>
+    <string name="placeholder_profiles_body">Profile selection and PIN entry arrive in Phase 1.</string>
+    <string name="placeholder_remote">Remote ready</string>
+    <string name="placeholder_remote_body">Use the D-pad to move, OK to select, and Back to return.</string>
+</resources>

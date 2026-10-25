@@ -1,7 +1,7 @@
 # OsraTube: staged migration to Kotlin Multiplatform
 
-Branch: feature/kmp-shared
-Goal: share core logic and data across Android, Desktop, and future iOS without changing the current Android UI.
+Branch: feature/android-tv (current; shared/desktop migration history from feature/kmp-shared)
+Goal: share core logic and data across Android, Desktop, and future iOS without changing the current Android UI. Android TV is a separate `:tv` app and must not change phone behavior.
 
 ## Done
 - AGP 9 KMP plugin (com.android.kotlin.multiplatform.library) configured
@@ -35,6 +35,33 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
 - iOS targets are enabled only on macOS hosts so Linux builds remain unaffected.
 - iOS framework is static, named Shared, with BundledSQLiteDriver and NSUserDefaults storage.
 
+## Android TV (`feature/android-tv`)
+Status: Phase 0 TV shell implemented in `:tv`; build and emulator verification pending.
+
+### Decisions
+- Separate `:tv` Android application module with applicationId `com.osratube.tv` and independent data.
+- `:tv` does not depend on `:shared` yet; shared Room/extractor wiring starts when TV data work begins.
+- No changes to `:app`; phone UI and behavior remain frozen.
+- `androidx.tv:tv-material:1.1.0` with Compose BOM 2026.05.00 and Kotlin 2.2.10.
+- compileSdk/targetSdk 37, minSdk 26, JVM toolchain 17.
+- Leanback-only launcher, landscape, placeholder 320x180 banner; final banner supplied later.
+- Simplified first-launch onboarding is required in Phase 1.
+- Parent area is read-only in Phase 5; full parent management is Phase 6 and deferred.
+- Player scope: quality, captions, playlist queue; SponsorBlock only if low-risk; no Cast.
+- Search uses the system on-screen keyboard first; voice search later.
+- No phone-TV sync.
+- Testing is Android TV emulator only for now.
+
+### Phases
+- Phase 0: TV shell, theme, focus, and Leanback entry (code complete; verification pending).
+- Phase 1: simplified onboarding, PIN, profile picker, and independent TV storage.
+- Phase 2: child home, channels/playlists, and video details.
+- Phase 3: TV player with quality, captions, and queue; optional SponsorBlock.
+- Phase 4: search, favorites, and child profile switching.
+- Phase 5: read-only parent dashboard.
+- Phase 6: full parent management (deferred/optional).
+- Phase 7: TV polish, accessibility, performance, and release checks.
+
 ## Known issues
 - Child profile PIN lockout is not working.
   - Issue: temporary lockout after several incorrect PIN attempts does not trigger.
@@ -62,8 +89,9 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
-- Phase 5: iOS adaptation
+- Android TV Phase 0: TV shell code complete; run `:tv:assembleDebug` and emulator verification.
+- iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
   - iOS UI shell and native extractor are not implemented
-- Phase 8c (packaging: deb/MSI) deferred. Desktop frozen at phase 8b.
+- Desktop Phase 8c (packaging: deb/MSI) deferred. Desktop frozen at phase 8b.
