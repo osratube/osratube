@@ -178,6 +178,12 @@
     <string name="preset_channel_zakaria_desc">Courtes sourates, lettres et chiffres</string>
     <string name="preset_channel_kids_islamweb_desc">Histoires des prophètes, bonnes manières et tajwid</string>
     <string name="preset_channel_adnan_desc">Sourates, invocations et chants pour enfants</string>
+    <string name="preset_channel_zido_desc">Hadiths, histoires éducatives et chants, par une plateforme éducative supervisée par des spécialistes</string>
+    <string name="preset_channel_mobdeoon_desc">Apprentissage de la prière, histoires coraniques, jeûne et corps humain ; convient surtout dès 9 ans</string>
+    <string name="preset_channel_musk_desc">Apprentissage du Coran, explication des courtes sourates et du poème Tuhfat al-Atfal</string>
+    <string name="preset_channel_moatasim_desc">Scènes de vie éducatives entre un père et son fils, en arabe littéraire</string>
+    <string name="preset_channel_anas_desc">Sourates du Coran en mushaf pédagogique, les enfants répètent après le cheikh</string>
+    <string name="preset_channel_muslimkid_desc">Histoires coraniques, vie du Prophète, invocations et bonnes manières islamiques</string>
     <string name="gender_label">Genre</string>
     <string name="gender_boy">Garçon</string>
     <string name="gender_girl">Fille</string>

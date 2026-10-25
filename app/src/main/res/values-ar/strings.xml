@@ -250,6 +250,12 @@
     <string name="preset_channel_zakaria_desc">قصار السور والحروف والأرقام</string>
     <string name="preset_channel_kids_islamweb_desc">قصص الأنبياء والأخلاق والتجويد</string>
     <string name="preset_channel_adnan_desc">سور وأذكار وأناشيد للأطفال</string>
+    <string name="preset_channel_zido_desc">أحاديث نبوية وقصص هادفة وأناشيد، من منصة تربوية بإشراف مختصين</string>
+    <string name="preset_channel_mobdeoon_desc">تعليم الصلاة وقصص القرآن والصيام وجسم الإنسان، يناسب غالبًا فوق 9 سنوات</string>
+    <string name="preset_channel_musk_desc">تعلّم القرآن وتفسير قصار السور ومتن تحفة الأطفال</string>
+    <string name="preset_channel_moatasim_desc">يوميات تربوية بين أب وابنه بالفصحى</string>
+    <string name="preset_channel_anas_desc">سور القرآن بطريقة المصحف المعلّم، يردد الأطفال خلف الشيخ</string>
+    <string name="preset_channel_muslimkid_desc">قصص القرآن والسيرة النبوية والأذكار والآداب الإسلامية</string>
     <string name="gender_label">الجنس</string>
     <string name="gender_boy">ولد</string>
     <string name="gender_girl">بنت</string>
