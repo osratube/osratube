@@ -25,6 +25,9 @@ kotlin {
             api(compose.material3)
             api(compose.ui)
             api(compose.components.resources)
+            implementation(libs.coil.core)
+            implementation(libs.coil.compose.core)
+            implementation(libs.coil.compose)
         }
 
         commonTest.dependencies {
