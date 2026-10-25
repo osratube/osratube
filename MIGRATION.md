@@ -66,3 +66,4 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
   - iOS UI shell and native extractor are not implemented
+- Phase 8c (packaging: deb/MSI) deferred. Desktop frozen at phase 8b.
