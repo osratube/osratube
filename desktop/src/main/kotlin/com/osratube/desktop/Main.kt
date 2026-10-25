@@ -6,6 +6,8 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.openDesktopDatabase
+import com.osratube.data.manager.OnboardingManager
+import com.osratube.data.security.PinManager
 import com.osratube.data.security.ProfilePinHasher
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -85,6 +87,12 @@ fun main(args: Array<String>) = runBlocking {
             "seed" -> {
                 seedDemo(channelDao, libraryDao, historyDao)
                 settings.putString("last_seed_profile", DEMO_PROFILE_ID)
+                OnboardingManager(settings).setCompleted(true)
+                val pinManager = PinManager(settings, createDefaultPin = false)
+                if (!pinManager.isPinSet()) {
+                    pinManager.setPin("1234")
+                    println("Dev parent PIN: 1234")
+                }
                 println("Seeded profiles '$DEMO_PROFILE_ID' and '$LOCKED_PROFILE_ID'")
             }
 

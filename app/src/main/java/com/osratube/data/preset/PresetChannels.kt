@@ -3,6 +3,7 @@ package com.osratube.data.preset
 import com.osratube.R
 import com.osratube.data.model.PresetChannel
 
+// Keep in sync with desktop/src/main/kotlin/com/osratube/desktop/onboarding/DesktopPresetChannels.kt
 object PresetChannels {
     val list = listOf(
         PresetChannel(

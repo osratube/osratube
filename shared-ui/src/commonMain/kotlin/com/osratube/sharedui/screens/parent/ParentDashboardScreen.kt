@@ -116,6 +116,8 @@ fun ParentDashboardScreen(
     extractor: VideoExtractor,
     channelRepository: ChannelScreenRepository,
     onPlayVideo: (PlayableVideo) -> Unit,
+    verifyParentPin: (String) -> Boolean,
+    onChangeParentPin: (String) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onExitParentMode: () -> Unit
 ) {
@@ -211,6 +213,8 @@ fun ParentDashboardScreen(
 
                     ParentNavTab.SETTINGS -> ParentSettingsContent(
                         language = language,
+                        verifyParentPin = verifyParentPin,
+                        onChangeParentPin = onChangeParentPin,
                         onLanguageChange = onLanguageChange,
                         onExitParentMode = onExitParentMode
                     )
@@ -536,9 +540,12 @@ private fun ParentChildrenContent(
 @Composable
 private fun ParentSettingsContent(
     language: AppLanguage,
+    verifyParentPin: (String) -> Boolean,
+    onChangeParentPin: (String) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onExitParentMode: () -> Unit
 ) {
+    var showChangePinDialog by remember { mutableStateOf(false) }
     Text(
         text = stringResource(Res.string.parent_settings_title),
         fontSize = 32.sp,
@@ -593,36 +600,40 @@ private fun ParentSettingsContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { showChangePinDialog = true }
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = stringResource(Res.string.change_pin),
                 fontSize = 14.sp,
-                color = TextMuted
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = TealPrimary
             )
-            Surface(color = TealLight, shape = RoundedCornerShape(50)) {
-                Text(
-                    text = stringResource(Res.string.coming_soon),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    fontSize = 11.sp,
-                    color = TealPrimary
-                )
-            }
+            Text(
+                text = stringResource(Res.string.btn_change),
+                fontSize = 12.sp,
+                color = TealPrimary
+            )
         }
-
-        Spacer(modifier = Modifier.height(20.dp))
-        Text(
-            text = stringResource(Res.string.parent_settings_placeholder),
-            fontSize = 13.sp,
-            color = TextMuted
-        )
 
         Spacer(modifier = Modifier.height(22.dp))
         Button(onClick = onExitParentMode) {
             Text(stringResource(Res.string.exit_parent_mode))
         }
+    }
+
+    if (showChangePinDialog) {
+        ChangeParentPinDialog(
+            title = stringResource(Res.string.change_pin),
+            requireCurrentPin = true,
+            verifyCurrentPin = verifyParentPin,
+            onSavePin = onChangeParentPin,
+            onDismiss = { showChangePinDialog = false }
+        )
     }
 }
 

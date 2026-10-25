@@ -155,4 +155,26 @@
     <string name="player_suggestions">Up next</string>
     <string name="player_replay">Replay</string>
     <string name="player_no_suggestions">No suggestions.</string>
+    <string name="onboarding_start">Start</string>
+    <string name="onboarding_pin_title">Create parent PIN</string>
+    <string name="onboarding_pin_subtitle">Choose a 4-digit PIN for the parent portal.</string>
+    <string name="onboarding_pin_confirm">Confirm PIN</string>
+    <string name="onboarding_pin_mismatch">PINs do not match.</string>
+    <string name="onboarding_children_title">Add your first child</string>
+    <string name="onboarding_children_subtitle">This profile is used for the feed and screen-time limits.</string>
+    <string name="onboarding_add_another_child">Add another child</string>
+    <string name="onboarding_child_validation">Enter a name and choose a gender.</string>
+    <string name="onboarding_channels_title">Choose preset channels</string>
+    <string name="onboarding_channels_subtitle">Optional. You can add or remove channels later.</string>
+    <string name="onboarding_finish">Finish</string>
+    <string name="onboarding_step_of">Step %1$d of %2$d</string>
+    <string name="btn_next">Next</string>
+    <string name="current_pin_label">Current PIN</string>
+    <string name="new_pin_label">New PIN</string>
+    <string name="confirm_pin_label">Confirm new PIN</string>
+    <string name="create_parent_pin_title">Create parent PIN</string>
+    <string name="force_change_pin_title">Change the default parent PIN</string>
+    <string name="pin_mismatch">PINs do not match.</string>
+    <string name="pin_length_error">Enter exactly 4 digits.</string>
+    <string name="btn_change">Change</string>
 </resources>

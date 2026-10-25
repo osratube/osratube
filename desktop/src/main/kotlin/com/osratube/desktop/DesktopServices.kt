@@ -4,6 +4,7 @@ import com.osratube.core.storage.PropertiesKeyValueStore
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.openDesktopDatabase
+import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.security.PinManager
 import com.osratube.data.security.ProfilePinManager
@@ -20,6 +21,7 @@ class DesktopServices(
     val settings: PropertiesKeyValueStore
     val pinManager: PinManager
     val profilePinManager: ProfilePinManager
+    val onboardingManager: OnboardingManager
     val timeLimitManager: TimeLimitManager
     val language: AppLanguage
 
@@ -27,8 +29,9 @@ class DesktopServices(
         dataDir.mkdirs()
         database = openDesktopDatabase(databasePath)
         settings = PropertiesKeyValueStore(File(dataDir, "desktop.properties"))
-        pinManager = PinManager(settings)
+        pinManager = PinManager(settings, createDefaultPin = false)
         profilePinManager = ProfilePinManager(settings)
+        onboardingManager = OnboardingManager(settings)
         timeLimitManager = TimeLimitManager(settings)
         language = AppLanguage.entries.firstOrNull {
             it.name.equals(settings.getString("language"), ignoreCase = true)

@@ -23,20 +23,25 @@ import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.sharedui.screens.child.ChildShellScreen
+import com.osratube.sharedui.screens.parent.ChangeParentPinDialog
 import com.osratube.sharedui.screens.parent.ParentDashboardData
 import com.osratube.sharedui.screens.parent.ParentDashboardScreen
 import com.osratube.sharedui.screens.player.PlayableVideo
 import com.osratube.sharedui.screens.picker.ProfilePickerScreen
 import com.osratube.sharedui.screens.pin.PinScreen
 import com.osratube.sharedui.screens.shell.TimeOverPlaceholder
+import com.osratube.desktop.onboarding.DesktopOnboardingScreen
+import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.theme.AppLanguage
 import com.osratube.sharedui.layout.OsraWindowSizeProvider
 import com.osratube.sharedui.theme.OsraDesktopTheme
 import java.util.Locale as JavaLocale
+import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 private enum class DesktopScreen {
+    ONBOARDING,
     PROFILE_PICKER,
     PROFILE_PIN,
     PARENT_PIN,
@@ -69,10 +74,19 @@ fun main() {
 @Composable
 private fun DesktopRoot(services: DesktopServices) {
     var language by remember { mutableStateOf(services.language) }
-    var screen by remember { mutableStateOf(DesktopScreen.PROFILE_PICKER) }
+    var screen by remember {
+        mutableStateOf(
+            if (services.onboardingManager.isCompleted()) {
+                DesktopScreen.PROFILE_PICKER
+            } else {
+                DesktopScreen.ONBOARDING
+            }
+        )
+    }
     var activeProfile by remember { mutableStateOf<ChildProfile?>(null) }
     var pendingProfile by remember { mutableStateOf<ChildProfile?>(null) }
     var playingVideo by remember { mutableStateOf<PlayableVideo?>(null) }
+    var showParentPinSetup by remember { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val actions = remember(services, scope) {
@@ -160,6 +174,21 @@ private fun DesktopRoot(services: DesktopServices) {
         OsraWindowSizeProvider {
         Box(modifier = Modifier.fillMaxSize()) {
         when (screen) {
+            DesktopScreen.ONBOARDING -> {
+                DesktopOnboardingScreen(
+                    services = services,
+                    language = language,
+                    onLanguageChange = { nextLanguage ->
+                        services.setLanguage(nextLanguage)
+                        language = nextLanguage
+                    },
+                    onFinished = { profile ->
+                        activeProfile = profile
+                        screen = DesktopScreen.CHILD_SHELL
+                    }
+                )
+            }
+
             DesktopScreen.PROFILE_PICKER -> {
                 ProfilePickerScreen(
                     profiles = profiles,
@@ -172,7 +201,11 @@ private fun DesktopRoot(services: DesktopServices) {
                     onSelectProfile = ::selectProfile,
                     onOpenSettings = {
                         pendingProfile = null
-                        screen = DesktopScreen.PARENT_PIN
+                        if (!services.pinManager.isPinSet() || services.pinManager.isDefaultPin()) {
+                            showParentPinSetup = true
+                        } else {
+                            screen = DesktopScreen.PARENT_PIN
+                        }
                     }
                 )
             }
@@ -191,7 +224,11 @@ private fun DesktopRoot(services: DesktopServices) {
                         onSelectProfile = ::selectProfile,
                         onOpenSettings = {
                             pendingProfile = null
-                            screen = DesktopScreen.PARENT_PIN
+                            if (!services.pinManager.isPinSet() || services.pinManager.isDefaultPin()) {
+                                showParentPinSetup = true
+                            } else {
+                                screen = DesktopScreen.PARENT_PIN
+                            }
                         }
                     )
                 } else {
@@ -218,7 +255,13 @@ private fun DesktopRoot(services: DesktopServices) {
             DesktopScreen.PARENT_PIN -> {
                 PinScreen(
                     onCancel = { screen = DesktopScreen.PROFILE_PICKER },
-                    onSuccess = { screen = DesktopScreen.PARENT_SHELL },
+                    onSuccess = {
+                        if (services.pinManager.isDefaultPin()) {
+                            showParentPinSetup = true
+                        } else {
+                            screen = DesktopScreen.PARENT_SHELL
+                        }
+                    },
                     verifyPin = services.pinManager::verifyPin,
                     isLockedOut = services.pinManager::isLockedOut
                 )
@@ -260,6 +303,8 @@ private fun DesktopRoot(services: DesktopServices) {
                     extractor = NewPipeVideoExtractor,
                     channelRepository = channelRepository,
                     onPlayVideo = { playingVideo = it },
+                    verifyParentPin = services.pinManager::verifyPin,
+                    onChangeParentPin = services.pinManager::setPin,
                     onLanguageChange = { nextLanguage ->
                         services.setLanguage(nextLanguage)
                         language = nextLanguage
@@ -302,6 +347,25 @@ private fun DesktopRoot(services: DesktopServices) {
                     playingVideo = null
                     screen = DesktopScreen.TIME_OVER
                 }
+            )
+        }
+        if (showParentPinSetup) {
+            ChangeParentPinDialog(
+                title = stringResource(
+                    if (services.pinManager.isPinSet()) {
+                        Res.string.force_change_pin_title
+                    } else {
+                        Res.string.create_parent_pin_title
+                    }
+                ),
+                requireCurrentPin = services.pinManager.isPinSet(),
+                verifyCurrentPin = services.pinManager::verifyPin,
+                onSavePin = { pin ->
+                    services.pinManager.setPin(pin)
+                    showParentPinSetup = false
+                    screen = DesktopScreen.PARENT_SHELL
+                },
+                onDismiss = { showParentPinSetup = false }
             )
         }
         }

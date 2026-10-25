@@ -155,4 +155,26 @@
     <string name="player_suggestions">التالي</string>
     <string name="player_replay">إعادة التشغيل</string>
     <string name="player_no_suggestions">لا توجد اقتراحات.</string>
+    <string name="onboarding_start">ابدأ</string>
+    <string name="onboarding_pin_title">إنشاء رقم سري للأب</string>
+    <string name="onboarding_pin_subtitle">اختر رقماً سرياً من 4 أرقام لبوابة الأب.</string>
+    <string name="onboarding_pin_confirm">تأكيد الرقم السري</string>
+    <string name="onboarding_pin_mismatch">الرقمان غير متطابقين.</string>
+    <string name="onboarding_children_title">أضف طفلك الأول</string>
+    <string name="onboarding_children_subtitle">يُستخدم هذا الحساب للرئيسية وحدود وقت الشاشة.</string>
+    <string name="onboarding_add_another_child">إضافة طفل آخر</string>
+    <string name="onboarding_child_validation">أدخل الاسم واختر الجنس.</string>
+    <string name="onboarding_channels_title">اختر قنوات مقترحة</string>
+    <string name="onboarding_channels_subtitle">اختياري. يمكنك إضافة القنوات أو إزالتها لاحقاً.</string>
+    <string name="onboarding_finish">إنهاء</string>
+    <string name="onboarding_step_of">الخطوة %1$d من %2$d</string>
+    <string name="btn_next">التالي</string>
+    <string name="current_pin_label">الرقم السري الحالي</string>
+    <string name="new_pin_label">الرقم السري الجديد</string>
+    <string name="confirm_pin_label">تأكيد الرقم الجديد</string>
+    <string name="create_parent_pin_title">إنشاء رقم سري للأب</string>
+    <string name="force_change_pin_title">تغيير الرقم السري الافتراضي للأب</string>
+    <string name="pin_mismatch">الرقمان غير متطابقين.</string>
+    <string name="pin_length_error">أدخل 4 أرقام بالضبط.</string>
+    <string name="btn_change">تغيير</string>
 </resources>

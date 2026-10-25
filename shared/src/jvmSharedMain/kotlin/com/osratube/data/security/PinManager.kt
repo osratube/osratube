@@ -5,7 +5,10 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 
-class PinManager(private val store: KeyValueStore) {
+class PinManager(
+    private val store: KeyValueStore,
+    createDefaultPin: Boolean = true
+) {
 
     companion object {
         private const val KEY_SALT = "pin_salt"
@@ -15,14 +18,20 @@ class PinManager(private val store: KeyValueStore) {
         const val DEFAULT_PIN = "0000"
     }
 
+    fun isPinSet(): Boolean {
+        return store.contains(KEY_HASH) && store.contains(KEY_SALT)
+    }
+
     init {
-        if (!isPinSet()) {
+        if (createDefaultPin && !isPinSet()) {
             setPin(DEFAULT_PIN)
         }
     }
 
-    fun isPinSet(): Boolean {
-        return store.contains(KEY_HASH) && store.contains(KEY_SALT)
+    fun isDefaultPin(): Boolean {
+        val salt = store.getString(KEY_SALT) ?: return false
+        val storedHash = store.getString(KEY_HASH) ?: return false
+        return hashPin(DEFAULT_PIN, salt) == storedHash
     }
 
     fun setPin(pin: String) {
