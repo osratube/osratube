@@ -34,11 +34,13 @@ import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.extractor.AppDownloader
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.screens.channel.ChannelScreen
 import com.osratube.ui.screens.channel.ChannelScreenMode
 import com.osratube.ui.screens.child.ChildBottomBar
@@ -143,7 +145,16 @@ fun AppRoot(
 
     val childHomeState = remember(activeProfile?.id) {
         activeProfile?.let { profile ->
-            val feedStore = RoomChildFeedStore(channelDao, videoLibraryDao)
+            val channelRepository = ChannelScreenRepository(
+                channelDao = channelDao,
+                videoLibraryDao = videoLibraryDao,
+                extractor = NewPipeVideoExtractor
+            )
+            val feedStore = RoomChildFeedStore(
+                channelDao = channelDao,
+                videoLibraryDao = videoLibraryDao,
+                channelRepository = channelRepository
+            )
             ChildHomeState(
                 profileId = profile.id,
                 store = feedStore,

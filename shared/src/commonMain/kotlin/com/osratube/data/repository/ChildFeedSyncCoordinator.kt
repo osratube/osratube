@@ -2,6 +2,7 @@ package com.osratube.data.repository
 
 import com.osratube.core.config.FetchConfig
 import com.osratube.core.extractor.PageToken
+import com.osratube.core.util.nowMillis
 import kotlinx.coroutines.CancellationException
 
 data class FeedChannelFailure(
@@ -21,7 +22,7 @@ data class FeedSyncSummary(
 
 class ChildFeedSyncCoordinator(
     private val store: ChildFeedStore,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = { nowMillis() }
 ) {
 
     suspend fun sync(profileId: String, force: Boolean = false): FeedSyncSummary {
@@ -70,7 +71,7 @@ class ChildFeedSyncCoordinator(
                 failures += FeedChannelFailure(
                     channelKey = channel.channelKey,
                     channelName = channel.channelName,
-                    message = e.localizedMessage ?: e.javaClass.simpleName
+                    message = e.localizedMessage ?: "Error"
                 )
             }
         }
