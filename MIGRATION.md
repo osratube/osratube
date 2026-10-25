@@ -54,7 +54,7 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Issue: the video player takes the entire window; there is no 16:9 video area with suggestions beside or below it.
   - Appears on: Desktop video player.
   - Expected: a watch page with a 16:9 video area and suggestion list, plus optional fullscreen; exiting fullscreen returns to the watch page.
-  - Status: resolved in Batch A. The player is a watch page with suggestions, and fullscreen restores the previous window state.
+  - Status: resolved in Batch A. The player is a watch page with suggestions; fullscreen is an in-app mode and does not change native window decorations.
 - Clicking the video restarts playback from the beginning.
   - Issue: clicking anywhere on the video surface restarts playback instead of toggling pause/play.
   - Appears on: Desktop video player.

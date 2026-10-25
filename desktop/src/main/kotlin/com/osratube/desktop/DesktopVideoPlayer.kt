@@ -79,17 +79,12 @@ fun DesktopVideoPlayer(
     extractor: VideoExtractor,
     watchHistoryDao: WatchHistoryDao,
     timeLimitManager: TimeLimitManager,
-    isFullscreen: Boolean,
     blockedVideoIds: Set<String>,
     onPlayVideo: (PlayableVideo) -> Unit,
-    onToggleFullscreen: () -> Unit,
     onClose: () -> Unit,
     onLimitReached: () -> Unit = onClose
 ) {
     fun exitPlayer() {
-        if (isFullscreen) {
-            onToggleFullscreen()
-        }
         onClose()
     }
 
@@ -131,6 +126,7 @@ fun DesktopVideoPlayer(
     val frame by renderer.frames.collectAsState()
     val sizeClass = LocalOsraWindowSizeClass.current
     val focusRequester = remember { FocusRequester() }
+    var isFullscreen by remember { mutableStateOf(false) }
     val endedState = remember { MutableStateFlow(false) }
     val isEnded by endedState.collectAsState()
     var reloadKey by remember { mutableLongStateOf(0L) }
@@ -167,6 +163,11 @@ fun DesktopVideoPlayer(
         endedState.value = false
         runCatching { player.controls().setTime(0) }
         player.controls().play()
+        focusRequester.requestFocus()
+    }
+
+    fun toggleFullscreen() {
+        isFullscreen = !isFullscreen
         focusRequester.requestFocus()
     }
 
@@ -294,9 +295,6 @@ fun DesktopVideoPlayer(
                 )
             ) {
                 runCatching { player.controls().stop() }
-                if (isFullscreen) {
-                    onToggleFullscreen()
-                }
                 onLimitReached()
                 return@LaunchedEffect
             }
@@ -313,7 +311,7 @@ fun DesktopVideoPlayer(
                 if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when {
                     event.key == Key.Escape && isFullscreen -> {
-                        onToggleFullscreen()
+                        toggleFullscreen()
                         true
                     }
                     event.key == Key.Spacebar -> {
@@ -324,48 +322,76 @@ fun DesktopVideoPlayer(
                 }
             }
     ) {
-        PlayerTopBar(
-            title = video.title,
-            channelName = video.channelName,
-            isFullscreen = isFullscreen,
-            onToggleFullscreen = onToggleFullscreen,
-            onOpenExternal = ::openExternal,
-            onClose = {
-                runCatching { player.controls().stop() }
-                exitPlayer()
-            }
-        )
-
-        if (isFullscreen) {
-            VideoSurface(
-                frame = frame,
-                isLoading = isLoading || (frame == null && error == null),
-                error = error,
-                isEnded = isEnded,
-                onTogglePlayPause = ::togglePlayPause,
-                onReplay = ::replay,
-                onRetry = { reloadKey++ },
+        if (!isFullscreen) {
+            PlayerTopBar(
+                title = video.title,
+                channelName = video.channelName,
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = ::toggleFullscreen,
                 onOpenExternal = ::openExternal,
-                modifier = Modifier.fillMaxWidth().weight(1f)
-            )
-            PlayerControls(
-                player = player,
-                isPlaying = isPlaying,
-                isEnded = isEnded,
-                positionMs = positionMs,
-                lengthMs = lengthMs,
-                volume = volume,
-                onPositionChange = { isDragging = true; positionMs = it },
-                onPositionChangeFinished = {
-                    runCatching { player.controls().setTime(positionMs) }
-                    isDragging = false
-                },
-                onVolumeChange = {
-                    volume = it
-                    runCatching { player.audio().setVolume((it * 100).toInt()) }
+                onClose = {
+                    runCatching { player.controls().stop() }
+                    exitPlayer()
                 }
             )
+        }
+
+        if (isFullscreen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .background(Color.Black)
+            ) {
+                VideoSurface(
+                    frame = frame,
+                    isLoading = isLoading || (frame == null && error == null),
+                    error = error,
+                    isEnded = isEnded,
+                    onTogglePlayPause = ::togglePlayPause,
+                    onReplay = ::replay,
+                    onRetry = { reloadKey++ },
+                    onOpenExternal = ::openExternal,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                ) {
+                    PlayerControls(
+                        player = player,
+                        isPlaying = isPlaying,
+                        isEnded = isEnded,
+                        positionMs = positionMs,
+                        lengthMs = lengthMs,
+                        volume = volume,
+                        onPositionChange = { isDragging = true; positionMs = it },
+                        onPositionChangeFinished = {
+                            runCatching { player.controls().setTime(positionMs) }
+                            isDragging = false
+                        },
+                        onVolumeChange = {
+                            volume = it
+                            runCatching { player.audio().setVolume((it * 100).toInt()) }
+                        }
+                    )
+                }
+                IconButton(
+                    onClick = ::toggleFullscreen,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_fullscreen_exit),
+                        contentDescription = stringResource(Res.string.player_exit_fullscreen),
+                        tint = Color.White
+                    )
+                }
+            }
         } else {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when (sizeClass) {
                 OsraWindowSizeClass.Compact -> {
                     Column(modifier = Modifier.fillMaxSize()) {
@@ -452,6 +478,7 @@ fun DesktopVideoPlayer(
                         )
                     }
                 }
+            }
             }
         }
     }
