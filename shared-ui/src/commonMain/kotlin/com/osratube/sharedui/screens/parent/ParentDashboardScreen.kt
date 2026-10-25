@@ -54,6 +54,8 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
 import com.osratube.sharedui.components.NetworkImage
 import com.osratube.sharedui.components.ProfileAvatar
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.channel.ChannelScreen
 import com.osratube.sharedui.screens.player.PlayableVideo
@@ -90,6 +92,13 @@ private data class ParentNavItem(
     val tab: ParentNavTab,
     val label: StringResource,
     val icon: DrawableResource
+)
+
+private data class SummarySpec(
+    val icon: DrawableResource,
+    val label: String,
+    val value: Int,
+    val color: Color
 )
 
 private val parentNavItems = listOf(
@@ -155,6 +164,7 @@ fun ParentDashboardScreen(
         return
     }
 
+    val sizeClass = LocalOsraWindowSizeClass.current
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
         Row(modifier = Modifier.fillMaxSize()) {
             ParentSidebar(
@@ -167,7 +177,10 @@ fun ParentDashboardScreen(
                     .weight(1f)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 40.dp, vertical = 32.dp)
+                    .padding(
+                        horizontal = if (sizeClass == OsraWindowSizeClass.Compact) 20.dp else 40.dp,
+                        vertical = if (sizeClass == OsraWindowSizeClass.Compact) 20.dp else 32.dp
+                    )
             ) {
                 when (selectedTab) {
                     ParentNavTab.HOME -> ParentHomeContent(
@@ -272,27 +285,35 @@ private fun ParentSidebar(
     onSelect: (ParentNavTab) -> Unit,
     onExitParentMode: () -> Unit
 ) {
+    val sizeClass = LocalOsraWindowSizeClass.current
+    val compact = sizeClass == OsraWindowSizeClass.Compact
     Column(
         modifier = Modifier
-            .width(280.dp)
+            .width(if (compact) 86.dp else if (sizeClass == OsraWindowSizeClass.Medium) 220.dp else 280.dp)
             .fillMaxHeight()
             .background(BgWhite)
-            .padding(horizontal = 18.dp, vertical = 24.dp)
+            .padding(
+                horizontal = if (compact) 8.dp else 18.dp,
+                vertical = if (compact) 16.dp else 24.dp
+            )
     ) {
         Text(
             text = stringResource(Res.string.app_name),
-            fontSize = 28.sp,
+            fontSize = if (compact) 16.sp else 28.sp,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-            color = TealPrimary
+            color = TealPrimary,
+            maxLines = 1
         )
-        Text(
-            text = stringResource(Res.string.parent_shell_title),
-            fontSize = 12.sp,
-            color = TextMuted
-        )
-        Spacer(modifier = Modifier.height(18.dp))
+        if (!compact) {
+            Text(
+                text = stringResource(Res.string.parent_shell_title),
+                fontSize = 12.sp,
+                color = TextMuted
+            )
+        }
+        Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
         HorizontalDivider(color = BorderNeutral.copy(alpha = 0.7f))
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(if (compact) 8.dp else 14.dp))
 
         parentNavItems.forEach { item ->
             val selected = item.tab == selectedTab
@@ -302,37 +323,56 @@ private fun ParentSidebar(
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (selected) TealSubtle else Color.Transparent)
                     .clickable { onSelect(item.tab) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (compact) 8.dp else 14.dp,
+                        vertical = 12.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = if (compact) {
+                    Arrangement.Center
+                } else {
+                    Arrangement.spacedBy(12.dp)
+                }
             ) {
                 Icon(
                     painter = painterResource(item.icon),
-                    contentDescription = null,
+                    contentDescription = stringResource(item.label),
                     tint = if (selected) TealPrimary else TextMuted,
                     modifier = Modifier.size(22.dp)
                 )
-                Text(
-                    text = stringResource(item.label),
-                    fontSize = 16.sp,
-                    fontWeight = if (selected) {
-                        androidx.compose.ui.text.font.FontWeight.Bold
-                    } else {
-                        androidx.compose.ui.text.font.FontWeight.Normal
-                    },
-                    color = if (selected) TealPrimary else TextPrimary
-                )
+                if (!compact) {
+                    Text(
+                        text = stringResource(item.label),
+                        fontSize = 16.sp,
+                        fontWeight = if (selected) {
+                            androidx.compose.ui.text.font.FontWeight.Bold
+                        } else {
+                            androidx.compose.ui.text.font.FontWeight.Normal
+                        },
+                        color = if (selected) TealPrimary else TextPrimary
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        OutlinedButton(
-            onClick = onExitParentMode,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(Res.string.exit_parent_mode))
+        if (compact) {
+            IconButton(onClick = onExitParentMode) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_logout),
+                    contentDescription = stringResource(Res.string.exit_parent_mode),
+                    tint = TealPrimary
+                )
+            }
+        } else {
+            OutlinedButton(
+                onClick = onExitParentMode,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(Res.string.exit_parent_mode))
+            }
         }
     }
 }
@@ -358,39 +398,34 @@ private fun ParentHomeContent(
     )
     Spacer(modifier = Modifier.height(24.dp))
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        SummaryCard(
-            icon = Res.drawable.ic_children,
-            label = stringResource(Res.string.parent_summary_children),
-            value = data.profiles.size,
-            color = PastelBlue,
-            modifier = Modifier.weight(1f)
+    SummaryCards(
+        listOf(
+            SummarySpec(
+                Res.drawable.ic_children,
+                stringResource(Res.string.parent_summary_children),
+                data.profiles.size,
+                PastelBlue
+            ),
+            SummarySpec(
+                Res.drawable.ic_playlist,
+                stringResource(Res.string.parent_summary_channels),
+                data.channelsCounts.values.sum(),
+                PastelMint
+            ),
+            SummarySpec(
+                Res.drawable.ic_block,
+                stringResource(Res.string.parent_summary_blocked),
+                blockedVideos.size,
+                PastelLavender
+            ),
+            SummarySpec(
+                Res.drawable.ic_hourglass,
+                stringResource(Res.string.parent_summary_history),
+                history.size,
+                PastelYellow
+            )
         )
-        SummaryCard(
-            icon = Res.drawable.ic_playlist,
-            label = stringResource(Res.string.parent_summary_channels),
-            value = data.channelsCounts.values.sum(),
-            color = PastelMint,
-            modifier = Modifier.weight(1f)
-        )
-        SummaryCard(
-            icon = Res.drawable.ic_block,
-            label = stringResource(Res.string.parent_summary_blocked),
-            value = blockedVideos.size,
-            color = PastelLavender,
-            modifier = Modifier.weight(1f)
-        )
-        SummaryCard(
-            icon = Res.drawable.ic_hourglass,
-            label = stringResource(Res.string.parent_summary_history),
-            value = history.size,
-            color = PastelYellow,
-            modifier = Modifier.weight(1f)
-        )
-    }
+    )
 
     Spacer(modifier = Modifier.height(22.dp))
 
@@ -416,59 +451,36 @@ private fun ParentHomeContent(
 
     Spacer(modifier = Modifier.height(18.dp))
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        ParentSectionCard(
+    val sizeClass = LocalOsraWindowSizeClass.current
+    if (sizeClass != OsraWindowSizeClass.Expanded) {
+        HistorySection(
             title = stringResource(Res.string.parent_recent_history),
-            modifier = Modifier.weight(1f)
-        ) {
-            if (history.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.no_history),
-                    fontSize = 13.sp,
-                    color = TextMuted
-                )
-            } else {
-                val names = data.profiles.associate { it.id to it.name }
-                history.take(10).forEach { entry ->
-                    HistoryRow(
-                        entry = entry,
-                        childName = names[entry.profileId].orEmpty(),
-                        onClick = {
-                            onPlayVideo(
-                                PlayableVideo(
-                                    videoId = entry.videoId,
-                                    videoUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
-                                    title = entry.title,
-                                    channelName = entry.channelName,
-                                    channelUrl = entry.channelUrl,
-                                    thumbnailUrl = entry.thumbnailUrl,
-                                    durationSeconds = entry.durationSeconds
-                                )
-                            )
-                        }
-                    )
-                }
-            }
-        }
-
-        ParentSectionCard(
+            data = data,
+            history = history,
+            onPlayVideo = onPlayVideo
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        BlockedSection(
             title = stringResource(Res.string.parent_blocked_videos),
-            modifier = Modifier.weight(1f)
+            blockedVideos = blockedVideos
+        )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (blockedVideos.isEmpty()) {
-                Text(
-                    text = stringResource(Res.string.no_blocked_videos),
-                    fontSize = 13.sp,
-                    color = TextMuted
-                )
-            } else {
-                blockedVideos.take(10).forEach { video ->
-                    BlockedVideoRow(video = video)
-                }
-            }
+            HistorySection(
+                title = stringResource(Res.string.parent_recent_history),
+                data = data,
+                history = history,
+                onPlayVideo = onPlayVideo,
+                modifier = Modifier.weight(1f)
+            )
+            BlockedSection(
+                title = stringResource(Res.string.parent_blocked_videos),
+                blockedVideos = blockedVideos,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -664,6 +676,125 @@ private fun ParentPlaceholder(
 }
 
 @Composable
+private fun SummaryCards(cards: List<SummarySpec>) {
+    val sizeClass = LocalOsraWindowSizeClass.current
+    when (sizeClass) {
+        OsraWindowSizeClass.Compact -> Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            cards.forEach { card ->
+                SummaryCard(
+                    icon = card.icon,
+                    label = card.label,
+                    value = card.value,
+                    color = card.color,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        OsraWindowSizeClass.Medium -> Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            cards.chunked(2).forEach { rowCards ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowCards.forEach { card ->
+                        SummaryCard(
+                            icon = card.icon,
+                            label = card.label,
+                            value = card.value,
+                            color = card.color,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        OsraWindowSizeClass.Expanded -> Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            cards.forEach { card ->
+                SummaryCard(
+                    icon = card.icon,
+                    label = card.label,
+                    value = card.value,
+                    color = card.color,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistorySection(
+    title: String,
+    data: ParentDashboardData,
+    history: List<WatchHistory>,
+    onPlayVideo: (PlayableVideo) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ParentSectionCard(title = title, modifier = modifier) {
+        if (history.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.no_history),
+                fontSize = 13.sp,
+                color = TextMuted
+            )
+        } else {
+            val names = data.profiles.associate { it.id to it.name }
+            history.take(10).forEach { entry ->
+                HistoryRow(
+                    entry = entry,
+                    childName = names[entry.profileId].orEmpty(),
+                    onClick = {
+                        onPlayVideo(
+                            PlayableVideo(
+                                videoId = entry.videoId,
+                                videoUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
+                                title = entry.title,
+                                channelName = entry.channelName,
+                                channelUrl = entry.channelUrl,
+                                thumbnailUrl = entry.thumbnailUrl,
+                                durationSeconds = entry.durationSeconds
+                            )
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BlockedSection(
+    title: String,
+    blockedVideos: List<BlockedVideo>,
+    modifier: Modifier = Modifier
+) {
+    ParentSectionCard(title = title, modifier = modifier) {
+        if (blockedVideos.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.no_blocked_videos),
+                fontSize = 13.sp,
+                color = TextMuted
+            )
+        } else {
+            blockedVideos.take(10).forEach { video ->
+                BlockedVideoRow(video = video)
+            }
+        }
+    }
+}
+
+@Composable
 private fun SummaryCard(
     icon: DrawableResource,
     label: String,
@@ -709,12 +840,82 @@ private fun ChildOverviewRow(
     onEdit: (() -> Unit)? = null,
     onDelete: (() -> Unit)? = null
 ) {
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     val watchedMinutes = (watchedSecondsToday / 60).toInt()
     val hasLimit = profile.timeLimitEnabled && profile.dailyLimitMinutes > 0
     val remainingMinutes = if (hasLimit) {
         (profile.dailyLimitMinutes - watchedMinutes).coerceAtLeast(0)
     } else {
         null
+    }
+
+    if (compact) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(BgCream.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                .clickable(enabled = onClick != null) { onClick?.invoke() }
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(profile = profile, size = 44.dp)
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        fontSize = 15.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = stringResource(Res.string.approved_channels_count, channelsCount),
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                }
+                if (onEdit != null) {
+                    IconButton(onClick = onEdit) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_edit),
+                            contentDescription = stringResource(Res.string.btn_edit_child),
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (onDelete != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_delete),
+                            contentDescription = stringResource(Res.string.btn_delete),
+                            tint = ErrorRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(Res.string.watched_today, watchedMinutes),
+                    fontSize = 11.sp,
+                    color = TextSecondary
+                )
+                Text(
+                    text = if (hasLimit && remainingMinutes != null) {
+                        stringResource(Res.string.remaining_today, remainingMinutes)
+                    } else {
+                        stringResource(Res.string.no_daily_limit)
+                    },
+                    fontSize = 11.sp,
+                    color = if (hasLimit && remainingMinutes == 0) ErrorRed else TealPrimary
+                )
+            }
+        }
+        return
     }
 
     Row(

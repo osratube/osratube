@@ -40,16 +40,16 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Issue: temporary lockout after several incorrect PIN attempts does not trigger.
   - Appears on: child profile PIN screen on Android and Desktop.
   - Works correctly on: Parent portal PIN screen.
-  - Status: deferred and unresolved.
+  - Status: resolved in Batch B with a shared ProfilePinManager (5 attempts, 30-second lockout, persisted).
 - Desktop minimum window size distorts elements.
   - Issue: resizing the window to its minimum size distorts elements in the Parent dashboard and Child interface.
   - Appears on: Desktop Parent dashboard and Child interface.
-  - Status: deferred to Phase 8 (polish) as part of the window size class system.
+  - Status: resolved in Batch B with compact/medium/expanded window size classes across desktop screens.
 - Child search enable/disable is not enforced in Desktop ChildShell.
   - Issue: when `searchEnabled` is disabled for a child, the Search tab remains visible in the child sidebar.
   - Appears on: ChildShell on Desktop.
   - Reference: Android honors this setting; Desktop ChildShell likely does not read `searchEnabled` from the child record.
-  - Status: deferred and unresolved.
+  - Status: resolved in Batch B; the Search nav item is hidden when `searchEnabled` is false.
 - Desktop player fills the whole app window instead of showing a watch page.
   - Issue: the video player takes the entire window; there is no 16:9 video area with suggestions beside or below it.
   - Appears on: Desktop video player.

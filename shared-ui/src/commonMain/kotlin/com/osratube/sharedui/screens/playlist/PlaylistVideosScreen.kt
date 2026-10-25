@@ -46,6 +46,8 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.parent.formatDuration
 import com.osratube.sharedui.screens.player.PlayableVideo
@@ -72,6 +74,7 @@ fun PlaylistVideosScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var videos by remember(playlist.url) { mutableStateOf<List<ChannelVideoUi>>(emptyList()) }
     var source by remember(playlist.url) { mutableStateOf<PageToken?>(null) }
     var isLoading by remember(playlist.url) { mutableStateOf(true) }
@@ -116,7 +119,9 @@ fun PlaylistVideosScreen(
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
-        Column(modifier = Modifier.fillMaxSize().padding(28.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(if (compact) 16.dp else 28.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -130,7 +135,7 @@ fun PlaylistVideosScreen(
                 }
                 Text(
                     text = playlist.name,
-                    fontSize = 26.sp,
+                    fontSize = if (compact) 22.sp else 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     modifier = Modifier.weight(1f),
@@ -152,8 +157,8 @@ fun PlaylistVideosScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(120.dp)
-                            .height(68.dp)
+                            .width(if (compact) 96.dp else 120.dp)
+                            .height(if (compact) 54.dp else 68.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(TealLight),
                         contentAlignment = Alignment.Center
@@ -240,6 +245,7 @@ fun PlaylistVideosScreen(
                             items(visible, key = { it.videoId }) { video ->
                                 PlaylistVideoRow(
                                     video = video,
+                                    compact = compact,
                                     onClick = { onPlayVideo(video.toPlayableVideo()) }
                                 )
                             }
@@ -269,6 +275,7 @@ fun PlaylistVideosScreen(
 @Composable
 private fun PlaylistVideoRow(
     video: ChannelVideoUi,
+    compact: Boolean,
     onClick: () -> Unit
 ) {
     Card(
@@ -282,8 +289,8 @@ private fun PlaylistVideoRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(120.dp)
-                    .height(68.dp)
+                    .width(if (compact) 96.dp else 120.dp)
+                    .height(if (compact) 54.dp else 68.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(TealLight),
                 contentAlignment = Alignment.Center

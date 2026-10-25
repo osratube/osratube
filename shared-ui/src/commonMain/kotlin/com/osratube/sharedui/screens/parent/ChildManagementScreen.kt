@@ -1,6 +1,7 @@
 package com.osratube.sharedui.screens.parent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +51,8 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.sharedui.components.ProfileAvatar
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.theme.BgCream
 import com.osratube.sharedui.theme.BgWhite
@@ -78,12 +81,15 @@ fun ChildManagementScreen(
     actions: ChildManagementActions,
     onBack: () -> Unit
 ) {
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var selectedTab by remember(child.id) { mutableStateOf(ChildDetailsTab.APPROVED) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showCustomLimitDialog by remember { mutableStateOf(false) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
-        Column(modifier = Modifier.fillMaxSize().padding(28.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(if (compact) 16.dp else 28.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -169,7 +175,10 @@ fun ChildManagementScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 FilterChip(
                     selected = selectedTab == ChildDetailsTab.APPROVED,
                     onClick = { selectedTab = ChildDetailsTab.APPROVED },
@@ -487,7 +496,10 @@ private fun ChildControlsContent(
                 }
                 if (limitActive) {
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
                             selected = child.dailyLimitMinutes == 30,
                             onClick = { onDailyLimitChange(30) },

@@ -47,6 +47,8 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.parent.formatDuration
 import com.osratube.sharedui.screens.player.PlayableVideo
@@ -75,6 +77,7 @@ fun ChannelScreen(
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var isLoading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var header by remember { mutableStateOf<ChannelHeaderUi?>(null) }
@@ -169,7 +172,9 @@ fun ChannelScreen(
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
-        Column(modifier = Modifier.fillMaxSize().padding(28.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(if (compact) 16.dp else 28.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -183,7 +188,7 @@ fun ChannelScreen(
                 }
                 Text(
                     text = header?.channelName ?: target.channelName,
-                    fontSize = 26.sp,
+                    fontSize = if (compact) 22.sp else 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     modifier = Modifier.weight(1f),
@@ -316,6 +321,7 @@ fun ChannelScreen(
                         visibleVideos.forEach { video ->
                             VideoRow(
                                 video = video,
+                                compact = compact,
                                 onClick = { onPlayVideo(video.toPlayableVideo()) }
                             )
                             Spacer(modifier = Modifier.height(8.dp))
@@ -351,6 +357,7 @@ fun ChannelScreen(
                         playlists.forEach { playlist ->
                             PlaylistRow(
                                 playlist = playlist,
+                                compact = compact,
                                 onClick = if (openPlaylist != null && playlistHeader != null) {
                                     { openPlaylist(playlist, playlistHeader) }
                                 } else {
@@ -377,6 +384,7 @@ fun ChannelScreen(
 @Composable
 private fun VideoRow(
     video: ChannelVideoUi,
+    compact: Boolean,
     onClick: () -> Unit
 ) {
     Card(
@@ -390,8 +398,8 @@ private fun VideoRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(120.dp)
-                    .height(68.dp)
+                    .width(if (compact) 96.dp else 120.dp)
+                    .height(if (compact) 54.dp else 68.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(TealLight),
                 contentAlignment = Alignment.Center
@@ -446,6 +454,7 @@ private fun VideoRow(
 @Composable
 private fun PlaylistRow(
     playlist: ChannelPlaylistUi,
+    compact: Boolean,
     onClick: (() -> Unit)? = null
 ) {
     Card(
@@ -461,8 +470,8 @@ private fun PlaylistRow(
         ) {
             Box(
                 modifier = Modifier
-                    .width(96.dp)
-                    .height(54.dp)
+                    .width(if (compact) 80.dp else 96.dp)
+                    .height(if (compact) 45.dp else 54.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(TealLight),
                 contentAlignment = Alignment.Center

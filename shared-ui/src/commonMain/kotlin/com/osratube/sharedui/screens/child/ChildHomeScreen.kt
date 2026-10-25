@@ -54,6 +54,8 @@ import com.osratube.data.repository.ChildFeedStore
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.FeedChannel
 import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.components.ProfileAvatar
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.parent.formatDuration
@@ -89,6 +91,7 @@ fun ChildHomeScreen(
 ) {
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var videos by remember(profile.id) { mutableStateOf<List<ChannelVideo>>(emptyList()) }
     var channels by remember(profile.id) { mutableStateOf<List<FeedChannel>>(emptyList()) }
     var sources by remember(profile.id) { mutableStateOf<Map<String, FeedCursor>>(emptyMap()) }
@@ -188,7 +191,10 @@ fun ChildHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp, vertical = 20.dp),
+                    .padding(
+                        horizontal = if (compact) 16.dp else 28.dp,
+                        vertical = if (compact) 14.dp else 20.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ProfileAvatar(profile = profile, size = 52.dp)
@@ -258,8 +264,8 @@ fun ChildHomeScreen(
                     columns = GridCells.Adaptive(minSize = 300.dp),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        start = 24.dp,
-                        end = 24.dp,
+                        start = if (compact) 12.dp else 24.dp,
+                        end = if (compact) 12.dp else 24.dp,
                         top = 2.dp,
                         bottom = 24.dp
                     ),

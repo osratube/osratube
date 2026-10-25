@@ -21,10 +21,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +50,8 @@ import com.osratube.data.repository.ChildFeedStore
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.sharedui.components.ProfileAvatar
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.Res
 import com.osratube.sharedui.screens.channel.ChannelScreen
 import com.osratube.sharedui.screens.playlist.PlaylistVideosScreen
@@ -63,6 +67,7 @@ import com.osratube.sharedui.resources.ic_child
 import com.osratube.sharedui.resources.ic_favorite
 import com.osratube.sharedui.resources.ic_home
 import com.osratube.sharedui.resources.ic_search
+import com.osratube.sharedui.resources.ic_switch_account
 import com.osratube.sharedui.resources.nav_favorites
 import com.osratube.sharedui.resources.nav_home
 import com.osratube.sharedui.resources.nav_profile
@@ -125,6 +130,12 @@ fun ChildShellScreen(
     }
     var selectedPlaylistHeader by remember(profile.id) {
         mutableStateOf<ChannelHeaderUi?>(null)
+    }
+
+    LaunchedEffect(profile.id, profile.searchEnabled) {
+        if (!profile.searchEnabled && selectedTab == ChildSidebarTab.SEARCH) {
+            selectedTab = ChildSidebarTab.HOME
+        }
     }
 
     val playlist = selectedPlaylist
@@ -199,45 +210,64 @@ private fun ChildSidebar(
     onSelect: (ChildSidebarTab) -> Unit,
     onSwitchProfile: () -> Unit
 ) {
+    val sizeClass = LocalOsraWindowSizeClass.current
+    val compact = sizeClass == OsraWindowSizeClass.Compact
+    val visibleItems = remember(profile.searchEnabled) {
+        if (profile.searchEnabled) {
+            childNavItems
+        } else {
+            childNavItems.filter { it.tab != ChildSidebarTab.SEARCH }
+        }
+    }
     Column(
         modifier = Modifier
-            .width(280.dp)
+            .width(
+                if (compact) 86.dp else if (sizeClass == OsraWindowSizeClass.Medium) 220.dp else 280.dp
+            )
             .fillMaxHeight()
             .background(BgWhite)
-            .padding(horizontal = 18.dp, vertical = 24.dp)
+            .padding(
+                horizontal = if (compact) 8.dp else 18.dp,
+                vertical = if (compact) 16.dp else 24.dp
+            )
     ) {
         Text(
             text = stringResource(Res.string.app_name),
-            fontSize = 28.sp,
+            fontSize = if (compact) 16.sp else 28.sp,
             fontWeight = FontWeight.Bold,
-            color = TealPrimary
+            color = TealPrimary,
+            maxLines = 1
         )
-        Spacer(modifier = Modifier.height(18.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ProfileAvatar(profile = profile, size = 46.dp)
-            Spacer(modifier = Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = profile.name,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
-                Text(
-                    text = stringResource(Res.string.child_shell_title),
-                    fontSize = 11.sp,
-                    color = TextMuted
-                )
+        Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
+        if (compact) {
+            ProfileAvatar(profile = profile, size = 44.dp)
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ProfileAvatar(profile = profile, size = 46.dp)
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        text = profile.name,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = stringResource(Res.string.child_shell_title),
+                        fontSize = 11.sp,
+                        color = TextMuted
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(if (compact) 12.dp else 18.dp))
         HorizontalDivider(color = BorderNeutral.copy(alpha = 0.7f))
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(if (compact) 8.dp else 14.dp))
 
-        childNavItems.forEach { item ->
+        visibleItems.forEach { item ->
             val selected = item.tab == selectedTab
             Row(
                 modifier = Modifier
@@ -245,33 +275,52 @@ private fun ChildSidebar(
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (selected) TealSubtle else Color.Transparent)
                     .clickable { onSelect(item.tab) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (compact) 8.dp else 14.dp,
+                        vertical = 12.dp
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = if (compact) {
+                    Arrangement.Center
+                } else {
+                    Arrangement.spacedBy(12.dp)
+                }
             ) {
                 Icon(
                     painter = painterResource(item.icon),
-                    contentDescription = null,
+                    contentDescription = stringResource(item.label),
                     tint = if (selected) TealPrimary else TextMuted,
                     modifier = Modifier.size(22.dp)
                 )
-                Text(
-                    text = stringResource(item.label),
-                    fontSize = 16.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) TealPrimary else TextPrimary
-                )
+                if (!compact) {
+                    Text(
+                        text = stringResource(item.label),
+                        fontSize = 16.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) TealPrimary else TextPrimary
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
         }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        OutlinedButton(
-            onClick = onSwitchProfile,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(stringResource(Res.string.switch_profile))
+        if (compact) {
+            IconButton(onClick = onSwitchProfile) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_switch_account),
+                    contentDescription = stringResource(Res.string.switch_profile),
+                    tint = TealPrimary
+                )
+            }
+        } else {
+            OutlinedButton(
+                onClick = onSwitchProfile,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(Res.string.switch_profile))
+            }
         }
     }
 }
@@ -290,6 +339,7 @@ private fun ChildContent(
     onPlayVideo: (PlayableVideo) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     Box(modifier = modifier.fillMaxHeight().background(BgCream)) {
         when (selectedTab) {
             ChildSidebarTab.HOME -> ChildHomeScreen(
@@ -309,7 +359,7 @@ private fun ChildContent(
             )
 
             ChildSidebarTab.FAVORITES -> Box(
-                modifier = Modifier.fillMaxSize().padding(40.dp),
+                modifier = Modifier.fillMaxSize().padding(if (compact) 16.dp else 40.dp),
                 contentAlignment = Alignment.Center
             ) {
                 ChildMessage(
@@ -321,7 +371,7 @@ private fun ChildContent(
             }
 
             ChildSidebarTab.PROFILE -> Box(
-                modifier = Modifier.fillMaxSize().padding(40.dp),
+                modifier = Modifier.fillMaxSize().padding(if (compact) 16.dp else 40.dp),
                 contentAlignment = Alignment.Center
             ) {
                 ChildProfileContent(

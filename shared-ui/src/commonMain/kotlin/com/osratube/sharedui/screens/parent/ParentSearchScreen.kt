@@ -2,6 +2,8 @@ package com.osratube.sharedui.screens.parent
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,8 @@ import com.osratube.core.extractor.VideoExtractor
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.screens.player.PlayableVideo
 import com.osratube.sharedui.screens.player.toPlayableVideo
 import com.osratube.sharedui.resources.*
@@ -75,6 +79,7 @@ fun ParentSearchScreen(
     onPlayVideo: (PlayableVideo) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var selectedChildId by remember {
         mutableStateOf(data.profiles.firstOrNull()?.id.orEmpty())
     }
@@ -115,7 +120,10 @@ fun ParentSearchScreen(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 40.dp, vertical = 32.dp)
+            .padding(
+                horizontal = if (compact) 20.dp else 40.dp,
+                vertical = if (compact) 20.dp else 32.dp
+            )
     ) {
         Text(
             text = stringResource(Res.string.parent_search_title),
@@ -141,7 +149,10 @@ fun ParentSearchScreen(
             color = TextMuted
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             data.profiles.forEach { profile ->
                 FilterChip(
                     selected = selectedChildId == profile.id,
@@ -153,27 +164,13 @@ fun ParentSearchScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                placeholder = { Text(stringResource(Res.string.search_hint)) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { search() }),
-                modifier = Modifier.weight(1f)
-            )
-            Button(
-                onClick = ::search,
-                enabled = query.isNotBlank() && !isSearching
-            ) {
-                Text(stringResource(Res.string.search_action))
-            }
-        }
+        ParentSearchControls(
+            query = query,
+            compact = compact,
+            onQueryChange = { query = it },
+            onSearch = ::search,
+            enabled = query.isNotBlank() && !isSearching
+        )
 
         Spacer(modifier = Modifier.height(18.dp))
 
@@ -267,6 +264,54 @@ fun ParentSearchScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ParentSearchControls(
+    query: String,
+    compact: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    enabled: Boolean
+) {
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(Res.string.search_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = modifier
+        )
+    }
+    if (compact) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            field(Modifier.fillMaxWidth())
+            Button(
+                onClick = onSearch,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(Res.string.search_action))
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            field(Modifier.weight(1f))
+            Button(onClick = onSearch, enabled = enabled) {
+                Text(stringResource(Res.string.search_action))
             }
         }
     }

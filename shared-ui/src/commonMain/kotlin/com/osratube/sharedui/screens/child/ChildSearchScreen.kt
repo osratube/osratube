@@ -51,6 +51,8 @@ import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
+import com.osratube.sharedui.layout.OsraWindowSizeClass
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.parent.formatDuration
 import com.osratube.sharedui.screens.player.PlayableVideo
@@ -76,6 +78,7 @@ fun ChildSearchScreen(
     onPlayVideo: (PlayableVideo) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchVideo>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -110,7 +113,12 @@ fun ChildSearchScreen(
     }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 20.dp)) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(
+                horizontal = if (compact) 16.dp else 28.dp,
+                vertical = if (compact) 14.dp else 20.dp
+            )
+        ) {
             Text(
                 text = stringResource(Res.string.nav_search),
                 fontSize = 28.sp,
@@ -118,27 +126,13 @@ fun ChildSearchScreen(
                 color = TextPrimary
             )
             Spacer(modifier = Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    placeholder = { Text(stringResource(Res.string.search_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { search() }),
-                    modifier = Modifier.weight(1f)
-                )
-                Button(
-                    onClick = ::search,
-                    enabled = query.isNotBlank() && !isSearching
-                ) {
-                    Text(stringResource(Res.string.search_action))
-                }
-            }
+            ChildSearchControls(
+                query = query,
+                compact = compact,
+                onQueryChange = { query = it },
+                onSearch = ::search,
+                enabled = query.isNotBlank() && !isSearching
+            )
             Spacer(modifier = Modifier.height(16.dp))
 
             when {
@@ -208,6 +202,54 @@ fun ChildSearchScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun ChildSearchControls(
+    query: String,
+    compact: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    enabled: Boolean
+) {
+    val field: @Composable (Modifier) -> Unit = { modifier ->
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(Res.string.search_hint)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = modifier
+        )
+    }
+    if (compact) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            field(Modifier.fillMaxWidth())
+            Button(
+                onClick = onSearch,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(stringResource(Res.string.search_action))
+            }
+        }
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            field(Modifier.weight(1f))
+            Button(onClick = onSearch, enabled = enabled) {
+                Text(stringResource(Res.string.search_action))
             }
         }
     }

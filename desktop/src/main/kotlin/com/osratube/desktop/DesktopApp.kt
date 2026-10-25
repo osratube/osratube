@@ -21,7 +21,6 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
-import com.osratube.data.security.ProfilePinHasher
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.sharedui.screens.child.ChildShellScreen
 import com.osratube.sharedui.screens.parent.ParentDashboardData
@@ -207,11 +206,10 @@ private fun DesktopRoot(services: DesktopServices) {
                             enterChild(profile)
                         },
                         verifyPin = { pin ->
-                            ProfilePinHasher.verify(
-                                pin = pin,
-                                saltBase64 = profile.pinSalt,
-                                hashBase64 = profile.pinHash
-                            )
+                            services.profilePinManager.verify(profile, pin)
+                        },
+                        isLockedOut = {
+                            services.profilePinManager.isLockedOut(profile.id)
                         }
                     )
                 }
