@@ -12,9 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.osratube.data.entity.AllowedChannel
@@ -32,6 +34,7 @@ import com.osratube.sharedui.screens.picker.ProfilePickerScreen
 import com.osratube.sharedui.screens.pin.PinScreen
 import com.osratube.sharedui.screens.shell.TimeOverPlaceholder
 import com.osratube.sharedui.theme.AppLanguage
+import com.osratube.sharedui.layout.OsraWindowSizeProvider
 import com.osratube.sharedui.theme.OsraDesktopTheme
 import java.util.Locale as JavaLocale
 import kotlinx.coroutines.flow.combine
@@ -56,19 +59,37 @@ fun main() {
             Window(
                 onCloseRequest = ::exitApplication,
                 title = "OsraTube | أسرتيوب",
-                state = windowState
+                state = windowState,
+                undecorated = false
             ) {
                 ConfigureImageLoader(services.dataDir)
+                var restorePlacement by remember { mutableStateOf<WindowPlacement?>(null) }
+                var restoreSize by remember { mutableStateOf<DpSize?>(null) }
+                var restorePosition by remember { mutableStateOf<WindowPosition?>(null) }
                 DesktopRoot(
                     services = services,
                     isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
                     onToggleFullscreen = {
-                        windowState.placement =
-                            if (windowState.placement == WindowPlacement.Fullscreen) {
-                                WindowPlacement.Floating
-                            } else {
-                                WindowPlacement.Fullscreen
+                        if (windowState.placement == WindowPlacement.Fullscreen) {
+                            val oldPlacement = restorePlacement ?: WindowPlacement.Floating
+                            val oldSize = restoreSize
+                            val oldPosition = restorePosition
+                            windowState.placement = oldPlacement
+                            if (oldSize != null) {
+                                windowState.size = oldSize
                             }
+                            if (oldPosition != null) {
+                                windowState.position = oldPosition
+                            }
+                            restorePlacement = null
+                            restoreSize = null
+                            restorePosition = null
+                        } else {
+                            restorePlacement = windowState.placement
+                            restoreSize = windowState.size
+                            restorePosition = windowState.position
+                            windowState.placement = WindowPlacement.Fullscreen
+                        }
                     }
                 )
             }
@@ -173,6 +194,7 @@ private fun DesktopRoot(
     }
 
     OsraDesktopTheme(language = language) {
+        OsraWindowSizeProvider {
         Box(modifier = Modifier.fillMaxSize()) {
         when (screen) {
             DesktopScreen.PROFILE_PICKER -> {
@@ -305,6 +327,15 @@ private fun DesktopRoot(
                 watchHistoryDao = watchHistoryDao,
                 timeLimitManager = services.timeLimitManager,
                 isFullscreen = isFullscreen,
+                blockedVideoIds = if (screen == DesktopScreen.CHILD_SHELL) {
+                    blockedVideos
+                        .filter { it.profileId == activeProfile?.id }
+                        .map { it.videoId }
+                        .toSet()
+                } else {
+                    emptySet()
+                },
+                onPlayVideo = { playingVideo = it },
                 onToggleFullscreen = onToggleFullscreen,
                 onClose = { playingVideo = null },
                 onLimitReached = {
@@ -312,6 +343,7 @@ private fun DesktopRoot(
                     screen = DesktopScreen.TIME_OVER
                 }
             )
+        }
         }
         }
     }

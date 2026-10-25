@@ -152,4 +152,7 @@
     <string name="player_vlc_unavailable">لم يتم العثور على VLC. على ويندوز ضع مجلد VLC المحمول داخل موارد التطبيق vlc. على لينكس ثبّت VLC/libvlc أو ضعه بجانب التطبيق.</string>
     <string name="player_fullscreen">ملء الشاشة</string>
     <string name="player_exit_fullscreen">الخروج من ملء الشاشة</string>
+    <string name="player_suggestions">التالي</string>
+    <string name="player_replay">إعادة التشغيل</string>
+    <string name="player_no_suggestions">لا توجد اقتراحات.</string>
 </resources>

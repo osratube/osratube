@@ -50,6 +50,16 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
   - Appears on: ChildShell on Desktop.
   - Reference: Android honors this setting; Desktop ChildShell likely does not read `searchEnabled` from the child record.
   - Status: deferred and unresolved.
+- Desktop player fills the whole app window instead of showing a watch page.
+  - Issue: the video player takes the entire window; there is no 16:9 video area with suggestions beside or below it.
+  - Appears on: Desktop video player.
+  - Expected: a watch page with a 16:9 video area and suggestion list, plus optional fullscreen; exiting fullscreen returns to the watch page.
+  - Status: resolved in Batch A. The player is a watch page with suggestions, and fullscreen restores the previous window state.
+- Clicking the video restarts playback from the beginning.
+  - Issue: clicking anywhere on the video surface restarts playback instead of toggling pause/play.
+  - Appears on: Desktop video player.
+  - Expected: clicking the video toggles play/pause; restart is only available through the replay action after the video ends.
+  - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
 - Phase 5: iOS adaptation

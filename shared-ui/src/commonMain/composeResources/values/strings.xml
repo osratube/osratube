@@ -152,4 +152,7 @@
     <string name="player_vlc_unavailable">VLC runtime was not found. On Windows place the portable VLC folder in app resources/vlc. On Linux install VLC/libvlc or place it next to the app.</string>
     <string name="player_fullscreen">Fullscreen</string>
     <string name="player_exit_fullscreen">Exit fullscreen</string>
+    <string name="player_suggestions">Up next</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_no_suggestions">No suggestions.</string>
 </resources>
