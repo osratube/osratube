@@ -141,4 +141,15 @@
     <string name="channel_videos">الفيديوهات</string>
     <string name="channel_playlists">قوائم التشغيل</string>
     <string name="loading">جارٍ التحميل…</string>
+    <string name="refresh">تحديث</string>
+    <string name="feed_empty">لا توجد فيديوهات بعد.</string>
+    <string name="player_play">تشغيل</string>
+    <string name="player_pause">إيقاف مؤقت</string>
+    <string name="player_close">إغلاق المشغل</string>
+    <string name="player_open_external">فتح خارجياً</string>
+    <string name="player_stream_error">تعذر تحميل بث هذا الفيديو.</string>
+    <string name="player_volume">الصوت</string>
+    <string name="player_vlc_unavailable">لم يتم العثور على VLC. على ويندوز ضع مجلد VLC المحمول داخل موارد التطبيق vlc. على لينكس ثبّت VLC/libvlc أو ضعه بجانب التطبيق.</string>
+    <string name="player_fullscreen">ملء الشاشة</string>
+    <string name="player_exit_fullscreen">الخروج من ملء الشاشة</string>
 </resources>

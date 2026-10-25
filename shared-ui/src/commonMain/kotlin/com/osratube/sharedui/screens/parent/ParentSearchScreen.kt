@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +49,9 @@ import com.osratube.core.extractor.SearchVideo
 import com.osratube.core.extractor.VideoExtractor
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.AllowedChannel
+import com.osratube.sharedui.components.NetworkImage
+import com.osratube.sharedui.screens.player.PlayableVideo
+import com.osratube.sharedui.screens.player.toPlayableVideo
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.theme.BgCream
 import com.osratube.sharedui.theme.BgWhite
@@ -67,7 +71,8 @@ fun ParentSearchScreen(
     data: ParentDashboardData,
     actions: ChildManagementActions,
     extractor: VideoExtractor,
-    onOpenChannel: (ChannelTarget, String) -> Unit
+    onOpenChannel: (ChannelTarget, String) -> Unit,
+    onPlayVideo: (PlayableVideo) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var selectedChildId by remember {
@@ -248,7 +253,8 @@ fun ParentSearchScreen(
                     results.videos.take(20).forEach { video ->
                         SearchVideoRow(
                             video = video,
-                            onOpenChannel = {
+                            onClick = { onPlayVideo(video.toPlayableVideo()) },
+                            onChannelClick = {
                                 onOpenChannel(
                                     ChannelTarget(
                                         channelUrl = video.channelUrl,
@@ -286,19 +292,27 @@ private fun SearchChannelRow(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
+            NetworkImage(
+                url = channel.thumbnailUrl,
+                contentDescription = channel.name,
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(TealLight),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = channel.name.firstOrNull()?.toString().orEmpty(),
-                    fontWeight = FontWeight.Bold,
-                    color = TealPrimary
-                )
-            }
+                    .clip(CircleShape),
+                fallback = {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(TealLight),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = channel.name.firstOrNull()?.toString().orEmpty(),
+                            fontWeight = FontWeight.Bold,
+                            color = TealPrimary
+                        )
+                    }
+                }
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -342,10 +356,11 @@ private fun SearchChannelRow(
 @Composable
 private fun SearchVideoRow(
     video: SearchVideo,
-    onOpenChannel: () -> Unit
+    onClick: () -> Unit,
+    onChannelClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth().clickable { onOpenChannel() },
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = BgWhite)
     ) {
@@ -353,12 +368,36 @@ private fun SearchVideoRow(
             modifier = Modifier.fillMaxWidth().padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_play),
-                contentDescription = null,
-                tint = TealPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .width(120.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TealLight),
+                contentAlignment = Alignment.Center
+            ) {
+                val thumbnail = video.thumbnailUrl.ifBlank {
+                    "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
+                }
+                NetworkImage(
+                    url = thumbnail,
+                    contentDescription = video.title,
+                    modifier = Modifier.fillMaxSize(),
+                    fallback = {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_play),
+                                contentDescription = null,
+                                tint = TealPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                )
+            }
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -373,7 +412,8 @@ private fun SearchVideoRow(
                     text = video.channelName,
                     fontSize = 12.sp,
                     color = TextMuted,
-                    maxLines = 1
+                    maxLines = 1,
+                    modifier = Modifier.clickable { onChannelClick() }
                 )
             }
             Text(

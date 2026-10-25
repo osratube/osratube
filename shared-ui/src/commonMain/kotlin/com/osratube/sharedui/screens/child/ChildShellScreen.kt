@@ -38,9 +38,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.osratube.core.extractor.VideoExtractor
+import com.osratube.core.model.ChannelHeaderUi
+import com.osratube.core.model.ChannelPlaylistUi
+import com.osratube.core.model.ChannelTarget
+import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.repository.ChildFeedStore
+import com.osratube.data.repository.ChildFeedSyncCoordinator
+import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.sharedui.components.ProfileAvatar
 import com.osratube.sharedui.resources.Res
+import com.osratube.sharedui.screens.channel.ChannelScreen
+import com.osratube.sharedui.screens.playlist.PlaylistVideosScreen
+import com.osratube.sharedui.screens.player.PlayableVideo
 import com.osratube.sharedui.resources.app_name
 import com.osratube.sharedui.resources.approved_channels_count
 import com.osratube.sharedui.resources.child_favorites_body
@@ -96,9 +107,65 @@ private val childNavItems = listOf(
 fun ChildShellScreen(
     profile: ChildProfile,
     channelsCount: Int,
+    approvedChannels: List<AllowedChannel>,
+    blockedVideoIds: Set<String>,
+    extractor: VideoExtractor,
+    feedStore: ChildFeedStore,
+    feedCoordinator: ChildFeedSyncCoordinator,
+    channelRepository: ChannelScreenRepository,
+    onPlayVideo: (PlayableVideo) -> Unit,
     onSwitchProfile: () -> Unit
 ) {
     var selectedTab by remember(profile.id) { mutableStateOf(ChildSidebarTab.HOME) }
+    var selectedChannelTarget by remember(profile.id) {
+        mutableStateOf<ChannelTarget?>(null)
+    }
+    var selectedPlaylist by remember(profile.id) {
+        mutableStateOf<ChannelPlaylistUi?>(null)
+    }
+    var selectedPlaylistHeader by remember(profile.id) {
+        mutableStateOf<ChannelHeaderUi?>(null)
+    }
+
+    val playlist = selectedPlaylist
+    val playlistHeader = selectedPlaylistHeader
+    if (playlist != null && playlistHeader != null) {
+        PlaylistVideosScreen(
+            playlist = playlist,
+            header = playlistHeader,
+            repository = channelRepository,
+            blockedVideoIds = blockedVideoIds,
+            onOpenChannel = {
+                selectedChannelTarget = it
+                selectedPlaylist = null
+                selectedPlaylistHeader = null
+            },
+            onPlayVideo = onPlayVideo,
+            onBack = {
+                selectedPlaylist = null
+                selectedPlaylistHeader = null
+            }
+        )
+        return
+    }
+
+    val channelTarget = selectedChannelTarget
+    if (channelTarget != null) {
+        ChannelScreen(
+            target = channelTarget,
+            profileId = profile.id,
+            repository = channelRepository,
+            canApprove = false,
+            blockedVideoIds = blockedVideoIds,
+            onOpenPlaylist = { playlist, header ->
+                selectedPlaylist = playlist
+                selectedPlaylistHeader = header
+            },
+            onPlayVideo = onPlayVideo,
+            onBack = { selectedChannelTarget = null }
+        )
+        return
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = BgCream) {
         Row(modifier = Modifier.fillMaxSize()) {
@@ -111,7 +178,14 @@ fun ChildShellScreen(
             ChildContent(
                 profile = profile,
                 channelsCount = channelsCount,
+                approvedChannels = approvedChannels,
+                blockedVideoIds = blockedVideoIds,
+                extractor = extractor,
+                feedStore = feedStore,
+                feedCoordinator = feedCoordinator,
                 selectedTab = selectedTab,
+                onOpenChannel = { selectedChannelTarget = it },
+                onPlayVideo = onPlayVideo,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -206,42 +280,55 @@ private fun ChildSidebar(
 private fun ChildContent(
     profile: ChildProfile,
     channelsCount: Int,
+    approvedChannels: List<AllowedChannel>,
+    blockedVideoIds: Set<String>,
+    extractor: VideoExtractor,
+    feedStore: ChildFeedStore,
+    feedCoordinator: ChildFeedSyncCoordinator,
     selectedTab: ChildSidebarTab,
+    onOpenChannel: (ChannelTarget) -> Unit,
+    onPlayVideo: (PlayableVideo) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .background(BgCream)
-            .padding(40.dp),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = modifier.fillMaxHeight().background(BgCream)) {
         when (selectedTab) {
-            ChildSidebarTab.HOME -> ChildMessage(
-                icon = Res.drawable.ic_home,
-                title = stringResource(Res.string.nav_home),
-                body = stringResource(Res.string.child_home_body),
-                accent = PastelBlue
-            )
-
-            ChildSidebarTab.SEARCH -> ChildMessage(
-                icon = Res.drawable.ic_search,
-                title = stringResource(Res.string.nav_search),
-                body = stringResource(Res.string.child_search_body),
-                accent = TealLight
-            )
-
-            ChildSidebarTab.FAVORITES -> ChildMessage(
-                icon = Res.drawable.ic_favorite,
-                title = stringResource(Res.string.nav_favorites),
-                body = stringResource(Res.string.child_favorites_body),
-                accent = PastelBlue
-            )
-
-            ChildSidebarTab.PROFILE -> ChildProfileContent(
+            ChildSidebarTab.HOME -> ChildHomeScreen(
                 profile = profile,
-                channelsCount = channelsCount
+                store = feedStore,
+                coordinator = feedCoordinator,
+                onOpenChannel = onOpenChannel,
+                onPlayVideo = onPlayVideo
             )
+
+            ChildSidebarTab.SEARCH -> ChildSearchScreen(
+                approvedChannels = approvedChannels,
+                blockedVideoIds = blockedVideoIds,
+                extractor = extractor,
+                onOpenChannel = onOpenChannel,
+                onPlayVideo = onPlayVideo
+            )
+
+            ChildSidebarTab.FAVORITES -> Box(
+                modifier = Modifier.fillMaxSize().padding(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ChildMessage(
+                    icon = Res.drawable.ic_favorite,
+                    title = stringResource(Res.string.nav_favorites),
+                    body = stringResource(Res.string.child_favorites_body),
+                    accent = PastelBlue
+                )
+            }
+
+            ChildSidebarTab.PROFILE -> Box(
+                modifier = Modifier.fillMaxSize().padding(40.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                ChildProfileContent(
+                    profile = profile,
+                    channelsCount = channelsCount
+                )
+            }
         }
     }
 }

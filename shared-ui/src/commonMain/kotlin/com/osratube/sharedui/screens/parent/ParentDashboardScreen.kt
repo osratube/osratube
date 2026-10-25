@@ -52,9 +52,11 @@ import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
+import com.osratube.sharedui.components.NetworkImage
 import com.osratube.sharedui.components.ProfileAvatar
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.channel.ChannelScreen
+import com.osratube.sharedui.screens.player.PlayableVideo
 import com.osratube.sharedui.theme.AppLanguage
 import com.osratube.sharedui.theme.BgCream
 import com.osratube.sharedui.theme.BgWhite
@@ -104,6 +106,7 @@ fun ParentDashboardScreen(
     actions: ChildManagementActions,
     extractor: VideoExtractor,
     channelRepository: ChannelScreenRepository,
+    onPlayVideo: (PlayableVideo) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onExitParentMode: () -> Unit
 ) {
@@ -131,6 +134,7 @@ fun ParentDashboardScreen(
             target = channelTarget,
             profileId = channelProfileId,
             repository = channelRepository,
+            onPlayVideo = onPlayVideo,
             onBack = {
                 selectedChannelTarget = null
                 selectedChannelProfileId = null
@@ -170,7 +174,8 @@ fun ParentDashboardScreen(
                         data = data,
                         history = history,
                         blockedVideos = blockedVideos,
-                        onOpenChild = { selectedChildId = it.id }
+                        onOpenChild = { selectedChildId = it.id },
+                        onPlayVideo = onPlayVideo
                     )
 
                     ParentNavTab.CHILDREN -> ParentChildrenContent(
@@ -187,7 +192,8 @@ fun ParentDashboardScreen(
                         onOpenChannel = { target, profileId ->
                             selectedChannelTarget = target
                             selectedChannelProfileId = profileId
-                        }
+                        },
+                        onPlayVideo = onPlayVideo
                     )
 
                     ParentNavTab.SETTINGS -> ParentSettingsContent(
@@ -336,7 +342,8 @@ private fun ParentHomeContent(
     data: ParentDashboardData,
     history: List<WatchHistory>,
     blockedVideos: List<BlockedVideo>,
-    onOpenChild: (ChildProfile) -> Unit
+    onOpenChild: (ChildProfile) -> Unit,
+    onPlayVideo: (PlayableVideo) -> Unit
 ) {
     Text(
         text = stringResource(Res.string.parent_home_title),
@@ -428,7 +435,20 @@ private fun ParentHomeContent(
                 history.take(10).forEach { entry ->
                     HistoryRow(
                         entry = entry,
-                        childName = names[entry.profileId].orEmpty()
+                        childName = names[entry.profileId].orEmpty(),
+                        onClick = {
+                            onPlayVideo(
+                                PlayableVideo(
+                                    videoId = entry.videoId,
+                                    videoUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
+                                    title = entry.title,
+                                    channelName = entry.channelName,
+                                    channelUrl = entry.channelUrl,
+                                    thumbnailUrl = entry.thumbnailUrl,
+                                    durationSeconds = entry.durationSeconds
+                                )
+                            )
+                        }
                     )
                 }
             }
@@ -762,14 +782,44 @@ private fun ChildOverviewRow(
 @Composable
 private fun HistoryRow(
     entry: WatchHistory,
-    childName: String
+    childName: String,
+    onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable { onClick() }
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TealLight),
+            contentAlignment = Alignment.Center
+        ) {
+            NetworkImage(
+                url = "https://i.ytimg.com/vi/${entry.videoId}/hqdefault.jpg",
+                contentDescription = entry.title,
+                modifier = Modifier.fillMaxSize(),
+                fallback = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_play),
+                            contentDescription = null,
+                            tint = TealPrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = entry.title,
@@ -790,23 +840,54 @@ private fun HistoryRow(
 
 @Composable
 private fun BlockedVideoRow(video: BlockedVideo) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = video.videoTitle,
-            fontSize = 13.sp,
-            color = TextPrimary,
-            maxLines = 1
-        )
-        Text(
-            text = video.channelName,
-            fontSize = 11.sp,
-            color = TextMuted,
-            maxLines = 1
-        )
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TealLight),
+            contentAlignment = Alignment.Center
+        ) {
+            NetworkImage(
+                url = "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg",
+                contentDescription = video.videoTitle,
+                modifier = Modifier.fillMaxSize(),
+                fallback = {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(Res.drawable.ic_block),
+                            contentDescription = null,
+                            tint = ErrorRed,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = video.videoTitle,
+                fontSize = 13.sp,
+                color = TextPrimary,
+                maxLines = 1
+            )
+            Text(
+                text = video.channelName,
+                fontSize = 11.sp,
+                color = TextMuted,
+                maxLines = 1
+            )
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 package com.osratube.sharedui.screens.channel
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,8 +46,11 @@ import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.data.repository.ChannelScreenRepository
+import com.osratube.sharedui.components.NetworkImage
 import com.osratube.sharedui.resources.*
 import com.osratube.sharedui.screens.parent.formatDuration
+import com.osratube.sharedui.screens.player.PlayableVideo
+import com.osratube.sharedui.screens.player.toPlayableVideo
 import com.osratube.sharedui.theme.BgCream
 import com.osratube.sharedui.theme.BgWhite
 import com.osratube.sharedui.theme.PastelBlue
@@ -64,6 +68,10 @@ fun ChannelScreen(
     target: ChannelTarget,
     profileId: String,
     repository: ChannelScreenRepository,
+    canApprove: Boolean = true,
+    blockedVideoIds: Set<String> = emptySet(),
+    onOpenPlaylist: ((ChannelPlaylistUi, ChannelHeaderUi) -> Unit)? = null,
+    onPlayVideo: (PlayableVideo) -> Unit = {},
     onBack: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -88,11 +96,15 @@ fun ChannelScreen(
                 playlists = page.playlists
                 videoSource = page.source
                 playlistSource = page.playlistsSource
-                isApproved = repository.isChannelApproved(
-                    profileId = profileId,
-                    target = target,
-                    header = page.header
-                )
+                isApproved = if (canApprove) {
+                    repository.isChannelApproved(
+                        profileId = profileId,
+                        target = target,
+                        header = page.header
+                    )
+                } else {
+                    false
+                }
             } catch (e: Exception) {
                 error = e.localizedMessage ?: "Error"
             } finally {
@@ -178,21 +190,23 @@ fun ChannelScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (isApproved) {
-                    Surface(color = TealLight, shape = RoundedCornerShape(50)) {
-                        Text(
-                            text = stringResource(Res.string.approved_channel),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            fontSize = 12.sp,
-                            color = TealPrimary
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = ::approve,
-                        enabled = header != null
-                    ) {
-                        Text(stringResource(Res.string.approve_channel))
+                if (canApprove) {
+                    if (isApproved) {
+                        Surface(color = TealLight, shape = RoundedCornerShape(50)) {
+                            Text(
+                                text = stringResource(Res.string.approved_channel),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                fontSize = 12.sp,
+                                color = TealPrimary
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = ::approve,
+                            enabled = header != null
+                        ) {
+                            Text(stringResource(Res.string.approve_channel))
+                        }
                     }
                 }
             }
@@ -239,21 +253,29 @@ fun ChannelScreen(
                                 modifier = Modifier.fillMaxWidth().padding(20.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
+                                NetworkImage(
+                                    url = currentHeader.avatarUrl,
+                                    contentDescription = currentHeader.channelName,
                                     modifier = Modifier
                                         .size(64.dp)
-                                        .clip(CircleShape)
-                                        .background(PastelBlue),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = currentHeader.channelName
-                                            .firstOrNull()?.toString().orEmpty(),
-                                        fontSize = 24.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = TealPrimary
-                                    )
-                                }
+                                        .clip(CircleShape),
+                                    fallback = {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(PastelBlue),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = currentHeader.channelName
+                                                    .firstOrNull()?.toString().orEmpty(),
+                                                fontSize = 24.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = TealPrimary
+                                            )
+                                        }
+                                    }
+                                )
                                 Spacer(modifier = Modifier.width(14.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
@@ -283,15 +305,19 @@ fun ChannelScreen(
                         color = TextPrimary
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    if (videos.isEmpty()) {
+                    val visibleVideos = videos.filterNot { it.videoId in blockedVideoIds }
+                    if (visibleVideos.isEmpty()) {
                         Text(
                             text = stringResource(Res.string.no_videos),
                             fontSize = 13.sp,
                             color = TextMuted
                         )
                     } else {
-                        videos.forEach { video ->
-                            VideoRow(video = video)
+                        visibleVideos.forEach { video ->
+                            VideoRow(
+                                video = video,
+                                onClick = { onPlayVideo(video.toPlayableVideo()) }
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         if (videoSource != null) {
@@ -320,8 +346,17 @@ fun ChannelScreen(
                             color = TextMuted
                         )
                     } else {
+                        val openPlaylist = onOpenPlaylist
+                        val playlistHeader = header
                         playlists.forEach { playlist ->
-                            PlaylistRow(playlist = playlist)
+                            PlaylistRow(
+                                playlist = playlist,
+                                onClick = if (openPlaylist != null && playlistHeader != null) {
+                                    { openPlaylist(playlist, playlistHeader) }
+                                } else {
+                                    null
+                                }
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
                         }
                         if (playlistSource != null) {
@@ -340,9 +375,12 @@ fun ChannelScreen(
 }
 
 @Composable
-private fun VideoRow(video: ChannelVideoUi) {
+private fun VideoRow(
+    video: ChannelVideoUi,
+    onClick: () -> Unit
+) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = BgWhite)
     ) {
@@ -350,12 +388,36 @@ private fun VideoRow(video: ChannelVideoUi) {
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_play),
-                contentDescription = null,
-                tint = TealPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .width(120.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TealLight),
+                contentAlignment = Alignment.Center
+            ) {
+                val thumbnail = video.thumbnailUrl.ifBlank {
+                    "https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg"
+                }
+                NetworkImage(
+                    url = thumbnail,
+                    contentDescription = video.title,
+                    modifier = Modifier.fillMaxSize(),
+                    fallback = {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_play),
+                                contentDescription = null,
+                                tint = TealPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                )
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -382,9 +444,14 @@ private fun VideoRow(video: ChannelVideoUi) {
 }
 
 @Composable
-private fun PlaylistRow(playlist: ChannelPlaylistUi) {
+private fun PlaylistRow(
+    playlist: ChannelPlaylistUi,
+    onClick: (() -> Unit)? = null
+) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = onClick != null) { onClick?.invoke() },
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = BgWhite)
     ) {
@@ -392,12 +459,33 @@ private fun PlaylistRow(playlist: ChannelPlaylistUi) {
             modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_playlist),
-                contentDescription = null,
-                tint = TealPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TealLight),
+                contentAlignment = Alignment.Center
+            ) {
+                NetworkImage(
+                    url = playlist.thumbnailUrl,
+                    contentDescription = playlist.name,
+                    modifier = Modifier.fillMaxSize(),
+                    fallback = {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(Res.drawable.ic_playlist),
+                                contentDescription = null,
+                                tint = TealPrimary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
+                )
+            }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

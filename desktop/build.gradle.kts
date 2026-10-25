@@ -4,11 +4,15 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
-    application
 }
 
-application {
-    mainClass.set("com.osratube.desktop.DesktopAppKt")
+compose.desktop {
+    application {
+        mainClass = "com.osratube.desktop.DesktopAppKt"
+        nativeDistributions {
+            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+        }
+    }
 }
 
 kotlin {
@@ -23,8 +27,14 @@ dependencies {
     implementation(project(":shared-ui"))
     implementation(project(":extractor-newpipe"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.coil.core)
+    implementation(libs.coil.compose.core)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    implementation(libs.vlcj.core)
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation(compose.components.resources)
 }
 
 tasks.register<JavaExec>("runCli") {

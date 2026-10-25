@@ -141,4 +141,15 @@
     <string name="channel_videos">Videos</string>
     <string name="channel_playlists">Playlists</string>
     <string name="loading">Loading…</string>
+    <string name="refresh">Refresh</string>
+    <string name="feed_empty">No videos yet.</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_close">Close player</string>
+    <string name="player_open_external">Open externally</string>
+    <string name="player_stream_error">Could not load this video stream.</string>
+    <string name="player_volume">Volume</string>
+    <string name="player_vlc_unavailable">VLC runtime was not found. On Windows place the portable VLC folder in app resources/vlc. On Linux install VLC/libvlc or place it next to the app.</string>
+    <string name="player_fullscreen">Fullscreen</string>
+    <string name="player_exit_fullscreen">Exit fullscreen</string>
 </resources>

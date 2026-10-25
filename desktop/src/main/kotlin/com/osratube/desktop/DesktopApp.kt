@@ -9,18 +9,25 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.repository.ChannelScreenRepository
+import com.osratube.data.repository.ChildFeedSyncCoordinator
+import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.ProfilePinHasher
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.sharedui.screens.child.ChildShellScreen
 import com.osratube.sharedui.screens.parent.ParentDashboardData
 import com.osratube.sharedui.screens.parent.ParentDashboardScreen
+import com.osratube.sharedui.screens.player.PlayableVideo
 import com.osratube.sharedui.screens.picker.ProfilePickerScreen
 import com.osratube.sharedui.screens.pin.PinScreen
 import com.osratube.sharedui.screens.shell.TimeOverPlaceholder
@@ -51,7 +58,19 @@ fun main() {
                 title = "OsraTube | أسرتيوب",
                 state = windowState
             ) {
-                DesktopRoot(services)
+                ConfigureImageLoader(services.dataDir)
+                DesktopRoot(
+                    services = services,
+                    isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                    onToggleFullscreen = {
+                        windowState.placement =
+                            if (windowState.placement == WindowPlacement.Fullscreen) {
+                                WindowPlacement.Floating
+                            } else {
+                                WindowPlacement.Fullscreen
+                            }
+                    }
+                )
             }
         }
     } finally {
@@ -60,11 +79,16 @@ fun main() {
 }
 
 @Composable
-private fun DesktopRoot(services: DesktopServices) {
+private fun DesktopRoot(
+    services: DesktopServices,
+    isFullscreen: Boolean,
+    onToggleFullscreen: () -> Unit
+) {
     var language by remember { mutableStateOf(services.language) }
     var screen by remember { mutableStateOf(DesktopScreen.PROFILE_PICKER) }
     var activeProfile by remember { mutableStateOf<ChildProfile?>(null) }
     var pendingProfile by remember { mutableStateOf<ChildProfile?>(null) }
+    var playingVideo by remember { mutableStateOf<PlayableVideo?>(null) }
 
     val scope = rememberCoroutineScope()
     val actions = remember(services, scope) {
@@ -79,6 +103,16 @@ private fun DesktopRoot(services: DesktopServices) {
             videoLibraryDao = videoLibraryDao,
             extractor = NewPipeVideoExtractor
         )
+    }
+    val feedStore = remember(channelDao, videoLibraryDao, channelRepository) {
+        RoomChildFeedStore(
+            channelDao = channelDao,
+            videoLibraryDao = videoLibraryDao,
+            channelRepository = channelRepository
+        )
+    }
+    val feedCoordinator = remember(feedStore) {
+        ChildFeedSyncCoordinator(feedStore)
     }
     val profilesFlow = remember(channelDao) { channelDao.getAllProfiles() }
     val profiles by profilesFlow.collectAsState(initial = emptyList())
@@ -139,6 +173,7 @@ private fun DesktopRoot(services: DesktopServices) {
     }
 
     OsraDesktopTheme(language = language) {
+        Box(modifier = Modifier.fillMaxSize()) {
         when (screen) {
             DesktopScreen.PROFILE_PICKER -> {
                 ProfilePickerScreen(
@@ -215,6 +250,16 @@ private fun DesktopRoot(services: DesktopServices) {
                     ChildShellScreen(
                         profile = profile,
                         channelsCount = channelsCounts[profile.id] ?: 0,
+                        approvedChannels = channelsByProfile[profile.id].orEmpty(),
+                        blockedVideoIds = blockedVideos
+                            .filter { it.profileId == profile.id }
+                            .map { it.videoId }
+                            .toSet(),
+                        extractor = NewPipeVideoExtractor,
+                        feedStore = feedStore,
+                        feedCoordinator = feedCoordinator,
+                        channelRepository = channelRepository,
+                        onPlayVideo = { playingVideo = it },
                         onSwitchProfile = {
                             activeProfile = null
                             screen = DesktopScreen.PROFILE_PICKER
@@ -230,6 +275,7 @@ private fun DesktopRoot(services: DesktopServices) {
                     actions = actions,
                     extractor = NewPipeVideoExtractor,
                     channelRepository = channelRepository,
+                    onPlayVideo = { playingVideo = it },
                     onLanguageChange = { nextLanguage ->
                         services.setLanguage(nextLanguage)
                         language = nextLanguage
@@ -249,6 +295,24 @@ private fun DesktopRoot(services: DesktopServices) {
                     }
                 )
             }
+        }
+        val playerVideo = playingVideo
+        if (playerVideo != null) {
+            DesktopVideoPlayer(
+                video = playerVideo,
+                profile = if (screen == DesktopScreen.CHILD_SHELL) activeProfile else null,
+                extractor = NewPipeVideoExtractor,
+                watchHistoryDao = watchHistoryDao,
+                timeLimitManager = services.timeLimitManager,
+                isFullscreen = isFullscreen,
+                onToggleFullscreen = onToggleFullscreen,
+                onClose = { playingVideo = null },
+                onLimitReached = {
+                    playingVideo = null
+                    screen = DesktopScreen.TIME_OVER
+                }
+            )
+        }
         }
     }
 }
