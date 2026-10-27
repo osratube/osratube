@@ -5,11 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -20,9 +17,9 @@ import androidx.tv.material3.Text
 import com.osratube.tv.R
 import com.osratube.tv.TvDestination
 import com.osratube.tv.ui.components.TvFocusCard
+import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.theme.TvBlue
 import com.osratube.tv.ui.theme.TvFocusCoral
-import com.osratube.tv.ui.theme.TvMotion
 import com.osratube.tv.ui.theme.TvTealDeep
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
@@ -33,15 +30,10 @@ internal fun TvPlaceholderScreen(
     destination: TvDestination,
     modifier: Modifier = Modifier,
     profileName: String? = null,
-    navExpanded: Boolean = false,
+    railVisible: Boolean = false,
+    onOpenRail: () -> Unit = {},
     initialFocusRequester: FocusRequester? = null,
 ) {
-    val startPadding by animateDpAsState(
-        targetValue = if (navExpanded) 0.dp else 16.dp,
-        animationSpec = tween(durationMillis = TvMotion.StandardMillis),
-        label = "tvContentStartPadding",
-    )
-
     Column(modifier = modifier) {
         if (profileName != null) {
             Text(
@@ -72,7 +64,7 @@ internal fun TvPlaceholderScreen(
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = startPadding, end = 16.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item {
@@ -81,11 +73,18 @@ internal fun TvPlaceholderScreen(
                     subtitle = stringResource(R.string.placeholder_continue_body),
                     onClick = {},
                     accentColor = TvTealDeep,
-                    modifier = if (initialFocusRequester != null) {
-                        Modifier.focusRequester(initialFocusRequester)
-                    } else {
-                        Modifier
-                    },
+                    modifier = Modifier
+                        .openRailOnStartKey(
+                            enabled = !railVisible,
+                            onOpenRail = onOpenRail,
+                        )
+                        .then(
+                            if (initialFocusRequester != null) {
+                                Modifier.focusRequester(initialFocusRequester)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
             item {

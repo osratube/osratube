@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.screens.picker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
@@ -48,6 +50,7 @@ import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.screens.pin.TvPinGateScreen
 import com.osratube.tv.ui.theme.TvBackground
+import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocus
 import com.osratube.tv.ui.theme.TvBlue
 import com.osratube.tv.ui.theme.TvSurfaceFocused
@@ -203,7 +206,9 @@ private fun ProfileCard(
             .width(240.dp)
             .height(290.dp),
         shape = CardDefaults.shape(shape = cardShape),
+        scale = CardDefaults.scale(focusedScale = TvFocus.ContentCardScale),
         border = CardDefaults.border(
+            border = Border(BorderStroke(1.dp, TvBorder), shape = cardShape),
             focusedBorder = TvFocus.ringBorder(cardShape),
             pressedBorder = TvFocus.ringBorder(cardShape),
         ),

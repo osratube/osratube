@@ -13,10 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,9 +39,8 @@ import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.toTvVideo
 import com.osratube.tv.ui.components.TvErrorView
 import com.osratube.tv.ui.components.TvLoadingView
-import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvSecondaryButton
-import com.osratube.tv.ui.components.TvVideoCard
+import com.osratube.tv.ui.components.TvVideoRow
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 
@@ -53,25 +49,28 @@ internal fun TvPlaylistScreen(
     playlist: ChannelPlaylistUi,
     header: ChannelHeaderUi,
     state: TvPlaylistState,
-    navExpanded: Boolean,
+    railVisible: Boolean,
+    railReturnFocusRequester: FocusRequester,
+    onOpenRail: () -> Unit,
     onBack: () -> Unit,
     onVideoClick: (TvVideoItem, ChannelHeaderUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val firstVideoFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
     val videos = remember(state.videos, header, state.blockedIds) {
         state.videos
             .filterNot { it.videoId in state.blockedIds }
             .map { it.toTvVideo(header) }
     }
 
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { backFocus.requestFocus() }
+    LaunchedEffect(Unit, railVisible) {
+        if (!railVisible) {
+            withFrameNanos { }
+            runCatching { railReturnFocusRequester.requestFocus() }
+        }
     }
-    LaunchedEffect(videos.isNotEmpty()) {
-        if (videos.isNotEmpty()) {
+    LaunchedEffect(videos.isNotEmpty(), railVisible) {
+        if (!railVisible && videos.isNotEmpty()) {
             withFrameNanos { }
             runCatching { firstVideoFocus.requestFocus() }
         }
@@ -80,7 +79,10 @@ internal fun TvPlaylistScreen(
     when {
         state.isLoading && videos.isEmpty() -> {
             Column(modifier = modifier.fillMaxSize()) {
-                PlaylistBackRow(onBack = onBack, backFocus = backFocus)
+                PlaylistBackRow(
+                    onBack = onBack,
+                    focusRequester = railReturnFocusRequester,
+                )
                 TvLoadingView(
                     message = stringResource(R.string.playlist_loading),
                     modifier = Modifier.weight(1f),
@@ -90,7 +92,10 @@ internal fun TvPlaylistScreen(
 
         state.errorMessage != null && videos.isEmpty() -> {
             Column(modifier = modifier.fillMaxSize()) {
-                PlaylistBackRow(onBack = onBack, backFocus = backFocus)
+                PlaylistBackRow(
+                    onBack = onBack,
+                    focusRequester = railReturnFocusRequester,
+                )
                 TvErrorView(
                     message = state.errorMessage ?: stringResource(R.string.feed_error),
                     onRetry = state::retry,
@@ -100,22 +105,17 @@ internal fun TvPlaylistScreen(
         }
 
         else -> {
-            val startPadding = if (navExpanded) 0.dp else 16.dp
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 260.dp),
+            LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = startPadding,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 24.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        PlaylistBackRow(onBack = onBack, backFocus = backFocus)
+                item(key = "header") {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        PlaylistBackRow(
+                            onBack = onBack,
+                            focusRequester = railReturnFocusRequester,
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -161,52 +161,27 @@ internal fun TvPlaylistScreen(
                 }
 
                 if (videos.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "no_videos") {
                         Text(
                             text = stringResource(R.string.no_videos),
                             style = MaterialTheme.typography.bodyLarge,
                             color = TvTextPrimary,
-                            modifier = Modifier.padding(vertical = 24.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 24.dp),
                         )
                     }
                 } else {
-                    items(videos, key = { it.videoId }) { video ->
-                        TvVideoCard(
-                            video = video,
-                            onClick = { onVideoClick(video, header) },
-                            modifier = Modifier.fillMaxWidth(),
-                            width = null,
-                            focusRequester = if (video.videoId == videos.first().videoId) {
-                                firstVideoFocus
-                            } else {
-                                null
-                            },
+                    item(key = "videos") {
+                        TvVideoRow(
+                            title = stringResource(R.string.section_videos),
+                            videos = videos,
+                            onVideoClick = { video -> onVideoClick(video, header) },
+                            railVisible = railVisible,
+                            onOpenRail = onOpenRail,
+                            firstCardFocusRequester = firstVideoFocus,
+                            showLoadMore = state.canLoadMore,
+                            isLoadingMore = state.isLoadingMore,
+                            onLoadMore = state::loadMore,
                         )
-                    }
-                }
-
-                if (state.canLoadMore || state.isLoadingMore) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            TvPrimaryButton(
-                                onClick = state::loadMore,
-                                enabled = !state.isLoadingMore,
-                            ) {
-                                Text(
-                                    text = if (state.isLoadingMore) {
-                                        stringResource(R.string.playlist_loading)
-                                    } else {
-                                        stringResource(R.string.load_more)
-                                    },
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -217,12 +192,15 @@ internal fun TvPlaylistScreen(
 @Composable
 private fun PlaylistBackRow(
     onBack: () -> Unit,
-    backFocus: FocusRequester,
+    focusRequester: FocusRequester,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
         TvSecondaryButton(
             onClick = onBack,
-            modifier = Modifier.focusRequester(backFocus),
+            modifier = Modifier.focusRequester(focusRequester),
         ) {
             Text(stringResource(R.string.back))
         }

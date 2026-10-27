@@ -41,6 +41,7 @@ import com.osratube.tv.data.formatDuration
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvRemoteAvatar
 import com.osratube.tv.ui.components.TvSecondaryButton
+import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.components.bringIntoViewOnFocus
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
@@ -51,18 +52,23 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun TvVideoDetailScreen(
     video: TvVideoItem,
+    railVisible: Boolean,
+    railReturnFocusRequester: FocusRequester,
+    onOpenRail: () -> Unit,
     onBack: () -> Unit,
     onChannelClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val backFocus = remember { FocusRequester() }
+    val backFocus = railReturnFocusRequester
     var showPhaseNotice by remember { mutableStateOf(false) }
     var description by remember { mutableStateOf<String?>(null) }
     val scrollState = rememberScrollState()
 
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { backFocus.requestFocus() }
+    LaunchedEffect(railVisible) {
+        if (!railVisible) {
+            withFrameNanos { }
+            runCatching { backFocus.requestFocus() }
+        }
     }
 
     LaunchedEffect(video.videoUrl) {
@@ -77,9 +83,12 @@ internal fun TvVideoDetailScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 24.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
             TvSecondaryButton(
                 onClick = onBack,
                 modifier = Modifier.focusRequester(backFocus),
@@ -172,6 +181,7 @@ internal fun TvVideoDetailScreen(
                 onClick = { showPhaseNotice = true },
                 modifier = Modifier
                     .height(56.dp)
+                    .openRailOnStartKey(enabled = !railVisible, onOpenRail = onOpenRail)
                     .bringIntoViewOnFocus(),
             ) {
                 Text(

@@ -1,11 +1,15 @@
 package com.osratube.tv.ui.screens.child
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -19,16 +23,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.ChannelDao
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.ChildFeedSyncCoordinator
-import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.repository.FeedChannel
+import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.tv.TvDestination
 import com.osratube.tv.TvServices
@@ -39,7 +46,11 @@ import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.ui.components.TvNavRail
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.screens.TvPlaceholderScreen
+import com.osratube.tv.ui.theme.TvBackground
+import com.osratube.tv.ui.theme.TvMotion
+import com.osratube.tv.ui.theme.TvRail
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private sealed interface TvChildRoute {
     data object Home : TvChildRoute
@@ -88,12 +99,22 @@ internal fun TvChildShellScreen(
     }
 
     var selectedTab by rememberSaveable(profile.id) { mutableIntStateOf(0) }
-    var navExpanded by remember { mutableStateOf(false) }
+    var railHasFocus by remember { mutableStateOf(false) }
     val backStack = remember(profile.id) {
         mutableStateListOf<TvChildRoute>(TvChildRoute.Home)
     }
     val currentRoute = backStack.last()
     val contentFocusRequester = remember { FocusRequester() }
+    val railSelectedFocusRequester = remember { FocusRequester() }
+
+    val railWidth by animateDpAsState(
+        targetValue = if (railHasFocus) TvRail.Width else 0.dp,
+        animationSpec = tween(
+            durationMillis = TvMotion.StandardMillis,
+            easing = FastOutSlowInEasing,
+        ),
+        label = "TvRailWidth",
+    )
 
     LaunchedEffect(homeState) {
         homeState.start()
@@ -106,10 +127,6 @@ internal fun TvChildShellScreen(
         selectedTab = 0
         backStack.clear()
         backStack.add(TvChildRoute.Home)
-    }
-
-    fun openParents() {
-        onOpenParent()
     }
 
     fun push(route: TvChildRoute) {
@@ -125,108 +142,141 @@ internal fun TvChildShellScreen(
         }
     }
 
-    BackHandler {
-        if (selectedTab != 0) {
-            goHome()
-        } else if (backStack.size > 1) {
-            pop()
-        } else {
-            onSwitchProfile()
+    fun openRail() {
+        railHasFocus = true
+        scope.launch {
+            withFrameNanos { }
+            runCatching { railSelectedFocusRequester.requestFocus() }
         }
     }
 
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != 0) {
+    fun closeRail() {
+        railHasFocus = false
+        scope.launch {
             withFrameNanos { }
             runCatching { contentFocusRequester.requestFocus() }
         }
     }
 
-    TvScreenFrame {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
-        ) {
-            TvNavRail(
-                selected = TvDestination.entries[selectedTab],
-                onSelect = { destination ->
-                    when (destination) {
-                        TvDestination.Home -> goHome()
-                        TvDestination.Search -> {
-                            selectedTab = 1
-                            backStack.clear()
-                            backStack.add(TvChildRoute.Home)
-                        }
-                        TvDestination.Favorites -> {
-                            selectedTab = 2
-                            backStack.clear()
-                            backStack.add(TvChildRoute.Home)
-                        }
-                        TvDestination.Parents -> openParents()
-                    }
+    BackHandler {
+        when {
+            railHasFocus -> closeRail()
+            selectedTab != 0 -> goHome()
+            backStack.size > 1 -> pop()
+            else -> onSwitchProfile()
+        }
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TvBackground),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(railWidth)
+                .fillMaxHeight()
+                .clipToBounds()
+                .onFocusChanged { state ->
+                    railHasFocus = state.hasFocus
                 },
-                onExpandedChange = { navExpanded = it },
-            )
+        ) {
+            if (railWidth > 0.dp || railHasFocus) {
+                TvNavRail(
+                    selected = TvDestination.entries[selectedTab],
+                    selectedFocusRequester = railSelectedFocusRequester,
+                    onSelect = { destination ->
+                        when (destination) {
+                            TvDestination.Home -> goHome()
+                            TvDestination.Search -> {
+                                selectedTab = 1
+                                backStack.clear()
+                                backStack.add(TvChildRoute.Home)
+                            }
+                            TvDestination.Favorites -> {
+                                selectedTab = 2
+                                backStack.clear()
+                                backStack.add(TvChildRoute.Home)
+                            }
+                            TvDestination.Parents -> onOpenParent()
+                        }
+                    },
+                    onRequestContentFocus = { closeRail() },
+                )
+            }
+        }
 
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-            ) {
-                if (selectedTab == 0) {
-                    when (val route = currentRoute) {
-                        TvChildRoute.Home -> TvChildHomeScreen(
-                            profile = profile,
-                            state = homeState,
-                            navExpanded = navExpanded,
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight(),
+        ) {
+            TvScreenFrame {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (selectedTab == 0) {
+                        when (val route = currentRoute) {
+                            TvChildRoute.Home -> TvChildHomeScreen(
+                                profile = profile,
+                                state = homeState,
+                                railVisible = railHasFocus,
+                                initialFocusRequester = contentFocusRequester,
+                                onOpenRail = { openRail() },
+                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                                onChannelClick = { channel -> push(TvChildRoute.Channel(channel.toTarget())) },
+                                onRetry = homeState::refresh,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+
+                            is TvChildRoute.Channel -> ChildChannelRoute(
+                                target = route.target,
+                                profileId = profile.id,
+                                repository = channelRepository,
+                                channelDao = channelDao,
+                                scope = scope,
+                                railVisible = railHasFocus,
+                                railReturnFocusRequester = contentFocusRequester,
+                                onOpenRail = { openRail() },
+                                onBack = { pop() },
+                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                                onPlaylistClick = { playlist, header ->
+                                    push(TvChildRoute.Playlist(header, playlist))
+                                },
+                            )
+
+                            is TvChildRoute.Playlist -> ChildPlaylistRoute(
+                                header = route.header,
+                                playlist = route.playlist,
+                                profileId = profile.id,
+                                repository = channelRepository,
+                                channelDao = channelDao,
+                                scope = scope,
+                                railVisible = railHasFocus,
+                                railReturnFocusRequester = contentFocusRequester,
+                                onOpenRail = { openRail() },
+                                onBack = { pop() },
+                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                            )
+
+                            is TvChildRoute.Video -> TvVideoDetailScreen(
+                                video = route.video,
+                                railVisible = railHasFocus,
+                                railReturnFocusRequester = contentFocusRequester,
+                                onOpenRail = { openRail() },
+                                onBack = { pop() },
+                                onChannelClick = { push(TvChildRoute.Channel(route.video.toChannelTarget())) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    } else {
+                        TvPlaceholderScreen(
+                            destination = TvDestination.entries[selectedTab],
+                            profileName = profile.name,
+                            railVisible = railHasFocus,
+                            onOpenRail = { openRail() },
                             initialFocusRequester = contentFocusRequester,
-                            onVideoClick = { video -> push(TvChildRoute.Video(video)) },
-                            onChannelClick = { channel -> push(TvChildRoute.Channel(channel.toTarget())) },
-                            onRetry = homeState::refresh,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-
-                        is TvChildRoute.Channel -> ChildChannelRoute(
-                            target = route.target,
-                            profileId = profile.id,
-                            repository = channelRepository,
-                            channelDao = channelDao,
-                            scope = scope,
-                            navExpanded = navExpanded,
-                            onBack = { pop() },
-                            onVideoClick = { video -> push(TvChildRoute.Video(video)) },
-                            onPlaylistClick = { playlist, header ->
-                                push(TvChildRoute.Playlist(header, playlist))
-                            },
-                        )
-
-                        is TvChildRoute.Playlist -> ChildPlaylistRoute(
-                            header = route.header,
-                            playlist = route.playlist,
-                            profileId = profile.id,
-                            repository = channelRepository,
-                            channelDao = channelDao,
-                            scope = scope,
-                            navExpanded = navExpanded,
-                            onBack = { pop() },
-                            onVideoClick = { video -> push(TvChildRoute.Video(video)) },
-                        )
-
-                        is TvChildRoute.Video -> TvVideoDetailScreen(
-                            video = route.video,
-                            onBack = { pop() },
-                            onChannelClick = { push(TvChildRoute.Channel(route.video.toChannelTarget())) },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
-                } else {
-                    TvPlaceholderScreen(
-                        destination = TvDestination.entries[selectedTab],
-                        profileName = profile.name,
-                        navExpanded = navExpanded,
-                        initialFocusRequester = contentFocusRequester,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 }
             }
         }
@@ -238,9 +288,11 @@ private fun ChildChannelRoute(
     target: ChannelTarget,
     profileId: String,
     repository: ChannelScreenRepository,
-    channelDao: com.osratube.data.local.ChannelDao,
+    channelDao: ChannelDao,
     scope: CoroutineScope,
-    navExpanded: Boolean,
+    railVisible: Boolean,
+    railReturnFocusRequester: FocusRequester,
+    onOpenRail: () -> Unit,
     onBack: () -> Unit,
     onVideoClick: (TvVideoItem) -> Unit,
     onPlaylistClick: (ChannelPlaylistUi, ChannelHeaderUi) -> Unit,
@@ -259,7 +311,9 @@ private fun ChildChannelRoute(
 
     TvChannelScreen(
         state = state,
-        navExpanded = navExpanded,
+        railVisible = railVisible,
+        railReturnFocusRequester = railReturnFocusRequester,
+        onOpenRail = onOpenRail,
         onBack = onBack,
         onVideoClick = { video, _ -> onVideoClick(video) },
         onPlaylistClick = onPlaylistClick,
@@ -273,9 +327,11 @@ private fun ChildPlaylistRoute(
     playlist: ChannelPlaylistUi,
     profileId: String,
     repository: ChannelScreenRepository,
-    channelDao: com.osratube.data.local.ChannelDao,
+    channelDao: ChannelDao,
     scope: CoroutineScope,
-    navExpanded: Boolean,
+    railVisible: Boolean,
+    railReturnFocusRequester: FocusRequester,
+    onOpenRail: () -> Unit,
     onBack: () -> Unit,
     onVideoClick: (TvVideoItem) -> Unit,
 ) {
@@ -296,7 +352,9 @@ private fun ChildPlaylistRoute(
         playlist = playlist,
         header = header,
         state = state,
-        navExpanded = navExpanded,
+        railVisible = railVisible,
+        railReturnFocusRequester = railReturnFocusRequester,
+        onOpenRail = onOpenRail,
         onBack = onBack,
         onVideoClick = { video, _ -> onVideoClick(video) },
         modifier = Modifier.fillMaxSize(),

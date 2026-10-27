@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
@@ -29,6 +31,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.osratube.tv.data.formatDuration
 import com.osratube.tv.ui.theme.TvBackground
+import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocus
 import com.osratube.tv.ui.theme.TvSpacing
 import com.osratube.tv.ui.theme.TvSurfaceFocused
@@ -58,7 +61,9 @@ fun TvFocusCard(
             if (width != null) Modifier.width(width) else Modifier.fillMaxWidth(),
         ),
         shape = CardDefaults.shape(shape = cardShape),
+        scale = CardDefaults.scale(focusedScale = TvFocus.ContentCardScale),
         border = CardDefaults.border(
+            border = Border(BorderStroke(1.dp, TvBorder), shape = cardShape),
             focusedBorder = TvFocus.ringBorder(cardShape),
             pressedBorder = TvFocus.ringBorder(cardShape),
         ),
@@ -116,7 +121,7 @@ fun TvFocusCard(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
                     color = TvTextPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
@@ -124,7 +129,7 @@ fun TvFocusCard(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
                     color = TvTextSecondary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

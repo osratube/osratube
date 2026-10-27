@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,11 +21,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Border
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocus
 import com.osratube.tv.ui.theme.TvSurfaceFocused
 import com.osratube.tv.ui.theme.TvSurfaceRaised
@@ -76,7 +79,9 @@ fun TvChannelCard(
             .width(164.dp)
             .height(154.dp),
         shape = CardDefaults.shape(shape = shape),
+        scale = CardDefaults.scale(focusedScale = TvFocus.ContentCardScale),
         border = CardDefaults.border(
+            border = Border(BorderStroke(1.dp, TvBorder), shape = shape),
             focusedBorder = TvFocus.ringBorder(shape),
             pressedBorder = TvFocus.ringBorder(shape),
         ),

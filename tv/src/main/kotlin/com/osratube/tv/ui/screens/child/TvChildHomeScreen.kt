@@ -8,13 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +31,7 @@ import androidx.tv.material3.Text
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.repository.FeedChannel
 import com.osratube.tv.R
+import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvChildHomeState
 import com.osratube.tv.data.TvVideoItem
@@ -42,8 +41,8 @@ import com.osratube.tv.ui.components.TvChannelCard
 import com.osratube.tv.ui.components.TvEmptyView
 import com.osratube.tv.ui.components.TvErrorView
 import com.osratube.tv.ui.components.TvLoadingView
-import com.osratube.tv.ui.components.TvPrimaryButton
-import com.osratube.tv.ui.components.TvVideoCard
+import com.osratube.tv.ui.components.TvVideoRow
+import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 
@@ -51,8 +50,9 @@ import com.osratube.tv.ui.theme.TvTextSecondary
 internal fun TvChildHomeScreen(
     profile: ChildProfile,
     state: TvChildHomeState,
-    navExpanded: Boolean,
+    railVisible: Boolean,
     initialFocusRequester: FocusRequester?,
+    onOpenRail: () -> Unit,
     onVideoClick: (TvVideoItem) -> Unit,
     onChannelClick: (FeedChannel) -> Unit,
     onRetry: () -> Unit,
@@ -70,8 +70,8 @@ internal fun TvChildHomeScreen(
     val avatar = TvAvatarPresets.fromToken(profile.avatarPath)
     var initialFocusApplied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(videos.isNotEmpty(), channels.isNotEmpty(), navExpanded) {
-        if (!initialFocusApplied && initialFocusRequester != null && !navExpanded &&
+    LaunchedEffect(videos.isNotEmpty(), channels.isNotEmpty(), railVisible) {
+        if (!initialFocusApplied && initialFocusRequester != null && !railVisible &&
             (videos.isNotEmpty() || channels.isNotEmpty())
         ) {
             withFrameNanos { }
@@ -106,16 +106,17 @@ internal fun TvChildHomeScreen(
         }
 
         else -> {
-            HomeGrid(
+            HomeRows(
                 profile = profile,
                 avatarPreset = avatar,
                 channels = channels,
                 videos = videos,
-                navExpanded = navExpanded,
+                railVisible = railVisible,
                 initialFocusRequester = initialFocusRequester,
                 isLoadingMore = state.isLoadingMore,
                 canLoadMore = state.canLoadMore,
                 loadMoreError = state.loadMoreError,
+                onOpenRail = onOpenRail,
                 onVideoClick = onVideoClick,
                 onChannelClick = onChannelClick,
                 onLoadMore = state::loadMore,
@@ -125,40 +126,54 @@ internal fun TvChildHomeScreen(
     }
 }
 
+private data class HomeVideoRow(
+    val key: String,
+    val title: String,
+    val videos: List<TvVideoItem>,
+)
+
 @Composable
-private fun HomeGrid(
+private fun HomeRows(
     profile: ChildProfile,
-    avatarPreset: com.osratube.tv.data.TvAvatarPreset?,
+    avatarPreset: TvAvatarPreset?,
     channels: List<FeedChannel>,
     videos: List<TvVideoItem>,
-    navExpanded: Boolean,
+    railVisible: Boolean,
     initialFocusRequester: FocusRequester?,
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     loadMoreError: Boolean,
+    onOpenRail: () -> Unit,
     onVideoClick: (TvVideoItem) -> Unit,
     onChannelClick: (FeedChannel) -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val startPadding = if (navExpanded) 0.dp else 16.dp
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 260.dp),
+    val rows = remember(channels, videos) {
+        val grouped = videos.groupBy { it.channelKey }
+        val keys = (channels.map { it.channelKey } + grouped.keys).distinct()
+        keys.mapNotNull { key ->
+            val rowVideos = grouped[key].orEmpty()
+            if (rowVideos.isEmpty()) {
+                null
+            } else {
+                val name = channels.firstOrNull { it.channelKey == key }?.channelName
+                    ?: rowVideos.first().channelName
+                HomeVideoRow(key = key, title = name, videos = rowVideos)
+            }
+        }
+    }
+
+    LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = startPadding,
-            end = 16.dp,
-            top = 8.dp,
-            bottom = 24.dp,
-        ),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(key = "header") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TvAvatar(
@@ -183,35 +198,35 @@ private fun HomeGrid(
         }
 
         if (channels.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "channels") {
                 Column {
                     Text(
                         text = stringResource(R.string.section_channels),
                         style = MaterialTheme.typography.titleLarge,
                         color = TvTextPrimary,
-                        modifier = Modifier.padding(bottom = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                     )
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        contentPadding = PaddingValues(
-                            start = if (navExpanded) 0.dp else 16.dp,
-                            end = 16.dp,
-                        ),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
-                        channels.forEach { channel ->
+                        channels.forEachIndexed { index, channel ->
                             item(key = channel.channelKey) {
+                                var cardModifier: Modifier = Modifier
+                                if (index == 0) {
+                                    cardModifier = cardModifier.openRailOnStartKey(
+                                        enabled = !railVisible,
+                                        onOpenRail = onOpenRail,
+                                    )
+                                    if (videos.isEmpty() && initialFocusRequester != null) {
+                                        cardModifier = cardModifier.focusRequester(initialFocusRequester)
+                                    }
+                                }
                                 TvChannelCard(
                                     name = channel.channelName,
                                     avatarUrl = channel.avatarUrl,
                                     onClick = { onChannelClick(channel) },
-                                    modifier = if (videos.isEmpty() &&
-                                        initialFocusRequester != null &&
-                                        channel.channelKey == channels.first().channelKey
-                                    ) {
-                                        Modifier.focusRequester(initialFocusRequester)
-                                    } else {
-                                        Modifier
-                                    },
+                                    modifier = cardModifier,
                                 )
                             }
                         }
@@ -220,17 +235,8 @@ private fun HomeGrid(
             }
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Text(
-                text = stringResource(R.string.section_videos),
-                style = MaterialTheme.typography.titleLarge,
-                color = TvTextPrimary,
-                modifier = Modifier.padding(top = 4.dp),
-            )
-        }
-
-        if (videos.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+        if (rows.isEmpty()) {
+            item(key = "no_videos") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -245,42 +251,36 @@ private fun HomeGrid(
                 }
             }
         } else {
-            items(videos, key = { it.videoId }) { video ->
-                TvVideoCard(
-                    video = video,
-                    onClick = { onVideoClick(video) },
-                    modifier = Modifier.fillMaxWidth(),
-                    width = null,
-                    focusRequester = if (initialFocusRequester != null &&
-                        video.videoId == videos.first().videoId
-                    ) {
-                        initialFocusRequester
-                    } else {
-                        null
-                    },
-                )
+            rows.forEachIndexed { index, row ->
+                item(key = "row_${row.key}") {
+                    TvVideoRow(
+                        title = row.title,
+                        videos = row.videos,
+                        onVideoClick = onVideoClick,
+                        railVisible = railVisible,
+                        onOpenRail = onOpenRail,
+                        firstCardFocusRequester = if (index == 0) initialFocusRequester else null,
+                        showLoadMore = index == rows.lastIndex && canLoadMore,
+                        isLoadingMore = isLoadingMore,
+                        onLoadMore = onLoadMore,
+                    )
+                }
             }
-        }
 
-        if (canLoadMore || isLoadingMore || loadMoreError) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    TvPrimaryButton(
-                        onClick = onLoadMore,
-                        enabled = !isLoadingMore,
+            if (loadMoreError && !isLoadingMore) {
+                item(key = "load_more_error") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = when {
-                                isLoadingMore -> stringResource(R.string.feed_loading)
-                                loadMoreError -> stringResource(R.string.retry)
-                                else -> stringResource(R.string.load_more)
-                            },
-                            style = MaterialTheme.typography.titleLarge,
+                        TvErrorView(
+                            message = stringResource(R.string.feed_error),
+                            onRetry = onLoadMore,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp),
                         )
                     }
                 }

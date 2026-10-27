@@ -1,15 +1,15 @@
 package com.osratube.tv.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,39 +17,40 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
-import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.SelectableSurfaceDefaults
-import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.osratube.tv.R
 import com.osratube.tv.TvDestination
-import com.osratube.tv.ui.theme.TvFocus
+import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
-import com.osratube.tv.ui.theme.TvMotion
-import com.osratube.tv.ui.theme.TvSpacing
-import com.osratube.tv.ui.theme.TvSurfaceFocused
-import com.osratube.tv.ui.theme.TvSurfaceRaised
+import com.osratube.tv.ui.theme.TvPrimary
+import com.osratube.tv.ui.theme.TvRail
+import com.osratube.tv.ui.theme.TvRailText
+import com.osratube.tv.ui.theme.TvSurface
 import com.osratube.tv.ui.theme.TvTextPrimary
-import com.osratube.tv.ui.theme.TvTextSecondary
-
-private val CollapsedWidth = 70.dp
-private val ExpandedWidth = 220.dp
 
 private val TvDestination.iconRes: Int
     get() = when (this) {
@@ -63,40 +64,59 @@ private val TvDestination.iconRes: Int
 internal fun TvNavRail(
     selected: TvDestination,
     onSelect: (TvDestination) -> Unit,
+    onRequestContentFocus: () -> Unit,
     modifier: Modifier = Modifier,
-    onExpandedChange: (Boolean) -> Unit = {},
+    selectedFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
-    var focusedItems by remember { mutableIntStateOf(0) }
-    val expanded = focusedItems > 0
-    val railWidth by animateDpAsState(
-        targetValue = if (expanded) ExpandedWidth else CollapsedWidth,
-        animationSpec = tween(durationMillis = TvMotion.StandardMillis),
-        label = "tvNavRailWidth",
-    )
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val exitKey = if (isRtl) Key.DirectionLeft else Key.DirectionRight
 
-    LaunchedEffect(expanded) {
-        onExpandedChange(expanded)
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        runCatching { selectedFocusRequester.requestFocus() }
     }
 
-    Column(
+    Box(
         modifier = modifier
-            .width(railWidth)
+            .width(TvRail.Width)
             .fillMaxHeight()
-            .padding(vertical = TvSpacing.Sm),
-        verticalArrangement = Arrangement.spacedBy(TvSpacing.Xs),
+            .background(TvSurface),
     ) {
-        TvDestination.entries.forEach { destination ->
-            NavItem(
-                destination = destination,
-                selected = destination == selected,
-                expanded = expanded,
-                onClick = { onSelect(destination) },
-                onFocusChange = { focused ->
-                    focusedItems = (focusedItems + if (focused) 1 else -1)
-                        .coerceAtLeast(0)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(vertical = 24.dp)
+                .onPreviewKeyEvent { event ->
+                    if (event.type == KeyEventType.KeyDown && event.key == exitKey) {
+                        onRequestContentFocus()
+                        true
+                    } else {
+                        false
+                    }
                 },
-            )
+            verticalArrangement = Arrangement.spacedBy(TvRail.ItemSpacing),
+        ) {
+            TvDestination.entries.forEach { destination ->
+                NavItem(
+                    destination = destination,
+                    selected = destination == selected,
+                    onClick = { onSelect(destination) },
+                    modifier = if (destination == selected) {
+                        Modifier.focusRequester(selectedFocusRequester)
+                    } else {
+                        Modifier
+                    },
+                )
+            }
         }
+
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .align(Alignment.CenterEnd)
+                .background(TvBorder),
+        )
     }
 }
 
@@ -104,80 +124,66 @@ internal fun TvNavRail(
 private fun NavItem(
     destination: TvDestination,
     selected: Boolean,
-    expanded: Boolean,
     onClick: () -> Unit,
-    onFocusChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    var focused by remember { mutableStateOf(false) }
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
+    val pillShape = RoundedCornerShape(TvRail.PillRadius)
+    val contentColor = if (focused) TvTextPrimary else TvRailText
 
-    Surface(
-        selected = selected,
-        onClick = onClick,
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .height(64.dp)
-            .onFocusChanged { state ->
-                if (state.isFocused != focused) {
-                    focused = state.isFocused
-                    onFocusChange(state.isFocused)
-                }
-            },
-        colors = SelectableSurfaceDefaults.colors(
-            containerColor = Color.Transparent,
-            contentColor = TvTextSecondary,
-            focusedContainerColor = TvSurfaceRaised,
-            focusedContentColor = TvTextPrimary,
-            pressedContainerColor = TvSurfaceFocused,
-            pressedContentColor = TvTextPrimary,
-            selectedContainerColor = TvFocusCoral,
-            selectedContentColor = TvTextPrimary,
-            focusedSelectedContainerColor = TvSurfaceRaised,
-            focusedSelectedContentColor = TvTextPrimary,
-        ),
-        border = SelectableSurfaceDefaults.border(
-            focusedBorder = TvFocus.ringBorder(),
-            focusedSelectedBorder = TvFocus.ringBorder(),
-        ),
+            .height(TvRail.ItemHeight)
+            .padding(horizontal = TvRail.ItemInset)
+            .clip(pillShape)
+            .then(
+                if (focused) {
+                    Modifier
+                        .background(TvPrimary.copy(alpha = 0.25f))
+                        .border(TvRail.RingWidth, TvFocusCoral, pillShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = TvRail.EdgePadding - TvRail.ItemInset, end = TvRail.EdgePadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .width(CollapsedWidth)
-                    .fillMaxHeight(),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (selected) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.CenterStart)
-                            .width(4.dp)
-                            .height(32.dp)
-                            .background(TvFocusCoral),
-                    )
-                }
+            Icon(
+                painter = painterResource(destination.iconRes),
+                contentDescription = stringResource(destination.labelRes),
+                tint = contentColor,
+                modifier = Modifier.size(TvRail.IconSize),
+            )
 
-                Icon(
-                    painter = painterResource(destination.iconRes),
-                    contentDescription = stringResource(destination.labelRes),
-                    tint = LocalContentColor.current,
-                    modifier = Modifier.size(32.dp),
-                )
-            }
+            Spacer(Modifier.size(TvRail.EdgePadding))
 
-            AnimatedVisibility(
-                visible = expanded,
-                enter = fadeIn(tween(TvMotion.StandardMillis)),
-                exit = fadeOut(tween(TvMotion.StandardMillis)),
-            ) {
-                Text(
-                    text = stringResource(destination.labelRes),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = LocalContentColor.current,
-                    maxLines = 1,
-                    modifier = Modifier.padding(start = TvSpacing.Xs, end = TvSpacing.Xs),
+            Text(
+                text = stringResource(destination.labelRes),
+                style = MaterialTheme.typography.titleLarge,
+                color = contentColor,
+                fontSize = TvRail.LabelSize,
+                maxLines = 1,
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            if (selected && !focused) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(TvPrimary),
                 )
             }
         }

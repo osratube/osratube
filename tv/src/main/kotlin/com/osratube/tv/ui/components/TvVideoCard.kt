@@ -25,7 +25,6 @@ fun TvVideoCard(
     }
     val subtitle = listOfNotNull(
         video.channelName.takeIf { it.isNotBlank() },
-        video.uploadDateText?.takeIf { it.isNotBlank() },
         views?.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
 

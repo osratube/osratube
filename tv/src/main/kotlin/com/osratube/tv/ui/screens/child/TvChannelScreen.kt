@@ -10,11 +10,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -38,36 +35,39 @@ import com.osratube.tv.data.toTvVideo
 import com.osratube.tv.ui.components.TvErrorView
 import com.osratube.tv.ui.components.TvFocusCard
 import com.osratube.tv.ui.components.TvLoadingView
-import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvRemoteAvatar
 import com.osratube.tv.ui.components.TvSecondaryButton
-import com.osratube.tv.ui.components.TvVideoCard
+import com.osratube.tv.ui.components.TvVideoRow
+import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 
 @Composable
 internal fun TvChannelScreen(
     state: TvChannelState,
-    navExpanded: Boolean,
+    railVisible: Boolean,
+    railReturnFocusRequester: FocusRequester,
+    onOpenRail: () -> Unit,
     onBack: () -> Unit,
     onVideoClick: (TvVideoItem, ChannelHeaderUi) -> Unit,
     onPlaylistClick: (ChannelPlaylistUi, ChannelHeaderUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val firstVideoFocus = remember { FocusRequester() }
-    val backFocus = remember { FocusRequester() }
     val videos = remember(state.videos, state.header, state.blockedIds) {
         state.videos
             .filterNot { it.videoId in state.blockedIds }
             .map { it.toTvVideo(state.header) }
     }
 
-    LaunchedEffect(Unit) {
-        withFrameNanos { }
-        runCatching { backFocus.requestFocus() }
+    LaunchedEffect(Unit, railVisible) {
+        if (!railVisible) {
+            withFrameNanos { }
+            runCatching { railReturnFocusRequester.requestFocus() }
+        }
     }
-    LaunchedEffect(videos.isNotEmpty()) {
-        if (videos.isNotEmpty()) {
+    LaunchedEffect(videos.isNotEmpty(), railVisible) {
+        if (!railVisible && videos.isNotEmpty()) {
             withFrameNanos { }
             runCatching { firstVideoFocus.requestFocus() }
         }
@@ -76,7 +76,10 @@ internal fun TvChannelScreen(
     when {
         state.accessDenied -> {
             Column(modifier = modifier.fillMaxSize()) {
-                ChannelBackRow(onBack = onBack, backFocus = backFocus)
+                ChannelBackRow(
+                    onBack = onBack,
+                    focusRequester = railReturnFocusRequester,
+                )
                 TvErrorView(
                     message = stringResource(R.string.channel_not_allowed),
                     onRetry = null,
@@ -87,7 +90,10 @@ internal fun TvChannelScreen(
 
         state.isLoading && videos.isEmpty() -> {
             Column(modifier = modifier.fillMaxSize()) {
-                ChannelBackRow(onBack = onBack, backFocus = backFocus)
+                ChannelBackRow(
+                    onBack = onBack,
+                    focusRequester = railReturnFocusRequester,
+                )
                 TvLoadingView(
                     message = stringResource(R.string.channel_loading),
                     modifier = Modifier.weight(1f),
@@ -97,7 +103,10 @@ internal fun TvChannelScreen(
 
         state.errorMessage != null && videos.isEmpty() -> {
             Column(modifier = modifier.fillMaxSize()) {
-                ChannelBackRow(onBack = onBack, backFocus = backFocus)
+                ChannelBackRow(
+                    onBack = onBack,
+                    focusRequester = railReturnFocusRequester,
+                )
                 TvErrorView(
                     message = state.errorMessage ?: stringResource(R.string.feed_error),
                     onRetry = state::retry,
@@ -107,22 +116,17 @@ internal fun TvChannelScreen(
         }
 
         else -> {
-            val startPadding = if (navExpanded) 0.dp else 16.dp
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 260.dp),
+            LazyColumn(
                 modifier = modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = startPadding,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 24.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        ChannelBackRow(onBack = onBack, backFocus = backFocus)
+                item(key = "header") {
+                    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+                        ChannelBackRow(
+                            onBack = onBack,
+                            focusRequester = railReturnFocusRequester,
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -159,23 +163,27 @@ internal fun TvChannelScreen(
                 }
 
                 if (state.playlists.isNotEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "playlists") {
                         Column {
                             Text(
                                 text = stringResource(R.string.section_playlists),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = TvTextPrimary,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                             )
                             LazyRow(
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(
-                                    start = if (navExpanded) 0.dp else 16.dp,
-                                    end = 16.dp,
-                                ),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                             ) {
-                                state.playlists.forEach { playlist ->
+                                state.playlists.forEachIndexed { index, playlist ->
                                     item(key = playlist.url) {
+                                        var cardModifier: Modifier = Modifier
+                                        if (index == 0) {
+                                            cardModifier = cardModifier.openRailOnStartKey(
+                                                enabled = !railVisible,
+                                                onOpenRail = onOpenRail,
+                                            )
+                                        }
                                         TvFocusCard(
                                             title = playlist.name,
                                             subtitle = stringResource(
@@ -185,13 +193,14 @@ internal fun TvChannelScreen(
                                             onClick = { onPlaylistClick(playlist, state.header) },
                                             imageUrl = playlist.thumbnailUrl,
                                             imageContentDescription = playlist.name,
-                                            width = 260.dp,
+                                            width = 198.dp,
+                                            modifier = cardModifier,
                                         )
                                     }
                                 }
                                 if (state.canLoadMorePlaylists) {
                                     item {
-                                        TvPrimaryButton(
+                                        TvSecondaryButton(
                                             onClick = state::loadMorePlaylists,
                                             enabled = !state.isLoadingPlaylists,
                                         ) {
@@ -207,17 +216,8 @@ internal fun TvChannelScreen(
                     }
                 }
 
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = stringResource(R.string.section_videos),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TvTextPrimary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                }
-
                 if (videos.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "no_videos") {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -232,43 +232,18 @@ internal fun TvChannelScreen(
                         }
                     }
                 } else {
-                    items(videos, key = { it.videoId }) { video ->
-                        TvVideoCard(
-                            video = video,
-                            onClick = { onVideoClick(video, state.header) },
-                            modifier = Modifier.fillMaxWidth(),
-                            width = null,
-                            focusRequester = if (video.videoId == videos.first().videoId) {
-                                firstVideoFocus
-                            } else {
-                                null
-                            },
+                    item(key = "videos") {
+                        TvVideoRow(
+                            title = stringResource(R.string.section_videos),
+                            videos = videos,
+                            onVideoClick = { video -> onVideoClick(video, state.header) },
+                            railVisible = railVisible,
+                            onOpenRail = onOpenRail,
+                            firstCardFocusRequester = firstVideoFocus,
+                            showLoadMore = state.canLoadMore,
+                            isLoadingMore = state.isLoadingMore,
+                            onLoadMore = state::loadMore,
                         )
-                    }
-                }
-
-                if (state.canLoadMore || state.isLoadingMore) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            TvPrimaryButton(
-                                onClick = state::loadMore,
-                                enabled = !state.isLoadingMore,
-                            ) {
-                                Text(
-                                    text = if (state.isLoadingMore) {
-                                        stringResource(R.string.channel_loading)
-                                    } else {
-                                        stringResource(R.string.load_more)
-                                    },
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                            }
-                        }
                     }
                 }
             }
@@ -279,12 +254,15 @@ internal fun TvChannelScreen(
 @Composable
 private fun ChannelBackRow(
     onBack: () -> Unit,
-    backFocus: FocusRequester,
+    focusRequester: FocusRequester,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
         TvSecondaryButton(
             onClick = onBack,
-            modifier = Modifier.focusRequester(backFocus),
+            modifier = Modifier.focusRequester(focusRequester),
         ) {
             Text(stringResource(R.string.back))
         }

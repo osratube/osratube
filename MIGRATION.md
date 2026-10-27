@@ -36,7 +36,7 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
 - iOS framework is static, named Shared, with BundledSQLiteDriver and NSUserDefaults storage.
 
 ## Android TV (`feature/android-tv`)
-Status: Phase 2 child home, channels, playlists, and video details implemented in `:tv`; build and real-TV verification pending.
+Status: Phase 2 child home, channels, playlists, video details, and the TV feedback layout/nav fixes implemented in `:tv`; build and real-TV verification pending.
 
 ### Decisions
 - Separate `:tv` Android application module with applicationId `com.osratube.tv` and independent data.
@@ -47,7 +47,7 @@ Status: Phase 2 child home, channels, playlists, and video details implemented i
 - First child has an optional PIN hashed with `ProfilePinHasher` and verified through `ProfilePinManager`.
 - TV language is English/Arabic only. Selecting a language immediately applies it and advances the wizard.
 - Additional languages require translated TV `values-*` resources and entries in `TvLocaleManager.languages`; no architecture change is needed.
-- TV layouts target a 960x540dp worst-case viewport; frame padding is 48dp horizontal / 28dp vertical.
+- TV layouts target a 960x540dp worst-case viewport; frame padding is 24dp horizontal per side (48dp total) / 28dp vertical per side.
 - PIN screens use a two-column landscape layout with 88x60dp keys; all 12 keys stay visible at 960x540dp without scrolling.
 - Onboarding keeps Back and the step label in a fixed header; system Back still moves back one step.
 - Scrollable onboarding steps use verticalScroll plus bring-into-view on focus; child name entry also uses IME padding with adjustResize.
@@ -60,11 +60,20 @@ Status: Phase 2 child home, channels, playlists, and video details implemented i
 - Child video cards are 16:9 with metadata; channels/playlists are D-pad focusable.
 - Video details fetch the description from NewPipe; playback remains Phase 3, and the Play button is a placeholder entry.
 - Search/Favorites tabs remain placeholders until Phase 4.
-- TvNavRail is 80dp icon-only when unfocused and expands to 220dp with labels while any nav item is focused; content reflows beside it.
-- Initial focus goes to the first content card so the nav rail starts collapsed.
+- TvNavRail is a push navigation rail in a Row layout (rail + content); content takes the remaining width and is displaced, not covered.
+- The rail is attached to the screen start edge, full height, with width animating 0dp <-> 220dp (150ms) based only on whether focus is inside the rail.
+- Background: solid #1A2B3D with a 1dp #2E4660 divider on the content side. No gradient, no outer border, no rounded corners on the screen-edge side.
+- Left (Right in RTL) at the first content item focuses the rail; exit direction or Back closes it and returns focus to content; the next Back at the root opens the profile picker.
+- Navigation does not reset the rail state and content screens do not steal focus while the rail is open.
 - Selected navigation may use a coral fill; general focus uses a coral ring/glow and scale. Selected+focused uses a dark surface, coral ring, and a coral active marker.
+- Content cards use a subtle 1.04 focus scale; general controls keep 1.1.
+- Rail items use 56dp height, 8dp spacing, 24dp icons, 22sp labels, and 16dp edge padding.
+- Rail focus uses a 28dp pill with Primary at 25% opacity and a 2dp coral outline inside the rail bounds, with no scale. The current-destination dot is hidden while focused to avoid colliding with the outline.
+- Home/channel/playlist video content uses horizontal rows at 198dp card width. With 48dp total horizontal overscan and 8dp row padding, roughly 4.2 cards are visible when the rail is closed, and ~3.1 cards when the rail is open.
+- Back buttons in channel/playlist/video details are on the END side; onboarding header remains unchanged.
 - Keypad is the explicit focus-fill exception (coral key with white text).
-- Reusable design-system components now include TvPrimaryButton/TvSecondaryButton, TvFocusCard (16:9), TvFocus/TvSpacing/TvMotion tokens, and nav icon assets.
+- Reusable design-system components now include TvPrimaryButton/TvSecondaryButton, TvFocusCard (16:9), TvVideoRow, TvFocus/TvSpacing/TvMotion tokens, and nav icon assets.
+- `tv/DESIGN.md` documents the current palette, 16/24dp radii, Noto Naskh Arabic font (copied from shared-ui with OFL), and focus scale. The TV theme uses #101820 background, #1A2B3D surface with #2E4660 border, #1FA3A3 primary, and #FF6F61 focus.
 - Preset channel data is duplicated in `:tv` with a sync comment pointing to the phone and desktop lists.
 - `androidx.tv:tv-material:1.1.0` with Compose BOM 2026.05.00 and Kotlin 2.2.10.
 - compileSdk/targetSdk 37, minSdk 26, JVM toolchain 17.
@@ -79,7 +88,7 @@ Status: Phase 2 child home, channels, playlists, and video details implemented i
 ### Phases
 - Phase 0: TV shell, theme, focus, and Leanback entry (accepted).
 - Phase 1: TV language setup, parent/child PIN, first child with preset avatars, preset channels, profile picker, 720p layout hardening, and design-system unification (code complete; verification pending).
-- Phase 2: child home, channels/playlists, and video details (code complete; verification pending).
+- Phase 2: child home, channels/playlists, video details, horizontal rows, and nav overlay behavior (code complete; verification pending).
 - Phase 3: TV player with quality, captions, and queue; optional SponsorBlock.
 - Phase 4: search, favorites, and child profile switching.
 - Phase 5: read-only parent dashboard.
@@ -114,7 +123,7 @@ Status: Phase 2 child home, channels, playlists, and video details implemented i
 
 ## In Progress
 - Android TV Phase 1: final nav/focus verification still pending before acceptance.
-- Android TV Phase 2: home/channel/playlist/video-detail code complete; run `:tv:assembleDebug` and verify on the 720p TV.
+- Android TV Phase 2: home/channel/playlist/video-detail, horizontal rows, subtle card focus, and rail overlay fixes code complete; run `:tv:assembleDebug` and verify on the 720p TV.
 - iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
