@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">OsraTube TV</string>
+    <string name="loading">Loading…</string>
+    <string name="back">Back</string>
 
     <string name="nav_home">Home</string>
     <string name="nav_search">Search</string>
     <string name="nav_favorites">Favorites</string>
     <string name="nav_parents">Parents</string>
+    <string name="tv_preview_badge">Preview</string>
 
     <string name="phase_zero_badge">Phase 0</string>
     <string name="phase_zero_subtitle">Phase 0 TV shell. Profiles, playback, and search arrive in later phases.</string>
@@ -13,7 +16,86 @@
     <string name="placeholder_continue">Continue watching</string>
     <string name="placeholder_continue_body">Playlists and recent videos will appear here.</string>
     <string name="placeholder_profiles">Child profiles</string>
-    <string name="placeholder_profiles_body">Profile selection and PIN entry arrive in Phase 1.</string>
+    <string name="placeholder_profiles_body">Switch profiles from the profile picker.</string>
     <string name="placeholder_remote">Remote ready</string>
     <string name="placeholder_remote_body">Use the D-pad to move, OK to select, and Back to return.</string>
+
+    <string name="onboarding_step">Step %1$d of %2$d</string>
+    <string name="onboarding_language_title">Choose your language</string>
+    <string name="onboarding_language_subtitle">Arabic switches the TV layout to RTL.</string>
+    <string name="onboarding_continue">Continue</string>
+
+    <string name="onboarding_parent_pin_title">Create a parent PIN</string>
+    <string name="onboarding_parent_pin_subtitle">This PIN protects the parent area. Do not use 0000.</string>
+
+    <string name="pin_enter_title">Enter a 4-digit PIN</string>
+    <string name="pin_confirm_title">Confirm the 4-digit PIN</string>
+    <string name="pin_enter_parent">Enter parent PIN</string>
+    <string name="pin_incorrect">Incorrect PIN. Try again.</string>
+    <string name="pin_locked">Too many attempts. Try again in 30 seconds.</string>
+    <string name="pin_mismatch">PINs do not match. Start again.</string>
+    <string name="pin_default_forbidden">0000 is not allowed. Choose another PIN.</string>
+    <string name="pin_change_required_title">Change the default PIN</string>
+    <string name="pin_change_required_subtitle">The default 0000 PIN must be replaced before opening the parent area.</string>
+
+    <string name="onboarding_child_title">Add your first child</string>
+    <string name="onboarding_child_subtitle">Create the profile your child will use on this TV.</string>
+    <string name="child_name_label">Child name</string>
+    <string name="child_name_hint">Type a name</string>
+    <string name="child_gender_label">Avatar</string>
+    <string name="child_boy">Boy</string>
+    <string name="child_girl">Girl</string>
+    <string name="child_avatar_title">Choose avatar</string>
+
+    <string name="child_pin_title">Optional child PIN</string>
+    <string name="child_pin_subtitle">Ask for a PIN when this profile is selected.</string>
+    <string name="child_pin_set">Set child PIN</string>
+    <string name="child_pin_change">Change child PIN</string>
+    <string name="child_pin_remove">Remove PIN</string>
+    <string name="child_pin_enabled">Child PIN enabled</string>
+
+    <string name="onboarding_channels_title">Choose starter channels</string>
+    <string name="onboarding_channels_subtitle">Optional. You can skip this and add channels later.</string>
+    <string name="onboarding_channels_selected">%1$d selected</string>
+    <string name="onboarding_create_profile">Create profile</string>
+    <string name="onboarding_creating_profile">Creating profile…</string>
+    <string name="onboarding_setup_failed">Could not finish setup. Try again.</string>
+
+    <string name="picker_title">Who is watching?</string>
+    <string name="picker_subtitle">Choose a child profile to continue.</string>
+    <string name="picker_parents">Parents</string>
+    <string name="picker_no_profiles">No profiles yet.</string>
+    <string name="picker_profile_pin">PIN</string>
+
+    <string name="parent_pin_gate_subtitle">Enter the parent PIN.</string>
+    <string name="child_pin_gate_subtitle">Enter the PIN for this profile.</string>
+    <string name="parent_stub_title">Parent access granted</string>
+    <string name="parent_stub_body">The full parent dashboard arrives in Phase 5.</string>
+    <string name="back_to_profiles">Back to profiles</string>
+
+    <string name="child_shell_greeting">Watching as %1$s</string>
+    <string name="child_shell_subtitle">Phase 1 placeholder. Channels and playback arrive in Phase 2.</string>
+
+    <string name="feed_loading">Loading videos…</string>
+    <string name="feed_empty">No videos yet.</string>
+    <string name="feed_error">Could not load the feed.</string>
+    <string name="channel_loading">Loading channel…</string>
+    <string name="channel_not_allowed">This channel is not available for this profile.</string>
+    <string name="playlist_loading">Loading playlist…</string>
+    <string name="no_channels">No channels yet.</string>
+    <string name="no_playlists">No playlists yet.</string>
+    <string name="no_videos">No videos yet.</string>
+    <string name="section_channels">Channels</string>
+    <string name="section_playlists">Playlists</string>
+    <string name="section_videos">Videos</string>
+    <string name="retry">Retry</string>
+    <string name="load_more">Load more</string>
+    <string name="play">Play</string>
+    <string name="player_phase3">Playback arrives in Phase 3.</string>
+    <string name="about">About</string>
+    <string name="video_no_description">No description available.</string>
+    <string name="views_count">%1$s views</string>
+    <string name="playlist_video_count">%1$d videos</string>
+    <string name="subscribers_count">%1$s subscribers</string>
+    <string name="channel_label">Channel</string>
 </resources>

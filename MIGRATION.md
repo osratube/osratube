@@ -36,12 +36,36 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
 - iOS framework is static, named Shared, with BundledSQLiteDriver and NSUserDefaults storage.
 
 ## Android TV (`feature/android-tv`)
-Status: Phase 0 TV shell implemented in `:tv`; build and emulator verification pending.
+Status: Phase 2 child home, channels, playlists, and video details implemented in `:tv`; build and real-TV verification pending.
 
 ### Decisions
 - Separate `:tv` Android application module with applicationId `com.osratube.tv` and independent data.
-- `:tv` does not depend on `:shared` yet; shared Room/extractor wiring starts when TV data work begins.
+- `:tv` depends on `:shared` and `:extractor-newpipe`; no `:shared` changes were required.
+- TV data uses the shared Room factory and is isolated by the separate `com.osratube.tv` application sandbox.
 - No changes to `:app`; phone UI and behavior remain frozen.
+- TV setup uses `PinManager(createDefaultPin = false)`; parent PIN `0000` is rejected and any existing default PIN forces a change.
+- First child has an optional PIN hashed with `ProfilePinHasher` and verified through `ProfilePinManager`.
+- TV language is English/Arabic only. Selecting a language immediately applies it and advances the wizard.
+- Additional languages require translated TV `values-*` resources and entries in `TvLocaleManager.languages`; no architecture change is needed.
+- TV layouts target a 960x540dp worst-case viewport; frame padding is 48dp horizontal / 28dp vertical.
+- PIN screens use a two-column landscape layout with 88x60dp keys; all 12 keys stay visible at 960x540dp without scrolling.
+- Onboarding keeps Back and the step label in a fixed header; system Back still moves back one step.
+- Scrollable onboarding steps use verticalScroll plus bring-into-view on focus; child name entry also uses IME padding with adjustResize.
+- Child-name IME action is Next and moves focus to the first gender card.
+- TV presets use 12 animal avatars stored as `tv-avatar:<id>` tokens in the existing `ChildProfile.avatarPath`; no `:shared` change is needed.
+- Avatar token parsing/rendering is TV-only. Phone/TV profile sync would require a future shared avatar renderer.
+- TV uses the supplied dark-teal palette, coral focus accent, display/headline/label/body type scale, spacing/radius, and 150ms motion tokens.
+- Phase 2 reuses shared ChildFeedStore/ChildFeedSyncCoordinator/ChannelScreenRepository; no shared changes were needed.
+- TV video/card thumbnails use Coil2 (same as `:app`, direct dependency; no catalog change) because the catalog Coil3 3.3.0 lacks an Android network variant.
+- Child video cards are 16:9 with metadata; channels/playlists are D-pad focusable.
+- Video details fetch the description from NewPipe; playback remains Phase 3, and the Play button is a placeholder entry.
+- Search/Favorites tabs remain placeholders until Phase 4.
+- TvNavRail is 80dp icon-only when unfocused and expands to 220dp with labels while any nav item is focused; content reflows beside it.
+- Initial focus goes to the first content card so the nav rail starts collapsed.
+- Selected navigation may use a coral fill; general focus uses a coral ring/glow and scale. Selected+focused uses a dark surface, coral ring, and a coral active marker.
+- Keypad is the explicit focus-fill exception (coral key with white text).
+- Reusable design-system components now include TvPrimaryButton/TvSecondaryButton, TvFocusCard (16:9), TvFocus/TvSpacing/TvMotion tokens, and nav icon assets.
+- Preset channel data is duplicated in `:tv` with a sync comment pointing to the phone and desktop lists.
 - `androidx.tv:tv-material:1.1.0` with Compose BOM 2026.05.00 and Kotlin 2.2.10.
 - compileSdk/targetSdk 37, minSdk 26, JVM toolchain 17.
 - Leanback-only launcher, landscape, placeholder 320x180 banner; final banner supplied later.
@@ -50,12 +74,12 @@ Status: Phase 0 TV shell implemented in `:tv`; build and emulator verification p
 - Player scope: quality, captions, playlist queue; SponsorBlock only if low-risk; no Cast.
 - Search uses the system on-screen keyboard first; voice search later.
 - No phone-TV sync.
-- Testing is Android TV emulator only for now.
+- Testing uses the Android TV emulator plus the real 720p Haier TV.
 
 ### Phases
-- Phase 0: TV shell, theme, focus, and Leanback entry (code complete; verification pending).
-- Phase 1: simplified onboarding, PIN, profile picker, and independent TV storage.
-- Phase 2: child home, channels/playlists, and video details.
+- Phase 0: TV shell, theme, focus, and Leanback entry (accepted).
+- Phase 1: TV language setup, parent/child PIN, first child with preset avatars, preset channels, profile picker, 720p layout hardening, and design-system unification (code complete; verification pending).
+- Phase 2: child home, channels/playlists, and video details (code complete; verification pending).
 - Phase 3: TV player with quality, captions, and queue; optional SponsorBlock.
 - Phase 4: search, favorites, and child profile switching.
 - Phase 5: read-only parent dashboard.
@@ -89,7 +113,8 @@ Status: Phase 0 TV shell implemented in `:tv`; build and emulator verification p
   - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
-- Android TV Phase 0: TV shell code complete; run `:tv:assembleDebug` and emulator verification.
+- Android TV Phase 1: final nav/focus verification still pending before acceptance.
+- Android TV Phase 2: home/channel/playlist/video-detail code complete; run `:tv:assembleDebug` and verify on the 720p TV.
 - iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify

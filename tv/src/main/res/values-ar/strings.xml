@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">أسرتيوب TV</string>
+    <string name="loading">جارٍ التحميل…</string>
+    <string name="back">رجوع</string>
 
     <string name="nav_home">الرئيسية</string>
     <string name="nav_search">البحث</string>
     <string name="nav_favorites">المفضلة</string>
     <string name="nav_parents">الوالدان</string>
+    <string name="tv_preview_badge">معاينة</string>
 
     <string name="phase_zero_badge">المرحلة 0</string>
     <string name="phase_zero_subtitle">واجهة Android TV الأولية. الملفات والمشغّل والبحث في المراحل القادمة.</string>
@@ -13,7 +16,86 @@
     <string name="placeholder_continue">متابعة المشاهدة</string>
     <string name="placeholder_continue_body">ستظهر قوائم التشغيل والفيديوهات الأخيرة هنا.</string>
     <string name="placeholder_profiles">ملفات الأطفال</string>
-    <string name="placeholder_profiles_body">اختيار الملف ورمز PIN في المرحلة الأولى.</string>
+    <string name="placeholder_profiles_body">بدّل الملفات من شاشة اختيار الملف.</string>
     <string name="placeholder_remote">جاهز لجهاز التحكم</string>
     <string name="placeholder_remote_body">استخدم الأسهم للتنقل، وOK للاختيار، وزر الرجوع للعودة.</string>
+
+    <string name="onboarding_step">الخطوة %1$d من %2$d</string>
+    <string name="onboarding_language_title">اختر اللغة</string>
+    <string name="onboarding_language_subtitle">اختيار العربية يحوّل واجهة التلفاز إلى RTL.</string>
+    <string name="onboarding_continue">متابعة</string>
+
+    <string name="onboarding_parent_pin_title">أنشئ رمز PIN للوالدين</string>
+    <string name="onboarding_parent_pin_subtitle">يحمي هذا الرمز منطقة الوالدين. لا تستخدم 0000.</string>
+
+    <string name="pin_enter_title">أدخل رمز PIN من 4 أرقام</string>
+    <string name="pin_confirm_title">أكّد رمز PIN من 4 أرقام</string>
+    <string name="pin_enter_parent">أدخل رمز الوالدين</string>
+    <string name="pin_incorrect">رمز PIN غير صحيح. حاول مرة أخرى.</string>
+    <string name="pin_locked">محاولات كثيرة. حاول بعد 30 ثانية.</string>
+    <string name="pin_mismatch">الرمزان غير متطابقين. ابدأ من جديد.</string>
+    <string name="pin_default_forbidden">لا يُسمح بالرمز 0000. اختر رمزًا آخر.</string>
+    <string name="pin_change_required_title">غيّر رمز PIN الافتراضي</string>
+    <string name="pin_change_required_subtitle">يجب استبدال الرمز الافتراضي 0000 قبل فتح منطقة الوالدين.</string>
+
+    <string name="onboarding_child_title">أضف طفلك الأول</string>
+    <string name="onboarding_child_subtitle">أنشئ الملف الذي سيستخدمه طفلك على هذا التلفاز.</string>
+    <string name="child_name_label">اسم الطفل</string>
+    <string name="child_name_hint">اكتب الاسم</string>
+    <string name="child_gender_label">الصورة الرمزية</string>
+    <string name="child_boy">ولد</string>
+    <string name="child_girl">بنت</string>
+    <string name="child_avatar_title">اختر الصورة</string>
+
+    <string name="child_pin_title">رمز PIN اختياري للطفل</string>
+    <string name="child_pin_subtitle">اطلب رمزًا عند اختيار هذا الملف.</string>
+    <string name="child_pin_set">تعيين رمز للطفل</string>
+    <string name="child_pin_change">تغيير رمز الطفل</string>
+    <string name="child_pin_remove">إزالة الرمز</string>
+    <string name="child_pin_enabled">رمز الطفل مفعّل</string>
+
+    <string name="onboarding_channels_title">اختر قنوات البداية</string>
+    <string name="onboarding_channels_subtitle">اختياري. يمكنك التخطي وإضافة القنوات لاحقًا.</string>
+    <string name="onboarding_channels_selected">المحدد: %1$d</string>
+    <string name="onboarding_create_profile">إنشاء الملف</string>
+    <string name="onboarding_creating_profile">جارٍ إنشاء الملف…</string>
+    <string name="onboarding_setup_failed">تعذّر إكمال الإعداد. حاول مرة أخرى.</string>
+
+    <string name="picker_title">من يشاهد؟</string>
+    <string name="picker_subtitle">اختر ملف طفل للمتابعة.</string>
+    <string name="picker_parents">الوالدان</string>
+    <string name="picker_no_profiles">لا توجد ملفات بعد.</string>
+    <string name="picker_profile_pin">رمز</string>
+
+    <string name="parent_pin_gate_subtitle">أدخل رمز PIN للوالدين.</string>
+    <string name="child_pin_gate_subtitle">أدخل رمز PIN لهذا الملف.</string>
+    <string name="parent_stub_title">تم منح صلاحية الوالدين</string>
+    <string name="parent_stub_body">لوحة الوالدين الكاملة في المرحلة الخامسة.</string>
+    <string name="back_to_profiles">العودة إلى الملفات</string>
+
+    <string name="child_shell_greeting">المشاهدة باسم %1$s</string>
+    <string name="child_shell_subtitle">شاشة مؤقتة للمرحلة الأولى. القنوات والتشغيل في المرحلة الثانية.</string>
+
+    <string name="feed_loading">جارٍ تحميل الفيديوهات…</string>
+    <string name="feed_empty">لا توجد فيديوهات بعد.</string>
+    <string name="feed_error">تعذّر تحميل الفيد.</string>
+    <string name="channel_loading">جارٍ تحميل القناة…</string>
+    <string name="channel_not_allowed">هذه القناة غير متاحة لهذا الملف.</string>
+    <string name="playlist_loading">جارٍ تحميل قائمة التشغيل…</string>
+    <string name="no_channels">لا توجد قنوات بعد.</string>
+    <string name="no_playlists">لا توجد قوائم تشغيل بعد.</string>
+    <string name="no_videos">لا توجد فيديوهات بعد.</string>
+    <string name="section_channels">القنوات</string>
+    <string name="section_playlists">قوائم التشغيل</string>
+    <string name="section_videos">الفيديوهات</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="load_more">تحميل المزيد</string>
+    <string name="play">تشغيل</string>
+    <string name="player_phase3">التشغيل سيصل في المرحلة الثالثة.</string>
+    <string name="about">حول</string>
+    <string name="video_no_description">لا يوجد وصف متاح.</string>
+    <string name="views_count">%1$s مشاهدة</string>
+    <string name="playlist_video_count">%1$d فيديو</string>
+    <string name="subscribers_count">%1$s مشترك</string>
+    <string name="channel_label">القناة</string>
 </resources>
