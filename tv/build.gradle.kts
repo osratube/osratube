@@ -52,5 +52,8 @@ dependencies {
     implementation(libs.androidx.tv.material)
     implementation(libs.kotlinx.coroutines.core)
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.0.4")
 }

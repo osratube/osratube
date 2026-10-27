@@ -98,4 +98,26 @@
     <string name="playlist_video_count">%1$d videos</string>
     <string name="subscribers_count">%1$s subscribers</string>
     <string name="channel_label">Channel</string>
+    <string name="watching_now">Watching now</string>
+    <string name="time_limit_reached_title">Time is up for today!</string>
+    <string name="time_limit_reached_message">You have reached your daily watching limit. Ask a parent to adjust your time limit or come back tomorrow.</string>
+    <string name="exit_player">Exit</string>
+    <string name="player_captions">Subtitles</string>
+    <string name="player_captions_off">Off</string>
+    <string name="player_speed">Speed</string>
+    <string name="player_repeat">Repeat</string>
+    <string name="player_repeat_on">Repeat: On</string>
+    <string name="player_repeat_off">Repeat: Off</string>
+    <string name="player_like">Favorite</string>
+    <string name="player_settings">Settings</string>
+    <string name="player_sleep_timer">Sleep timer</string>
+    <string name="player_sleep_timer_off">Off</string>
+    <string name="player_sleep_minutes">%1$d minutes</string>
+    <string name="player_audio_track">Audio track</string>
+    <string name="player_audio_original">Original</string>
+    <string name="player_suggestions">Up next</string>
+    <string name="player_quality">Quality</string>
+    <string name="sponsor_skipped">Sponsor segment skipped</string>
+    <string name="player_description">Description</string>
+    <string name="close">Close</string>
 </resources>

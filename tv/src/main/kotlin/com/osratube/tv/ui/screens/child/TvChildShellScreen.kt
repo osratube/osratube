@@ -46,6 +46,7 @@ import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.ui.components.TvNavRail
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.screens.TvPlaceholderScreen
+import com.osratube.tv.ui.screens.player.TvPlayerScreen
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvMotion
 import com.osratube.tv.ui.theme.TvRail
@@ -59,7 +60,11 @@ private sealed interface TvChildRoute {
         val header: ChannelHeaderUi,
         val playlist: ChannelPlaylistUi,
     ) : TvChildRoute
-    data class Video(val video: TvVideoItem) : TvChildRoute
+    data class Player(
+        val video: TvVideoItem,
+        val playlist: List<TvVideoItem> = emptyList(),
+        val playlistIndex: Int = 0,
+    ) : TvChildRoute
 }
 
 @Composable
@@ -167,6 +172,32 @@ internal fun TvChildShellScreen(
         }
     }
 
+    if (selectedTab == 0 && currentRoute is TvChildRoute.Player) {
+        val playerRoute = currentRoute as TvChildRoute.Player
+        TvPlayerScreen(
+            video = playerRoute.video,
+            profile = profile,
+            services = services,
+            playlist = playerRoute.playlist,
+            playlistIndex = playerRoute.playlistIndex,
+            onBack = { pop() },
+            onOpenChannel = { videoItem ->
+                push(TvChildRoute.Channel(videoItem.toChannelTarget()))
+            },
+            onVideoChange = { newVideo, newPlaylist, newIndex ->
+                if (backStack.isNotEmpty() && backStack.last() is TvChildRoute.Player) {
+                    backStack[backStack.lastIndex] = TvChildRoute.Player(
+                        video = newVideo,
+                        playlist = newPlaylist,
+                        playlistIndex = newIndex,
+                    )
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -184,6 +215,7 @@ internal fun TvChildShellScreen(
             if (railWidth > 0.dp || railHasFocus) {
                 TvNavRail(
                     selected = TvDestination.entries[selectedTab],
+                    profile = profile,
                     selectedFocusRequester = railSelectedFocusRequester,
                     onSelect = { destination ->
                         when (destination) {
@@ -221,7 +253,7 @@ internal fun TvChildShellScreen(
                                 railVisible = railHasFocus,
                                 initialFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
-                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
                                 onChannelClick = { channel -> push(TvChildRoute.Channel(channel.toTarget())) },
                                 onRetry = homeState::refresh,
                                 modifier = Modifier.fillMaxSize(),
@@ -237,7 +269,7 @@ internal fun TvChildShellScreen(
                                 railReturnFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
                                 onBack = { pop() },
-                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
                                 onPlaylistClick = { playlist, header ->
                                     push(TvChildRoute.Playlist(header, playlist))
                                 },
@@ -254,18 +286,10 @@ internal fun TvChildShellScreen(
                                 railReturnFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
                                 onBack = { pop() },
-                                onVideoClick = { video -> push(TvChildRoute.Video(video)) },
+                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
                             )
 
-                            is TvChildRoute.Video -> TvVideoDetailScreen(
-                                video = route.video,
-                                railVisible = railHasFocus,
-                                railReturnFocusRequester = contentFocusRequester,
-                                onOpenRail = { openRail() },
-                                onBack = { pop() },
-                                onChannelClick = { push(TvChildRoute.Channel(route.video.toChannelTarget())) },
-                                modifier = Modifier.fillMaxSize(),
-                            )
+                            is TvChildRoute.Player -> Unit
                         }
                     } else {
                         TvPlaceholderScreen(

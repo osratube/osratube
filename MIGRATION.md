@@ -36,9 +36,25 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
 - iOS framework is static, named Shared, with BundledSQLiteDriver and NSUserDefaults storage.
 
 ## Android TV (`feature/android-tv`)
-Status: Phase 2 child home, channels, playlists, video details, and the TV feedback layout/nav fixes implemented in `:tv`; build and real-TV verification pending.
+Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in `:tv`. Verification pending on hardware.
 
 ### Decisions
+- Direct fullscreen video playback: tapping a video card in Home, Channel, or Playlist opens `TvPlayerScreen` directly. `TvVideoDetailScreen` removed.
+- Video description is accessible directly in the player via an info icon button opening `TvPlayerDescriptionPanel` (side overlay, D-pad scrollable, Back key closes panel first).
+- Player controls overlay redesigned with circular 56dp icon buttons (72dp play/pause) using copied vector drawables (`ic_play`, `ic_pause`, `ic_replay_10`, `ic_forward_10`, `ic_skip_previous`, `ic_skip_next`, `ic_speed`, `ic_captions`, `ic_loop`, `ic_info`, `ic_favorite`, `ic_favorite_border`, `ic_settings`, `ic_sleep_timer`, `ic_audio_track`, `ic_quality`).
+- Control layout: Bottom-Start = Favorite, Repeat, Settings button (opens unified dialog). Bottom-Center = Previous (if playlist), Play/Pause, Next (if playlist). Bottom-End = Channel avatar button (navigates to channel screen), Description button.
+- Settings dialog is a two-level menu: main list (Speed, Audio track [only if >1 track], Captions, Sleep timer) → sub-dialog per item. Closing any sub-dialog returns focus to the main menu; closing the main dialog returns focus to play/pause.
+- Repeat = repeat current video only (One/Off). No repeat-all. Triggered by the repeat button; handled in `Player.Listener.onPlaybackStateChanged`.
+- Favorite toggle: `VideoLibraryDao.upsertFavorite` / `deleteFavorite` via reactive `observeFavoriteCount`. Changes are immediate, persisted to Room.
+- Audio track selection updates `trackSelectionParameters.preferredAudioLanguage`.
+- Sleep timer: countdown runs in the playback loop tick (1-second interval), pauses the player when it expires.
+- Quality is set from parent settings (`KeyValueStore` key `default_quality`, default `"720"`). Children cannot change quality from the player (Settings dialog does not include a quality option at runtime).
+- Suggestions row: same-channel videos from `VideoLibraryDao.getVideos(channelKey)`, current video excluded, blocked videos excluded via `ChannelDao.isVideoBlocked`. Peeking at 52dp; D-pad Down expands to 160dp / focuses first card; D-pad Up or Back collapses and returns focus to play/pause.
+- Focus-return policy: every dialog dismiss explicitly calls `playPauseFocusRequester.requestFocus()` (wrapped in `withFrameNanos`). If controls become visible with no focused element, any D-pad key shows controls and focuses play/pause.
+- Back key priority: description panel → any open dialog → suggestions collapse → hide controls → exit player.
+- Timeline progress bar and center seek controls are strictly LTR in all layouts including Arabic.
+- Channel avatar in player shows `TvAvatarPreset` if the avatar URL is a `tv-avatar:` token; otherwise shows first letter of channel name (YouTube channels always show the letter fallback).
+- Focus styling: 2dp coral `#FF6F61` ring with `#1A2B3D` fill; active toggles (repeat, favorite, sleep timer active) use `#1FA3A3` fill.
 - Separate `:tv` Android application module with applicationId `com.osratube.tv` and independent data.
 - `:tv` depends on `:shared` and `:extractor-newpipe`; no `:shared` changes were required.
 - TV data uses the shared Room factory and is isolated by the separate `com.osratube.tv` application sandbox.
@@ -58,8 +74,6 @@ Status: Phase 2 child home, channels, playlists, video details, and the TV feedb
 - Phase 2 reuses shared ChildFeedStore/ChildFeedSyncCoordinator/ChannelScreenRepository; no shared changes were needed.
 - TV video/card thumbnails use Coil2 (same as `:app`, direct dependency; no catalog change) because the catalog Coil3 3.3.0 lacks an Android network variant.
 - Child video cards are 16:9 with metadata; channels/playlists are D-pad focusable.
-- Video details fetch the description from NewPipe; playback remains Phase 3, and the Play button is a placeholder entry.
-- Search/Favorites tabs remain placeholders until Phase 4.
 - TvNavRail is a push navigation rail in a Row layout (rail + content); content takes the remaining width and is displaced, not covered.
 - The rail is attached to the screen start edge, full height, with width animating 0dp <-> 220dp (150ms) based only on whether focus is inside the rail.
 - Background: solid #1A2B3D with a 1dp #2E4660 divider on the content side. No gradient, no outer border, no rounded corners on the screen-edge side.
@@ -87,9 +101,9 @@ Status: Phase 2 child home, channels, playlists, video details, and the TV feedb
 
 ### Phases
 - Phase 0: TV shell, theme, focus, and Leanback entry (accepted).
-- Phase 1: TV language setup, parent/child PIN, first child with preset avatars, preset channels, profile picker, 720p layout hardening, and design-system unification (code complete; verification pending).
-- Phase 2: child home, channels/playlists, video details, horizontal rows, and nav overlay behavior (code complete; verification pending).
-- Phase 3: TV player with quality, captions, and queue; optional SponsorBlock.
+- Phase 1: TV language setup, parent/child PIN, first child with preset avatars, preset channels, profile picker, 720p layout hardening, and design-system unification (accepted).
+- Phase 2: child home, channels/playlists, video details, horizontal rows, and push nav rail behavior (accepted).
+- Phase 3: TV player with quality, captions, queue, SponsorBlock, favorite toggle, single-video repeat, unified settings dialog, sleep timer, audio track, filtered suggestions row, focus-return policy (Batch A + B code complete; verify on hardware).
 - Phase 4: search, favorites, and child profile switching.
 - Phase 5: read-only parent dashboard.
 - Phase 6: full parent management (deferred/optional).
@@ -122,10 +136,12 @@ Status: Phase 2 child home, channels, playlists, video details, and the TV feedb
   - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
-- Android TV Phase 1: final nav/focus verification still pending before acceptance.
-- Android TV Phase 2: home/channel/playlist/video-detail, horizontal rows, subtle card focus, and rail overlay fixes code complete; run `:tv:assembleDebug` and verify on the 720p TV.
+- Android TV Phase 3: all code complete; run `:tv:assembleDebug` then `:tv:installDebug` to verify on hardware.
+- Android TV Phase 4: search, favorites, child profile switching (next phase).
 - iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
   - iOS UI shell and native extractor are not implemented
 - Desktop Phase 8c (packaging: deb/MSI) deferred. Desktop frozen at phase 8b.
+
+

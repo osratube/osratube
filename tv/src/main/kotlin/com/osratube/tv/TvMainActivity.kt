@@ -7,11 +7,13 @@ import androidx.activity.compose.setContent
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.OnboardingManager
+import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.security.PinManager
 import com.osratube.data.security.ProfilePinManager
 import com.osratube.extractor.NewPipeInitializer
 import com.osratube.tv.core.TvLocaleManager
 import com.osratube.tv.data.TvSharedPreferencesStore
+import com.osratube.tv.player.TvSponsorBlockManager
 import com.osratube.tv.ui.theme.OsraTubeTvTheme
 
 class TvMainActivity : ComponentActivity() {
@@ -29,6 +31,7 @@ class TvMainActivity : ComponentActivity() {
         NewPipeInitializer.initialize(TvLocaleManager.currentLanguage(this))
 
         val database = AppDatabase.getDatabase(this)
+        val settingsStore = TvSharedPreferencesStore(this, "osratube_tv_settings")
         val services = TvServices(
             database = database,
             pinManager = PinManager(
@@ -42,6 +45,11 @@ class TvMainActivity : ComponentActivity() {
                 TvSharedPreferencesStore(this, "osratube_tv_onboarding"),
             ),
             localeManager = TvLocaleManager(this),
+            timeLimitManager = TimeLimitManager(
+                store = TvSharedPreferencesStore(this, "osratube_tv_timelimit"),
+            ),
+            sponsorBlockManager = TvSponsorBlockManager(settingsStore),
+            settingsStore = settingsStore,
         )
 
         setContent {

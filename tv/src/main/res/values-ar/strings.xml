@@ -98,4 +98,26 @@
     <string name="playlist_video_count">%1$d فيديو</string>
     <string name="subscribers_count">%1$s مشترك</string>
     <string name="channel_label">القناة</string>
+    <string name="watching_now">يشاهد الآن</string>
+    <string name="time_limit_reached_title">انتهى وقت المشاهدة اليوم!</string>
+    <string name="time_limit_reached_message">لقد وصلت إلى الحد اليومي المسموح به للمشاهدة. يمكنك العودة غداً أو الطلب من والديك تمديد الوقت.</string>
+    <string name="exit_player">خروج</string>
+    <string name="player_captions">الترجمة</string>
+    <string name="player_captions_off">إيقاف</string>
+    <string name="player_speed">السرعة</string>
+    <string name="player_repeat">التكرار</string>
+    <string name="player_repeat_on">التكرار: مفعل</string>
+    <string name="player_repeat_off">التكرار: معطل</string>
+    <string name="player_like">المفضلة</string>
+    <string name="player_settings">الإعدادات</string>
+    <string name="player_sleep_timer">مؤقت النوم</string>
+    <string name="player_sleep_timer_off">إيقاف</string>
+    <string name="player_sleep_minutes">%1$d دقيقة</string>
+    <string name="player_audio_track">المسار الصوتي</string>
+    <string name="player_audio_original">الأصلي</string>
+    <string name="player_suggestions">المقترحات</string>
+    <string name="player_quality">الجودة</string>
+    <string name="sponsor_skipped">تم تخطي مقطع الإعلان الراعي</string>
+    <string name="player_description">الوصف</string>
+    <string name="close">إغلاق</string>
 </resources>

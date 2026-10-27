@@ -37,13 +37,16 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.osratube.data.entity.ChildProfile
 import com.osratube.tv.R
 import com.osratube.tv.TvDestination
+import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
@@ -51,6 +54,7 @@ import com.osratube.tv.ui.theme.TvRail
 import com.osratube.tv.ui.theme.TvRailText
 import com.osratube.tv.ui.theme.TvSurface
 import com.osratube.tv.ui.theme.TvTextPrimary
+import com.osratube.tv.ui.theme.TvTextSecondary
 
 private val TvDestination.iconRes: Int
     get() = when (this) {
@@ -66,6 +70,7 @@ internal fun TvNavRail(
     onSelect: (TvDestination) -> Unit,
     onRequestContentFocus: () -> Unit,
     modifier: Modifier = Modifier,
+    profile: ChildProfile? = null,
     selectedFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -107,6 +112,38 @@ internal fun TvNavRail(
                         Modifier
                     },
                 )
+            }
+
+            if (profile != null) {
+                Spacer(Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = TvRail.EdgePadding),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    TvAvatar(
+                        preset = TvAvatarPresets.fromToken(profile.avatarPath),
+                        fallbackText = profile.name,
+                        modifier = Modifier.size(40.dp),
+                    )
+                    Column {
+                        Text(
+                            text = stringResource(R.string.watching_now),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TvTextSecondary,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TvTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
 
