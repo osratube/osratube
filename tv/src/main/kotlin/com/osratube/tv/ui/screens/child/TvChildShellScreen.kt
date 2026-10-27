@@ -64,6 +64,7 @@ private sealed interface TvChildRoute {
         val video: TvVideoItem,
         val playlist: List<TvVideoItem> = emptyList(),
         val playlistIndex: Int = 0,
+        val returnTab: Int = 0,
     ) : TvChildRoute
 }
 
@@ -135,13 +136,15 @@ internal fun TvChildShellScreen(
     }
 
     fun push(route: TvChildRoute) {
-        selectedTab = 0
         backStack.add(route)
     }
 
     fun pop() {
         if (backStack.size > 1) {
-            backStack.removeAt(backStack.lastIndex)
+            val popped = backStack.removeAt(backStack.lastIndex)
+            if (popped is TvChildRoute.Player) {
+                selectedTab = popped.returnTab
+            }
         } else {
             onSwitchProfile()
         }
@@ -172,7 +175,7 @@ internal fun TvChildShellScreen(
         }
     }
 
-    if (selectedTab == 0 && currentRoute is TvChildRoute.Player) {
+    if (currentRoute is TvChildRoute.Player) {
         val playerRoute = currentRoute as TvChildRoute.Player
         TvPlayerScreen(
             video = playerRoute.video,
@@ -186,10 +189,12 @@ internal fun TvChildShellScreen(
             },
             onVideoChange = { newVideo, newPlaylist, newIndex ->
                 if (backStack.isNotEmpty() && backStack.last() is TvChildRoute.Player) {
+                    val current = backStack.last() as TvChildRoute.Player
                     backStack[backStack.lastIndex] = TvChildRoute.Player(
                         video = newVideo,
                         playlist = newPlaylist,
                         playlistIndex = newIndex,
+                        returnTab = current.returnTab,
                     )
                 }
             },
@@ -216,14 +221,19 @@ internal fun TvChildShellScreen(
                 TvNavRail(
                     selected = TvDestination.entries[selectedTab],
                     profile = profile,
+                    onSwitchProfile = onSwitchProfile,
                     selectedFocusRequester = railSelectedFocusRequester,
                     onSelect = { destination ->
                         when (destination) {
                             TvDestination.Home -> goHome()
                             TvDestination.Search -> {
-                                selectedTab = 1
-                                backStack.clear()
-                                backStack.add(TvChildRoute.Home)
+                                if (profile.searchEnabled) {
+                                    selectedTab = 1
+                                    backStack.clear()
+                                    backStack.add(TvChildRoute.Home)
+                                } else {
+                                    goHome()
+                                }
                             }
                             TvDestination.Favorites -> {
                                 selectedTab = 2
@@ -245,61 +255,86 @@ internal fun TvChildShellScreen(
         ) {
             TvScreenFrame {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (selectedTab == 0) {
-                        when (val route = currentRoute) {
-                            TvChildRoute.Home -> TvChildHomeScreen(
+                    when (selectedTab) {
+                        0 -> {
+                            when (val route = currentRoute) {
+                                TvChildRoute.Home -> TvChildHomeScreen(
+                                    profile = profile,
+                                    state = homeState,
+                                    railVisible = railHasFocus,
+                                    initialFocusRequester = contentFocusRequester,
+                                    onOpenRail = { openRail() },
+                                    onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 0)) },
+                                    onChannelClick = { channel -> push(TvChildRoute.Channel(channel.toTarget())) },
+                                    onRetry = homeState::refresh,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+
+                                is TvChildRoute.Channel -> ChildChannelRoute(
+                                    target = route.target,
+                                    profileId = profile.id,
+                                    repository = channelRepository,
+                                    channelDao = channelDao,
+                                    scope = scope,
+                                    railVisible = railHasFocus,
+                                    railReturnFocusRequester = contentFocusRequester,
+                                    onOpenRail = { openRail() },
+                                    onBack = { pop() },
+                                    onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 0)) },
+                                    onPlaylistClick = { playlist, header ->
+                                        push(TvChildRoute.Playlist(header, playlist))
+                                    },
+                                )
+
+                                is TvChildRoute.Playlist -> ChildPlaylistRoute(
+                                    header = route.header,
+                                    playlist = route.playlist,
+                                    profileId = profile.id,
+                                    repository = channelRepository,
+                                    channelDao = channelDao,
+                                    scope = scope,
+                                    railVisible = railHasFocus,
+                                    railReturnFocusRequester = contentFocusRequester,
+                                    onOpenRail = { openRail() },
+                                    onBack = { pop() },
+                                    onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 0)) },
+                                )
+
+                                is TvChildRoute.Player -> Unit
+                            }
+                        }
+                        1 -> {
+                            TvSearchScreen(
                                 profile = profile,
-                                state = homeState,
+                                channelDao = channelDao,
                                 railVisible = railHasFocus,
                                 initialFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
-                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
-                                onChannelClick = { channel -> push(TvChildRoute.Channel(channel.toTarget())) },
-                                onRetry = homeState::refresh,
+                                onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 1)) },
                                 modifier = Modifier.fillMaxSize(),
                             )
-
-                            is TvChildRoute.Channel -> ChildChannelRoute(
-                                target = route.target,
-                                profileId = profile.id,
-                                repository = channelRepository,
-                                channelDao = channelDao,
-                                scope = scope,
-                                railVisible = railHasFocus,
-                                railReturnFocusRequester = contentFocusRequester,
-                                onOpenRail = { openRail() },
-                                onBack = { pop() },
-                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
-                                onPlaylistClick = { playlist, header ->
-                                    push(TvChildRoute.Playlist(header, playlist))
-                                },
-                            )
-
-                            is TvChildRoute.Playlist -> ChildPlaylistRoute(
-                                header = route.header,
-                                playlist = route.playlist,
-                                profileId = profile.id,
-                                repository = channelRepository,
-                                channelDao = channelDao,
-                                scope = scope,
-                                railVisible = railHasFocus,
-                                railReturnFocusRequester = contentFocusRequester,
-                                onOpenRail = { openRail() },
-                                onBack = { pop() },
-                                onVideoClick = { video -> push(TvChildRoute.Player(video = video)) },
-                            )
-
-                            is TvChildRoute.Player -> Unit
                         }
-                    } else {
-                        TvPlaceholderScreen(
-                            destination = TvDestination.entries[selectedTab],
-                            profileName = profile.name,
-                            railVisible = railHasFocus,
-                            onOpenRail = { openRail() },
-                            initialFocusRequester = contentFocusRequester,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        2 -> {
+                            TvFavoritesScreen(
+                                profile = profile,
+                                videoLibraryDao = videoLibraryDao,
+                                railVisible = railHasFocus,
+                                initialFocusRequester = contentFocusRequester,
+                                onOpenRail = { openRail() },
+                                onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 2)) },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        else -> {
+                            TvPlaceholderScreen(
+                                destination = TvDestination.entries[selectedTab],
+                                profileName = profile.name,
+                                railVisible = railHasFocus,
+                                onOpenRail = { openRail() },
+                                initialFocusRequester = contentFocusRequester,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     }
                 }
             }

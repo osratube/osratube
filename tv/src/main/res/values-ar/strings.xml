@@ -120,4 +120,12 @@
     <string name="sponsor_skipped">تم تخطي مقطع الإعلان الراعي</string>
     <string name="player_description">الوصف</string>
     <string name="close">إغلاق</string>
+    <string name="search_hint">ابحث عن فيديوهات…</string>
+    <string name="search_empty_title">البحث في القنوات المعتمدة</string>
+    <string name="search_empty_subtitle">ابحث عن مقاطع فيديو من القنوات التي وافق عليها الوالدان.</string>
+    <string name="search_no_results">لم يتم العثور على فيديوهات</string>
+    <string name="search_disabled">البحث معطل لهذا الملف</string>
+    <string name="favorites_empty">لا توجد فيديوهات في المفضلة بعد</string>
+    <string name="favorites_empty_subtitle">اضغط على أيقونة الإعجاب أثناء تشغيل الفيديو لإضافته هنا.</string>
+    <string name="switch_profile">تبديل الملف الشخصي</string>
 </resources>

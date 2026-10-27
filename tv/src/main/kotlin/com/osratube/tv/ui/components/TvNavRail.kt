@@ -71,6 +71,7 @@ internal fun TvNavRail(
     onRequestContentFocus: () -> Unit,
     modifier: Modifier = Modifier,
     profile: ChildProfile? = null,
+    onSwitchProfile: () -> Unit = {},
     selectedFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -79,6 +80,14 @@ internal fun TvNavRail(
     LaunchedEffect(Unit) {
         withFrameNanos { }
         runCatching { selectedFocusRequester.requestFocus() }
+    }
+
+    val destinations = remember(profile?.searchEnabled) {
+        if (profile?.searchEnabled == false) {
+            TvDestination.entries.filterNot { it == TvDestination.Search }
+        } else {
+            TvDestination.entries
+        }
     }
 
     Box(
@@ -101,7 +110,7 @@ internal fun TvNavRail(
                 },
             verticalArrangement = Arrangement.spacedBy(TvRail.ItemSpacing),
         ) {
-            TvDestination.entries.forEach { destination ->
+            destinations.forEach { destination ->
                 NavItem(
                     destination = destination,
                     selected = destination == selected,
@@ -116,32 +125,58 @@ internal fun TvNavRail(
 
             if (profile != null) {
                 Spacer(Modifier.weight(1f))
-                Row(
+                val avatarInteractionSource = remember { MutableInteractionSource() }
+                val avatarFocused by avatarInteractionSource.collectIsFocusedAsState()
+                val pillShape = RoundedCornerShape(TvRail.PillRadius)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = TvRail.EdgePadding),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = TvRail.ItemInset)
+                        .clip(pillShape)
+                        .then(
+                            if (avatarFocused) {
+                                Modifier
+                                    .background(TvPrimary.copy(alpha = 0.25f))
+                                    .border(TvRail.RingWidth, TvFocusCoral, pillShape)
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable(
+                            interactionSource = avatarInteractionSource,
+                            indication = null,
+                            onClick = onSwitchProfile,
+                        )
+                        .padding(
+                            horizontal = TvRail.EdgePadding - TvRail.ItemInset,
+                            vertical = 8.dp,
+                        ),
                 ) {
-                    TvAvatar(
-                        preset = TvAvatarPresets.fromToken(profile.avatarPath),
-                        fallbackText = profile.name,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.watching_now),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TvTextSecondary,
-                            maxLines = 1,
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TvAvatar(
+                            preset = TvAvatarPresets.fromToken(profile.avatarPath),
+                            fallbackText = profile.name,
+                            modifier = Modifier.size(40.dp),
                         )
-                        Text(
-                            text = profile.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TvTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.watching_now),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (avatarFocused) TvTextPrimary else TvTextSecondary,
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = TvTextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }

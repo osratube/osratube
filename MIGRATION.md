@@ -104,7 +104,7 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
 - Phase 1: TV language setup, parent/child PIN, first child with preset avatars, preset channels, profile picker, 720p layout hardening, and design-system unification (accepted).
 - Phase 2: child home, channels/playlists, video details, horizontal rows, and push nav rail behavior (accepted).
 - Phase 3: TV player with quality, captions, queue, SponsorBlock, favorite toggle, single-video repeat, unified settings dialog, sleep timer, audio track, filtered suggestions row, focus-return policy (Batch A + B code complete; verify on hardware).
-- Phase 4: search, favorites, and child profile switching.
+- Phase 4: search, favorites, and child profile switching (code complete; verify on hardware).
 - Phase 5: read-only parent dashboard.
 - Phase 6: full parent management (deferred/optional).
 - Phase 7: TV polish, accessibility, performance, and release checks.
@@ -136,8 +136,8 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
   - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
-- Android TV Phase 3: all code complete; run `:tv:assembleDebug` then `:tv:installDebug` to verify on hardware.
-- Android TV Phase 4: search, favorites, child profile switching (next phase).
+- Android TV Phase 3 & 4: code complete; run `:tv:assembleDebug` then `:tv:installDebug` to verify on hardware.
+- Android TV Phase 5: read-only parent dashboard (next phase).
 - iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
