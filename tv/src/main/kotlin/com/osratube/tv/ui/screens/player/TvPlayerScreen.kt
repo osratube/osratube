@@ -55,13 +55,17 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.osratube.core.extractor.PageToken
 import com.osratube.core.extractor.VideoDetails
+import com.osratube.core.model.ChannelHeaderUi
+import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
+import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
@@ -119,6 +123,13 @@ fun TvPlayerScreen(
     val scope = rememberCoroutineScope()
     val videoId = remember(video.videoUrl) { extractVideoId(video.videoUrl) }
     val videoLibraryDao = remember(services) { services.database.videoLibraryDao() }
+    val channelRepository = remember(services) {
+        ChannelScreenRepository(
+            channelDao = services.channelDao,
+            videoLibraryDao = videoLibraryDao,
+            extractor = NewPipeVideoExtractor,
+        )
+    }
 
     // ── ExoPlayer ─────────────────────────────────────────────────────────────
     val exoPlayer = remember(context) { ExoPlayer.Builder(context).build() }
@@ -147,7 +158,10 @@ fun TvPlayerScreen(
 
     // ── Suggestions ───────────────────────────────────────────────────────────
     var suggestions by remember { mutableStateOf<List<TvVideoItem>>(emptyList()) }
-    var isSuggestionsExpanded by remember { mutableStateOf(false) }
+    var suggestionsHeader by remember { mutableStateOf<ChannelHeaderUi?>(null) }
+    var suggestionsPageToken by remember { mutableStateOf<PageToken?>(null) }
+    var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
+
 
     // ── Favorite state (reactive from DB) ─────────────────────────────────────
     val favoriteCount by videoLibraryDao
@@ -164,12 +178,13 @@ fun TvPlayerScreen(
     var seekNoticeText by remember { mutableStateOf<String?>(null) }
 
     // Focus requesters
-    val playPauseFocusRequester = remember { FocusRequester() }
-    val rootFocusRequester = remember { FocusRequester() }
+    val playPauseFocusRequester  = remember { FocusRequester() }
+    val progressBarFocusRequester = remember { FocusRequester() }
+    val rootFocusRequester       = remember { FocusRequester() }
 
-    // Tracking which button opened which dialog (so we can return focus on dismiss)
-    // We use playPauseFocusRequester as the default fallback; actual per-button requesters
-    // are managed inline in TvPlayerControlsOverlay via callbacks that set activeDialog.
+    // Suggestions panel — open state + which button to return focus to on close
+    var isSuggestionsPanelOpen by remember { mutableStateOf(false) }
+    var panelReturnFocus by remember { mutableStateOf(playPauseFocusRequester) }
 
     // ── Screen-on lifecycle ────────────────────────────────────────────────────
     DisposableEffect(exoPlayer) {
@@ -211,6 +226,9 @@ fun TvPlayerScreen(
         selectedCaptionTrack = null
         selectedAudioTrack = null
         suggestions = emptyList()
+        suggestionsHeader = null
+        suggestionsPageToken = null
+        isLoadingMoreSuggestions = false
 
         val fetchedDetails = withContext(Dispatchers.IO) {
             runCatching { NewPipeVideoExtractor.fetchVideoDetails(video.videoUrl) }.getOrNull()
@@ -265,20 +283,45 @@ fun TvPlayerScreen(
                 exoPlayer.play()
             }
 
-            // Load suggestions: same-channel approved videos, exclude current + blocked
-            val loadedSuggestions = withContext(Dispatchers.IO) {
+            // Load suggestions:
+            // 1. Initial cached suggestions from local DB (instant)
+            val channelDao = services.database.channelDao()
+            val cachedSuggestions = withContext(Dispatchers.IO) {
                 runCatching<List<TvVideoItem>> {
-                    val channelDao = services.database.channelDao()
                     videoLibraryDao.getVideos(video.channelKey)
                         .filter { cv ->
                             cv.videoId != videoId &&
                                 channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
                         }
-                        .take(30)
                         .map { cv -> cv.toTvVideo(video.channelAvatarUrl) }
                 }.getOrElse { emptyList() }
             }
-            suggestions = loadedSuggestions
+            if (cachedSuggestions.isNotEmpty()) {
+                suggestions = cachedSuggestions
+            }
+
+            // 2. Fetch fresh channel page and pagination token from repository
+            val target = ChannelTarget(
+                channelUrl = video.channelKey.ifBlank { video.channelUrl },
+                channelName = video.channelName,
+                avatarUrl = video.channelAvatarUrl,
+            )
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val initialResult = channelRepository.fetchInitial(target = target, includePlaylists = false)
+                    suggestionsHeader = initialResult.header
+                    suggestionsPageToken = initialResult.source
+                    val freshVideos = initialResult.videos
+                        .filter { cv ->
+                            cv.videoId != videoId &&
+                                channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                        }
+                        .map { cv -> cv.toTvVideo(initialResult.header) }
+                    if (freshVideos.isNotEmpty()) {
+                        suggestions = (suggestions + freshVideos).distinctBy { it.videoId }
+                    }
+                }
+            }
         }
     }
 
@@ -366,8 +409,8 @@ fun TvPlayerScreen(
     }
 
     // ── Auto-hide controls ─────────────────────────────────────────────────────
-    LaunchedEffect(controlsVisible, userActivityTick, isPlaying, activeDialog) {
-        if (controlsVisible && isPlaying && activeDialog == TvActiveDialog.None && !isSuggestionsExpanded) {
+    LaunchedEffect(controlsVisible, userActivityTick, isPlaying, activeDialog, isSuggestionsPanelOpen) {
+        if (controlsVisible && isPlaying && activeDialog == TvActiveDialog.None && !isSuggestionsPanelOpen) {
             delay(3_000L)
             controlsVisible = false
         }
@@ -397,9 +440,9 @@ fun TvPlayerScreen(
         when {
             activeDialog == TvActiveDialog.Description -> activeDialog = TvActiveDialog.None
             activeDialog != TvActiveDialog.None -> activeDialog = TvActiveDialog.None
-            isSuggestionsExpanded -> {
-                isSuggestionsExpanded = false
-                scope.launch { withFrameNanos { }; runCatching { playPauseFocusRequester.requestFocus() } }
+            isSuggestionsPanelOpen -> {
+                isSuggestionsPanelOpen = false
+                scope.launch { withFrameNanos { }; runCatching { panelReturnFocus.requestFocus() } }
             }
             controlsVisible -> controlsVisible = false
             else -> onBack()
@@ -435,11 +478,11 @@ fun TvPlayerScreen(
                                 }
                                 true
                             }
-                            isSuggestionsExpanded -> {
-                                isSuggestionsExpanded = false
+                            isSuggestionsPanelOpen -> {
+                                isSuggestionsPanelOpen = false
                                 scope.launch {
                                     withFrameNanos { }
-                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                    runCatching { panelReturnFocus.requestFocus() }
                                 }
                                 true
                             }
@@ -552,8 +595,9 @@ fun TvPlayerScreen(
         }
 
         // ── Controls overlay ───────────────────────────────────────────────────
+        // Hidden while suggestions panel is open (panel slides above everything)
         TvPlayerControlsOverlay(
-            visible = controlsVisible && activeDialog == TvActiveDialog.None,
+            visible = controlsVisible && activeDialog == TvActiveDialog.None && !isSuggestionsPanelOpen,
             title = video.title,
             channelName = video.channelName,
             channelAvatarPreset = TvAvatarPresets.fromToken(video.channelAvatarUrl),
@@ -570,8 +614,8 @@ fun TvPlayerScreen(
             hasPrevious = playlist.isNotEmpty() && playlistIndex > 0,
             hasNext = playlist.isNotEmpty() && playlistIndex + 1 < playlist.size,
             suggestions = suggestions,
-            isSuggestionsExpanded = isSuggestionsExpanded,
             playPauseFocusRequester = playPauseFocusRequester,
+            progressBarFocusRequester = progressBarFocusRequester,
             onPlayPause = {
                 if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
             },
@@ -622,15 +666,61 @@ fun TvPlayerScreen(
             onOpenDescription = { activeDialog = TvActiveDialog.Description },
             onOpenChannel = { onOpenChannel(video) },
             onSuggestionClick = { suggVideo ->
-                if (playlist.isNotEmpty()) {
-                    // Replace current player item but keep playlist context
-                    onVideoChange(suggVideo, listOf(suggVideo), 0)
-                } else {
-                    onVideoChange(suggVideo, listOf(suggVideo), 0)
+                isSuggestionsPanelOpen = false
+                onVideoChange(suggVideo, listOf(suggVideo), 0)
+            },
+            onOpenSuggestionsPanel = { returnFr ->
+                panelReturnFocus = returnFr
+                isSuggestionsPanelOpen = true
+            },
+            onHideControls = {
+                controlsVisible = false
+            },
+            onUserInteraction = { userActivityTick++ },
+        )
+
+        // ── Suggestions panel (full-screen, above controls, below time-over) ────
+        TvPlayerSuggestionsPanel(
+            visible = isSuggestionsPanelOpen,
+            suggestions = suggestions,
+            returnFocusRequester = panelReturnFocus,
+            onClose = {
+                isSuggestionsPanelOpen = false
+                scope.launch {
+                    withFrameNanos { }
+                    runCatching { panelReturnFocus.requestFocus() }
                 }
             },
-            onSuggestionsExpanded = { expanded -> isSuggestionsExpanded = expanded },
-            onUserInteraction = { userActivityTick++ },
+            onSuggestionClick = { suggVideo ->
+                isSuggestionsPanelOpen = false
+                onVideoChange(suggVideo, listOf(suggVideo), 0)
+            },
+            onLoadMore = {
+                val header = suggestionsHeader
+                val token = suggestionsPageToken
+                if (header != null && token != null && !isLoadingMoreSuggestions) {
+                    isLoadingMoreSuggestions = true
+                    scope.launch(Dispatchers.IO) {
+                        val moreResult = runCatching {
+                            channelRepository.fetchMore(header, token)
+                        }.getOrNull()
+                        if (moreResult != null) {
+                            val (newVideos, nextToken) = moreResult
+                            val channelDao = services.database.channelDao()
+                            val mapped = newVideos
+                                .filter { cv ->
+                                    cv.videoId != videoId &&
+                                        channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                                }
+                                .map { cv -> cv.toTvVideo(header) }
+                            suggestions = (suggestions + mapped).distinctBy { it.videoId }
+                            suggestionsPageToken = nextToken
+                        }
+                        isLoadingMoreSuggestions = false
+                    }
+                }
+            },
+            isLoadingMore = isLoadingMoreSuggestions,
         )
 
         // ── Settings dialog (speed, audio, captions, sleep timer) ─────────────

@@ -116,6 +116,7 @@
     <string name="player_audio_track">المسار الصوتي</string>
     <string name="player_audio_original">الأصلي</string>
     <string name="player_suggestions">المقترحات</string>
+    <string name="player_bar_up_hint">اضغط ↑ مرة أخرى للإخفاء</string>
     <string name="player_quality">الجودة</string>
     <string name="sponsor_skipped">تم تخطي مقطع الإعلان الراعي</string>
     <string name="player_description">الوصف</string>

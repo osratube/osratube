@@ -181,3 +181,56 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
 | `tv/…/child/TvChannelScreen.kt` | videos-first ordering |
 | `tv/src/main/res/values/strings.xml` | new EN strings |
 | `tv/src/main/res/values-ar/strings.xml` | new AR strings |
+
+## TV Polish – Batch B (complete; verify on hardware)
+
+### 5. Focusable progress bar with seek acceleration
+`TvPlayerControlsOverlay.kt`
+- Progress bar is now a first-class focusable `Box` with `progressBarFocusRequester`.
+- Focus ring: 2 dp coral `#FF6F61` border; bar height animates 6 dp → 12 dp when focused.
+- D-pad Up from the buttons row → focuses the bar.
+- While bar is focused:
+  - **Left/Right** seek ±10 s; holding accelerates → ±30 s (after ~4 events) → ±60 s (after ~8).
+  - **Up ×1** → shows hint "Press ↑ again to hide" (auto-clears after 2 s if not pressed again).
+  - **Up ×2** → calls `onHideControls()` (hides all controls, only video remains).
+  - **Down** → returns focus to play/pause button.
+
+### 6. Bottom suggestions tray (4-column grid) + real pagination
+`TvPlayerControlsOverlay.kt`:
+- D-pad Down from any button in the button row directly opens the bottom suggestions tray (`onOpenSuggestionsPanel(lastFocusedFr)`).
+- Progress bar and seeking remain fully intact.
+
+`TvPlayerSuggestionsPanel.kt`:
+- Anchored at bottom of screen (`Alignment.BottomCenter`).
+- Uses `BoxWithConstraints` to dynamically measure available height (`maxHeight`).
+- Starts as a bottom tray (~290 dp, showing ~1.5 rows).
+- Moving focus to Row 1 or beyond (`index >= 4`) smoothly expands the tray (`animateDpAsState`) to occupy up to `maxHeight - 28dp` (showing ~3 full rows of 4 columns).
+- Moving focus back to Row 0 (`index < 4`) smoothly collapses the tray back to 290 dp.
+- Video and audio continue playing uninterrupted behind the dark translucent gradient backdrop.
+- D-pad Down moves to the corresponding video in the next row without skipping.
+- D-pad Up from Row 0 (items 0..3) or Back closes the tray and restores focus to `returnFocusRequester` on the player controls.
+- Auto-loads more videos when approaching the end of the grid.
+
+`TvPlayerScreen.kt`:
+- Added `ChannelScreenRepository` wiring for video suggestions.
+- Initial load instantly displays local cached videos from `videoLibraryDao` and fetches the first online channel page with `PageToken`.
+- `onLoadMore` triggers `channelRepository.fetchMore(header, token)` to load real batches of videos dynamically, filtering out blocked videos and updating the list.
+- BackHandler chain and focus restoration preserved.
+
+### String resources added (EN + AR)
+- `player_bar_up_hint` — "Press ↑ again to hide" / "اضغط ↑ مرة أخرى للإخفاء"
+
+### Files modified
+| File | Change |
+|---|---|
+| `tv/…/player/TvPlayerControlsOverlay.kt` | Focusable bar, button Down opens suggestions tray, focus management |
+| `tv/…/player/TvPlayerSuggestionsPanel.kt` | Bottom-anchored 4-column suggestions tray with ~1.5 rows visible |
+| `tv/…/player/TvPlayerScreen.kt` | ChannelScreenRepository integration, real pagination, focus restoration |
+| `tv/src/main/res/values/strings.xml` | `player_bar_up_hint` EN |
+| `tv/src/main/res/values-ar/strings.xml` | `player_bar_up_hint` AR |
+
+### Command to verify
+```
+./gradlew :tv:assembleDebug
+```
+

@@ -32,6 +32,29 @@ android {
     androidResources {
         generateLocaleConfig = true
     }
+signingConfigs {
+    create("release") {
+        val storePath = providers.gradleProperty("OSRA_STORE_FILE").orNull
+        if (storePath != null) {
+            storeFile = file(storePath)
+            storePassword = providers.gradleProperty("OSRA_STORE_PASSWORD").get()
+            keyAlias = providers.gradleProperty("OSRA_KEY_ALIAS").get()
+            keyPassword = providers.gradleProperty("OSRA_KEY_PASSWORD").get()
+        }
+    }
+}
+
+buildTypes {
+    release {
+        isMinifyEnabled = true
+        isShrinkResources = true
+        proguardFiles(
+            getDefaultProguardFile("proguard-android-optimize.txt"),
+            "proguard-rules.pro"
+        )
+        signingConfig = signingConfigs.getByName("release")
+    }
+}
 }
 
 kotlin {
