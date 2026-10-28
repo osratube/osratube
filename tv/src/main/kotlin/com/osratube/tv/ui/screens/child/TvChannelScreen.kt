@@ -162,6 +162,37 @@ internal fun TvChannelScreen(
                     }
                 }
 
+                if (videos.isEmpty()) {
+                    item(key = "no_videos") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.no_videos),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = TvTextSecondary,
+                            )
+                        }
+                    }
+                } else {
+                    item(key = "videos") {
+                        TvVideoRow(
+                            title = stringResource(R.string.section_videos),
+                            videos = videos,
+                            onVideoClick = { video -> onVideoClick(video, state.header) },
+                            railVisible = railVisible,
+                            onOpenRail = onOpenRail,
+                            firstCardFocusRequester = firstVideoFocus,
+                            showLoadMore = state.canLoadMore,
+                            isLoadingMore = state.isLoadingMore,
+                            onLoadMore = state::loadMore,
+                        )
+                    }
+                }
+
                 if (state.playlists.isNotEmpty()) {
                     item(key = "playlists") {
                         Column {
@@ -213,37 +244,6 @@ internal fun TvChannelScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                if (videos.isEmpty()) {
-                    item(key = "no_videos") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.no_videos),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = TvTextSecondary,
-                            )
-                        }
-                    }
-                } else {
-                    item(key = "videos") {
-                        TvVideoRow(
-                            title = stringResource(R.string.section_videos),
-                            videos = videos,
-                            onVideoClick = { video -> onVideoClick(video, state.header) },
-                            railVisible = railVisible,
-                            onOpenRail = onOpenRail,
-                            firstCardFocusRequester = firstVideoFocus,
-                            showLoadMore = state.canLoadMore,
-                            isLoadingMore = state.isLoadingMore,
-                            onLoadMore = state::loadMore,
-                        )
                     }
                 }
             }

@@ -7,6 +7,7 @@ import com.osratube.core.model.ChannelVideoUi
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.FavoriteVideo
+import com.osratube.data.entity.WatchHistory
 
 data class TvVideoItem(
     val videoId: String,
@@ -102,5 +103,22 @@ fun SearchVideo.toTvVideo(channelKey: String = ""): TvVideoItem {
         uploadDateText = uploadDateText,
         viewCount = viewCount,
         publishedAtEpochMs = publishedAtEpochMs,
+    )
+}
+
+fun WatchHistory.toTvVideo(): TvVideoItem {
+    return TvVideoItem(
+        videoId = videoId,
+        videoUrl = "https://www.youtube.com/watch?v=$videoId",
+        title = title,
+        channelName = channelName,
+        channelUrl = channelUrl,
+        channelKey = channelUrl,
+        channelAvatarUrl = "",
+        thumbnailUrl = thumbnailUrl,
+        durationSeconds = durationSeconds,
+        uploadDateText = null,
+        viewCount = 0L,
+        publishedAtEpochMs = lastWatchedAt,
     )
 }

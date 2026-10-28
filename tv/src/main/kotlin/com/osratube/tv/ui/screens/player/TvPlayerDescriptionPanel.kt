@@ -40,6 +40,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.text.HtmlCompat
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -135,7 +136,15 @@ fun TvPlayerDescriptionPanel(
                 Spacer(Modifier.height(16.dp))
 
                 // Scrollable description body navigable via D-pad
-                val displayText = description?.takeIf { it.isNotBlank() }
+                // Mirror the phone: fromHtml → toString strips tags, decodes entities
+                val displayText = description
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { raw ->
+                        HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY)
+                            .toString()
+                            .trim()
+                            .ifBlank { null }
+                    }
                     ?: stringResource(R.string.video_no_description)
 
                 Box(

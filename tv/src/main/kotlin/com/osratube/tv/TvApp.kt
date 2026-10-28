@@ -24,7 +24,7 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.tv.data.TvSetupRepository
 import com.osratube.tv.ui.screens.child.TvChildShellScreen
 import com.osratube.tv.ui.screens.onboarding.TvOnboardingFlow
-import com.osratube.tv.ui.screens.parent.TvParentStubScreen
+import com.osratube.tv.ui.screens.parent.TvParentDashboardScreen
 import com.osratube.tv.ui.screens.picker.TvProfilePickerScreen
 import com.osratube.tv.ui.screens.pin.TvPinGateScreen
 import com.osratube.tv.ui.screens.pin.TvPinSetupScreen
@@ -43,6 +43,7 @@ private enum class ParentStage {
     Gate,
     ForceChange,
     Granted,
+    ChangePin,
 }
 
 @Composable
@@ -120,8 +121,27 @@ fun TvApp(services: TvServices) {
                         onCancel = { parentStageName = ParentStage.None.name },
                     )
 
-                    ParentStage.Granted -> TvParentStubScreen(
+                    ParentStage.Granted -> TvParentDashboardScreen(
+                        services = services,
+                        onChangePin = { parentStageName = ParentStage.ChangePin.name },
+                        onSwitchLanguage = {
+                            val currentLang = services.localeManager.currentCode()
+                            val nextLang = if (currentLang == "ar") "en" else "ar"
+                            services.localeManager.setLanguage(nextLang)
+                            activity?.recreate()
+                        },
                         onExit = { parentStageName = ParentStage.None.name },
+                    )
+
+                    ParentStage.ChangePin -> TvPinSetupScreen(
+                        title = stringResource(R.string.parent_change_pin),
+                        subtitle = stringResource(R.string.pin_enter_title),
+                        rejectDefault = true,
+                        onComplete = { pin ->
+                            services.pinManager.setPin(pin)
+                            parentStageName = ParentStage.Granted.name
+                        },
+                        onCancel = { parentStageName = ParentStage.Granted.name },
                     )
 
                     ParentStage.None -> Unit

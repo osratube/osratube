@@ -15,17 +15,21 @@ import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTealDeep
 import com.osratube.tv.ui.theme.TvTextPrimary
 
+import androidx.tv.material3.ButtonScale
+
 @Composable
 fun TvPrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    scale: ButtonScale = ButtonDefaults.scale(focusedScale = 1.0f),
     content: @Composable RowScope.() -> Unit,
 ) {
     Button(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        scale = scale,
         colors = ButtonDefaults.colors(
             containerColor = TvTealDeep,
             contentColor = TvTextPrimary,
@@ -47,12 +51,14 @@ fun TvSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    scale: ButtonScale = OutlinedButtonDefaults.scale(focusedScale = 1.0f),
     content: @Composable RowScope.() -> Unit,
 ) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
+        scale = scale,
         colors = OutlinedButtonDefaults.colors(
             containerColor = Color.Transparent,
             contentColor = TvTextPrimary,

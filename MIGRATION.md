@@ -36,7 +36,7 @@ Goal: share core logic and data across Android, Desktop, and future iOS without 
 - iOS framework is static, named Shared, with BundledSQLiteDriver and NSUserDefaults storage.
 
 ## Android TV (`feature/android-tv`)
-Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in `:tv`. Verification pending on hardware.
+Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in `:tv`. TV Polish Batch A complete (see below). Verification pending on hardware.
 
 ### Decisions
 - Direct fullscreen video playback: tapping a video card in Home, Channel, or Playlist opens `TvPlayerScreen` directly. `TvVideoDetailScreen` removed.
@@ -105,7 +105,7 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
 - Phase 2: child home, channels/playlists, video details, horizontal rows, and push nav rail behavior (accepted).
 - Phase 3: TV player with quality, captions, queue, SponsorBlock, favorite toggle, single-video repeat, unified settings dialog, sleep timer, audio track, filtered suggestions row, focus-return policy (Batch A + B code complete; verify on hardware).
 - Phase 4: search, favorites, and child profile switching (code complete; verify on hardware).
-- Phase 5: read-only parent dashboard.
+- Phase 5: read-only parent dashboard (code complete; verify on hardware).
 - Phase 6: full parent management (deferred/optional).
 - Phase 7: TV polish, accessibility, performance, and release checks.
 
@@ -136,12 +136,48 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
   - Status: resolved in Batch A. Clicking toggles play/pause; replay is only available after the video ends.
 
 ## In Progress
-- Android TV Phase 3 & 4: code complete; run `:tv:assembleDebug` then `:tv:installDebug` to verify on hardware.
-- Android TV Phase 5: read-only parent dashboard (next phase).
+- Android TV Phase 3, 4 & 5: code complete; run `:tv:assembleDebug` then `:tv:installDebug` to verify on hardware.
+- Android TV Phase 6: full parent management (deferred/optional).
+- Android TV Phase 7: TV polish, accessibility, performance, and release checks (next phase).
 - iOS Phase 5: iOS adaptation
   - Shared iOS targets, Room factory, clock, and KeyValueStore added
   - Requires macOS/Xcode to build and verify
   - iOS UI shell and native extractor are not implemented
 - Desktop Phase 8c (packaging: deb/MSI) deferred. Desktop frozen at phase 8b.
 
+## TV Polish – Batch A (complete; verify on hardware)
 
+### 1. Fixed action-card labels in parent settings
+`TvParentDashboardScreen.kt`
+- Replaced generic "Change child code" / "Continue" button labels with `btn_change` / `btn_exit`.
+- Row titles (Parent PIN, Default quality, Language) remain alongside each button so the action is unambiguous.
+- Added `tv_parent_pin_subtitle` string (EN + AR).
+
+### 2. Custom daily-limit option
+`TvChildManagementScreen.kt`
+- Added a **Custom** chip next to the preset time chips.
+- Selecting it opens `CustomTimeLimitDialog` — a remote-friendly stepper dialog with −15 / −5 / +5 / +15 buttons and a numeric text field.
+- Values < 5 min or > 720 min are rejected; 0, empty, and negative inputs are blocked.
+
+### 3. Video description renders formatted HTML
+`TvPlayerDescriptionPanel.kt`
+- Replaced raw `Text(description)` with `HtmlCompat.fromHtml(description, FROM_HTML_MODE_LEGACY)`.
+- Links are rendered as plain underlined text (not clickable).
+
+### 4. Channel screen: videos first, playlists below
+`TvChannelScreen.kt`
+- Moved the channel-videos `LazyRow` above the playlists `LazyRow` in the `LazyColumn`.
+
+### String resources added (EN + AR)
+- `btn_change`, `btn_exit`, `tv_parent_pin_subtitle`
+- `tv_custom_time_limit`, `tv_custom_time_limit_dialog_title`, `tv_custom_time_limit_minutes`, `tv_custom_time_limit_set`
+
+### Files modified
+| File | Change |
+|---|---|
+| `tv/…/parent/TvParentDashboardScreen.kt` | label fix, quality dialog |
+| `tv/…/parent/TvChildManagementScreen.kt` | custom limit chip + dialog |
+| `tv/…/player/TvPlayerDescriptionPanel.kt` | HTML description rendering |
+| `tv/…/child/TvChannelScreen.kt` | videos-first ordering |
+| `tv/src/main/res/values/strings.xml` | new EN strings |
+| `tv/src/main/res/values-ar/strings.xml` | new AR strings |

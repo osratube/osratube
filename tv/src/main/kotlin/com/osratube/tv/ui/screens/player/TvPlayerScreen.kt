@@ -58,6 +58,7 @@ import androidx.tv.material3.Text
 import com.osratube.core.extractor.VideoDetails
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
+import com.osratube.core.model.QualityTrack
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
@@ -98,7 +99,7 @@ private fun extractVideoId(url: String): String {
 
 // ─── Which dialog / panel is open ────────────────────────────────────────────
 
-private enum class TvActiveDialog { None, Settings, Description }
+private enum class TvActiveDialog { None, Settings, Description, Quality }
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -129,6 +130,8 @@ fun TvPlayerScreen(
     var selectedCaptionTrack by remember { mutableStateOf<PlayerCaptionTrack?>(null) }
     var audioTracks by remember { mutableStateOf<List<PlayerAudioTrack>>(emptyList()) }
     var selectedAudioTrack by remember { mutableStateOf<PlayerAudioTrack?>(null) }
+    var qualityTracks by remember { mutableStateOf<List<QualityTrack>>(emptyList()) }
+    var selectedQuality by remember { mutableStateOf<QualityTrack?>(null) }
 
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
@@ -216,10 +219,12 @@ fun TvPlayerScreen(
         isLoadingDetails = false
 
         if (fetchedDetails != null) {
-            // Quality from parent settings (children cannot change)
+            // Quality from parent settings
             val defaultQuality = services.settingsStore.getString("default_quality", "720") ?: "720"
-            val qualityTracks = TvStreamHelper.buildQualityTracks(context, fetchedDetails)
-            val selectedQuality = TvStreamHelper.selectDefaultQualityTrack(qualityTracks, defaultQuality)
+            val tracks = TvStreamHelper.buildQualityTracks(context, fetchedDetails)
+            qualityTracks = tracks
+            val chosenQuality = TvStreamHelper.selectDefaultQualityTrack(tracks, defaultQuality)
+            selectedQuality = chosenQuality
             audioTracks = TvStreamHelper.buildAudioTracks(fetchedDetails.audioStreams)
             selectedAudioTrack = audioTracks.firstOrNull()
             captionTracks = TvStreamHelper.buildCaptionTracks(fetchedDetails.captions)
@@ -230,14 +235,15 @@ fun TvPlayerScreen(
                 .setConnectTimeoutMs(15_000)
                 .setReadTimeoutMs(15_000)
 
-            val mediaSource = if (selectedQuality?.isVideoOnly == true && audioTracks.isNotEmpty()) {
+            val currentQuality = selectedQuality
+            val mediaSource = if (currentQuality?.isVideoOnly == true && audioTracks.isNotEmpty()) {
                 val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(selectedQuality.videoUrl)))
+                    .createMediaSource(MediaItem.fromUri(Uri.parse(currentQuality.videoUrl)))
                 val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(audioTracks.first().url)))
                 MergingMediaSource(videoSource, audioSource)
             } else {
-                val streamUrl = selectedQuality?.videoUrl
+                val streamUrl = currentQuality?.videoUrl
                     ?: fetchedDetails.videoStreams.firstOrNull()?.url
                     ?: fetchedDetails.hlsUrl
                 if (!streamUrl.isNullOrBlank()) {
@@ -609,8 +615,8 @@ fun TvPlayerScreen(
                     }
                 }
             },
+            onOpenQuality = { activeDialog = TvActiveDialog.Quality },
             onOpenSettings = {
-                activeDialog = TvActiveDialog.None // will be replaced by TvSettingsDialog overlay
                 activeDialog = TvActiveDialog.Settings
             },
             onOpenDescription = { activeDialog = TvActiveDialog.Description },
@@ -660,6 +666,47 @@ fun TvPlayerScreen(
                 },
                 onSelectSleep = { minutes ->
                     sleepTimerMinutes = minutes
+                },
+                onDismiss = {
+                    activeDialog = TvActiveDialog.None
+                    scope.launch {
+                        withFrameNanos { }
+                        runCatching { playPauseFocusRequester.requestFocus() }
+                    }
+                    userActivityTick++
+                },
+            )
+        }
+
+        // ── Quality dialog ───────────────────────────────────────────────────
+        if (activeDialog == TvActiveDialog.Quality) {
+            TvQualityDialog(
+                tracks = qualityTracks,
+                selectedTrack = selectedQuality,
+                onSelectQuality = { track ->
+                    selectedQuality = track
+                    val currentPos = exoPlayer.currentPosition
+                    val isCurrentlyPlaying = exoPlayer.isPlaying
+                    val dataSourceFactory = DefaultHttpDataSource.Factory()
+                        .setUserAgent(TvStreamHelper.USER_AGENT)
+                        .setAllowCrossProtocolRedirects(true)
+                        .setConnectTimeoutMs(15_000)
+                        .setReadTimeoutMs(15_000)
+
+                    val mediaSource = if (track.isVideoOnly && audioTracks.isNotEmpty()) {
+                        val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+                            .createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
+                        val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+                            .createMediaSource(MediaItem.fromUri(Uri.parse(audioTracks.first().url)))
+                        MergingMediaSource(videoSource, audioSource)
+                    } else {
+                        ProgressiveMediaSource.Factory(dataSourceFactory)
+                            .createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
+                    }
+                    exoPlayer.setMediaSource(mediaSource)
+                    exoPlayer.prepare()
+                    exoPlayer.seekTo(currentPos)
+                    if (isCurrentlyPlaying) exoPlayer.play()
                 },
                 onDismiss = {
                     activeDialog = TvActiveDialog.None

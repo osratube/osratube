@@ -106,6 +106,7 @@ fun TvPlayerControlsOverlay(
     onNext: () -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleLike: () -> Unit,
+    onOpenQuality: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDescription: () -> Unit,
     onOpenChannel: () -> Unit,
@@ -138,10 +139,10 @@ fun TvPlayerControlsOverlay(
                         0f to Color.Black.copy(alpha = 0.85f),
                         0.20f to Color.Black.copy(alpha = 0.30f),
                         0.65f to Color.Black.copy(alpha = 0.30f),
-                        1f to Color.Black.copy(alpha = 0.92f),
+                        1f to Color.Black.copy(alpha = 0.85f),
                     ),
                 )
-                .padding(horizontal = 48.dp, vertical = 28.dp),
+                .padding(horizontal = 48.dp, vertical = 32.dp),
         ) {
             // ── Top: title + channel ───────────────────────────────────────
             Column(
@@ -167,75 +168,12 @@ fun TvPlayerControlsOverlay(
                 }
             }
 
-            // ── Bottom: progress + buttons + suggestions ───────────────────
+            // ── Bottom: progress + buttons + suggestions (below) ───────────
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth(),
             ) {
-                // ── Suggestions peeking row ────────────────────────────────
-                AnimatedVisibility(
-                    visible = suggestions.isNotEmpty(),
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
-                ) {
-                    Column {
-                        Text(
-                            text = stringResource(R.string.player_suggestions),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = TvTextSecondary,
-                            modifier = Modifier.padding(bottom = 8.dp),
-                        )
-                        LazyRow(
-                            state = suggestionsListState,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            contentPadding = PaddingValues(horizontal = 4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(if (isSuggestionsExpanded) 160.dp else 52.dp)
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown) {
-                                        when (event.key) {
-                                            Key.DirectionUp -> {
-                                                onSuggestionsExpanded(false)
-                                                runCatching { playPauseFocusRequester.requestFocus() }
-                                                true
-                                            }
-                                            Key.Back -> {
-                                                onSuggestionsExpanded(false)
-                                                runCatching { playPauseFocusRequester.requestFocus() }
-                                                true
-                                            }
-                                            Key.DirectionDown -> {
-                                                if (!isSuggestionsExpanded) {
-                                                    onSuggestionsExpanded(true)
-                                                }
-                                                true
-                                            }
-                                            else -> false
-                                        }
-                                    } else false
-                                },
-                        ) {
-                            itemsIndexed(suggestions, key = { _, v -> v.videoId }) { index, suggVideo ->
-                                TvFocusCard(
-                                    title = suggVideo.title,
-                                    subtitle = suggVideo.channelName,
-                                    onClick = {
-                                        onUserInteraction()
-                                        onSuggestionClick(suggVideo)
-                                    },
-                                    imageUrl = suggVideo.displayThumbnailUrl,
-                                    durationSeconds = suggVideo.durationSeconds,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstSuggestionFocus)
-                                               else Modifier,
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                    }
-                }
-
                 // ── Progress bar (forced LTR) ──────────────────────────────
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Row(
@@ -265,9 +203,19 @@ fun TvPlayerControlsOverlay(
                 Spacer(Modifier.height(16.dp))
 
                 // ── Main control row ──────────────────────────────────────
-                Box(modifier = Modifier.fillMaxWidth()) {
-
-                    // START: like, repeat, [quality hidden for child], settings
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && suggestions.isNotEmpty()) {
+                                if (!isSuggestionsExpanded) {
+                                    onSuggestionsExpanded(true)
+                                    true
+                                } else false
+                            } else false
+                        },
+                ) {
+                    // START (LTR): quality, repeat, settings
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Row(
                             modifier = Modifier.align(Alignment.CenterStart),
@@ -275,10 +223,9 @@ fun TvPlayerControlsOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             TvPlayerIconButton(
-                                iconRes = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
-                                contentDescription = stringResource(R.string.player_like),
-                                isActive = isLiked,
-                                onClick = { onUserInteraction(); onToggleLike() },
+                                iconRes = R.drawable.ic_quality,
+                                contentDescription = stringResource(R.string.player_quality),
+                                onClick = { onUserInteraction(); onOpenQuality() },
                             )
                             TvPlayerIconButton(
                                 iconRes = R.drawable.ic_loop,
@@ -286,7 +233,6 @@ fun TvPlayerControlsOverlay(
                                 isActive = repeatMode == TvRepeatMode.One,
                                 onClick = { onUserInteraction(); onToggleRepeat() },
                             )
-                            // Quality hidden for children
                             TvPlayerIconButton(
                                 iconRes = R.drawable.ic_settings,
                                 contentDescription = stringResource(R.string.player_settings),
@@ -328,12 +274,19 @@ fun TvPlayerControlsOverlay(
                         }
                     }
 
-                    // END: channel avatar, description
+                    // END: like, channel avatar, description
                     Row(
                         modifier = Modifier.align(Alignment.CenterEnd),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Like button (moved next to channel button)
+                        TvPlayerIconButton(
+                            iconRes = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+                            contentDescription = stringResource(R.string.player_like),
+                            isActive = isLiked,
+                            onClick = { onUserInteraction(); onToggleLike() },
+                        )
                         // Channel avatar button
                         TvPlayerAvatarButton(
                             preset = channelAvatarPreset,
@@ -349,27 +302,71 @@ fun TvPlayerControlsOverlay(
                     }
                 }
 
+                // ── Suggestions section (below the video controls) ─────────
+                AnimatedVisibility(
+                    visible = suggestions.isNotEmpty() && isSuggestionsExpanded,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut(),
+                ) {
+                    Column(modifier = Modifier.padding(top = 16.dp)) {
+                        Text(
+                            text = stringResource(R.string.player_suggestions),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TvTextSecondary,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        LazyRow(
+                            state = suggestionsListState,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .onPreviewKeyEvent { event ->
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        when (event.key) {
+                                            Key.DirectionUp -> {
+                                                onSuggestionsExpanded(false)
+                                                runCatching { playPauseFocusRequester.requestFocus() }
+                                                true
+                                            }
+                                            Key.Back -> {
+                                                onSuggestionsExpanded(false)
+                                                runCatching { playPauseFocusRequester.requestFocus() }
+                                                true
+                                            }
+                                            else -> false
+                                        }
+                                    } else false
+                                },
+                        ) {
+                            itemsIndexed(suggestions, key = { _, v -> v.videoId }) { index, suggVideo ->
+                                TvFocusCard(
+                                    title = suggVideo.title,
+                                    subtitle = suggVideo.channelName,
+                                    onClick = {
+                                        onUserInteraction()
+                                        onSuggestionClick(suggVideo)
+                                    },
+                                    imageUrl = suggVideo.displayThumbnailUrl,
+                                    durationSeconds = suggVideo.durationSeconds,
+                                    modifier = if (index == 0) Modifier.focusRequester(firstSuggestionFocus)
+                                               else Modifier,
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // Down-arrow hint when suggestions are present and collapsed
                 if (suggestions.isNotEmpty() && !isSuggestionsExpanded) {
                     Spacer(Modifier.height(8.dp))
                     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        // Focusable transparent button that expands suggestions on D-pad Down
-                        Box(
-                            modifier = Modifier
-                                .focusable()
-                                .onPreviewKeyEvent { event ->
-                                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown) {
-                                        onSuggestionsExpanded(true)
-                                        true
-                                    } else false
-                                },
-                        ) {
-                            Text(
-                                text = "▾  ${stringResource(R.string.player_suggestions)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TvTextSecondary.copy(alpha = 0.7f),
-                            )
-                        }
+                        Text(
+                            text = "▾  ${stringResource(R.string.player_suggestions)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TvTextSecondary.copy(alpha = 0.7f),
+                        )
                     }
                 }
             }
@@ -414,12 +411,17 @@ fun TvPlayerIconButton(
         ),
         contentPadding = PaddingValues(0.dp),
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = contentDescription,
-            modifier = Modifier.size(iconSize),
-            tint = if (isActive) Color.White else TvTextPrimary,
-        )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = contentDescription,
+                modifier = Modifier.size(iconSize),
+                tint = if (isActive) Color.White else TvTextPrimary,
+            )
+        }
     }
 }
 
@@ -431,7 +433,6 @@ private fun TvPlayerAvatarButton(
     fallback: String,
     onClick: () -> Unit,
 ) {
-    var isFocused by remember { mutableStateOf(false) }
     Button(
         onClick = onClick,
         modifier = Modifier.size(56.dp),
@@ -448,10 +449,15 @@ private fun TvPlayerAvatarButton(
         ),
         contentPadding = PaddingValues(0.dp),
     ) {
-        TvAvatar(
-            preset = preset,
-            fallbackText = fallback,
-            modifier = Modifier.size(52.dp),
-        )
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            TvAvatar(
+                preset = preset,
+                fallbackText = fallback,
+                modifier = Modifier.size(48.dp),
+            )
+        }
     }
 }

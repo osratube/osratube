@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +36,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
+import com.osratube.core.model.QualityTrack
 import com.osratube.tv.R
 import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.theme.TvBorder
@@ -411,6 +413,48 @@ private fun TvSettingsMenuItem(
                 Text(label, style = MaterialTheme.typography.bodyLarge, color = TvTextPrimary)
             }
             Text(value, style = MaterialTheme.typography.bodyMedium, color = TvTextSecondary)
+        }
+    }
+}
+
+// ─── Quality dialog ──────────────────────────────────────────────────────────
+
+@Composable
+fun TvQualityDialog(
+    tracks: List<QualityTrack>,
+    selectedTrack: QualityTrack?,
+    onSelectQuality: (QualityTrack) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { firstFocus.requestFocus() }
+
+    TvDialogShell(title = stringResource(R.string.player_quality), onDismiss = onDismiss) {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(tracks) { index, track ->
+                val isSelected = track == selectedTrack || (selectedTrack != null && track.videoUrl == selectedTrack.videoUrl)
+                TvSecondaryButton(
+                    onClick = { onSelectQuality(track); onDismiss() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (index == 0) Modifier.focusRequester(firstFocus) else Modifier),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = track.label,
+                            color = if (isSelected) TvPrimary else TvTextPrimary,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        if (isSelected) {
+                            Text("✓", color = TvPrimary, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            }
         }
     }
 }

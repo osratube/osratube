@@ -1,0 +1,1304 @@
+package com.osratube.tv.ui.screens.parent
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Icon
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import coil.compose.AsyncImage
+import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChildGender
+import com.osratube.data.entity.ChildProfile
+import com.osratube.data.entity.WatchHistory
+import com.osratube.data.security.ProfilePinHasher
+import com.osratube.data.manager.DailyWatchSeconds
+import com.osratube.tv.R
+import com.osratube.tv.TvServices
+import com.osratube.tv.data.TvAvatarPreset
+import com.osratube.tv.data.TvAvatarPresets
+import com.osratube.tv.data.TvVideoItem
+import com.osratube.tv.data.toTvVideo
+import com.osratube.tv.ui.components.TvAvatar
+import com.osratube.tv.ui.components.TvPrimaryButton
+import com.osratube.tv.ui.components.TvSecondaryButton
+import com.osratube.tv.ui.screens.player.TvPlayerScreen
+import com.osratube.tv.ui.theme.TvBorder
+import com.osratube.tv.ui.theme.TvFocusCoral
+import com.osratube.tv.ui.theme.TvPrimary
+import com.osratube.tv.ui.theme.TvRail
+import com.osratube.tv.ui.theme.TvRailText
+import com.osratube.tv.ui.theme.TvSurface
+import com.osratube.tv.ui.theme.TvSurfaceFocused
+import com.osratube.tv.ui.theme.TvSurfaceRaised
+import com.osratube.tv.ui.theme.TvTextPrimary
+import com.osratube.tv.ui.theme.TvTextSecondary
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.TextStyle
+import java.util.Locale
+import java.util.UUID
+
+private enum class ParentTab(val labelRes: Int, val iconRes: Int) {
+    Home(R.string.parent_tab_home, R.drawable.tv_nav_home),
+    Search(R.string.dad_search_title, R.drawable.tv_nav_search),
+    Children(R.string.parent_tab_children, R.drawable.tv_nav_parents),
+    Settings(R.string.parent_tab_settings, R.drawable.ic_settings),
+}
+
+@Composable
+fun TvParentDashboardScreen(
+    services: TvServices,
+    onChangePin: () -> Unit,
+    onSwitchLanguage: () -> Unit,
+    onExit: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var selectedTab by remember { mutableStateOf(ParentTab.Home) }
+    var selectedChildForDetails by remember { mutableStateOf<ChildProfile?>(null) }
+    var previewVideo by remember { mutableStateOf<TvVideoItem?>(null) }
+    var showAddChildDialog by remember { mutableStateOf(false) }
+
+    val profiles by services.channelDao.getAllProfiles().collectAsState(initial = emptyList())
+    val allBlockedVideos by services.channelDao.getAllBlockedVideos().collectAsState(initial = emptyList())
+
+    val todayStart = remember {
+        LocalDate.now()
+            .atStartOfDay(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+    }
+    val todayHistory by services.database.watchHistoryDao()
+        .observeRecentSince(todayStart, 50)
+        .collectAsState(initial = emptyList())
+
+    val homeTabFocusRequester = remember { FocusRequester() }
+
+    BackHandler {
+        when {
+            previewVideo != null -> previewVideo = null
+            selectedChildForDetails != null -> selectedChildForDetails = null
+            selectedTab != ParentTab.Home -> selectedTab = ParentTab.Home
+            else -> onExit()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { homeTabFocusRequester.requestFocus() }
+    }
+
+    // Video Preview Mode
+    val videoToPlay = previewVideo
+    if (videoToPlay != null) {
+        val previewProfile = profiles.firstOrNull() ?: ChildProfile(
+            id = "parent_preview",
+            name = "Parent",
+            dailyLimitMinutes = 0,
+            timeLimitEnabled = false,
+        )
+        TvPlayerScreen(
+            video = videoToPlay,
+            profile = previewProfile,
+            services = services,
+            onBack = { previewVideo = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    // Child Management Sub-Screen Mode
+    val childToManage = selectedChildForDetails
+    if (childToManage != null) {
+        TvChildManagementScreen(
+            child = childToManage,
+            channelDao = services.channelDao,
+            onBack = { selectedChildForDetails = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(TvSurface),
+    ) {
+        // Start Sidebar / Rail
+        ParentSidebar(
+            selectedTab = selectedTab,
+            onSelectTab = {
+                selectedTab = it
+                selectedChildForDetails = null
+            },
+            onExit = onExit,
+            homeFocusRequester = homeTabFocusRequester,
+        )
+
+        // Vertical divider
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .fillMaxHeight()
+                .background(TvBorder),
+        )
+
+        // Main Content Area
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .padding(horizontal = 32.dp, vertical = 24.dp),
+        ) {
+            when (selectedTab) {
+                ParentTab.Home -> {
+                    ParentHomeContent(
+                        profiles = profiles,
+                        todayHistory = todayHistory,
+                        blockedVideos = allBlockedVideos,
+                        services = services,
+                        onPlayVideo = { previewVideo = it },
+                        onBlockVideo = { profileId, videoId, title, channelName ->
+                            scope.launch(Dispatchers.IO) {
+                                services.channelDao.blockVideo(
+                                    BlockedVideo(
+                                        profileId = profileId,
+                                        videoId = videoId,
+                                        videoTitle = title,
+                                        channelName = channelName,
+                                    )
+                                )
+                            }
+                        },
+                        onUnblockVideo = { profileId, videoId ->
+                            scope.launch(Dispatchers.IO) {
+                                services.channelDao.unblockVideoByKey(profileId, videoId)
+                            }
+                        },
+                    )
+                }
+
+                ParentTab.Search -> {
+                    TvDadSearchTab(
+                        profiles = profiles,
+                        channelDao = services.channelDao,
+                        onPlayVideo = { previewVideo = it },
+                    )
+                }
+
+                ParentTab.Children -> {
+                    ParentChildrenTabContent(
+                        profiles = profiles,
+                        services = services,
+                        onSelectChild = { selectedChildForDetails = it },
+                        onAddChild = { showAddChildDialog = true },
+                    )
+                }
+
+                ParentTab.Settings -> {
+                    ParentSettingsContent(
+                        services = services,
+                        onChangePin = onChangePin,
+                        onSwitchLanguage = onSwitchLanguage,
+                        onExit = onExit,
+                    )
+                }
+            }
+        }
+    }
+
+    // Add Child Dialog
+    if (showAddChildDialog) {
+        AddChildDialog(
+            onDismiss = { showAddChildDialog = false },
+            onConfirm = { name, gender, avatarToken, pin ->
+                scope.launch(Dispatchers.IO) {
+                    val (hasPassword, pinHash, pinSalt) = if (!pin.isNullOrBlank() && pin.length == 4) {
+                        val salt = ProfilePinHasher.generateSalt()
+                        val hash = ProfilePinHasher.hash(pin, salt)
+                        Triple(true, hash, salt)
+                    } else {
+                        Triple(false, null, null)
+                    }
+                    val newProfile = ChildProfile(
+                        id = UUID.randomUUID().toString(),
+                        name = name,
+                        gender = gender,
+                        avatarPath = avatarToken,
+                        dailyLimitMinutes = 60,
+                        timeLimitEnabled = true,
+                        searchEnabled = true,
+                        passwordEnabled = hasPassword,
+                        pinHash = pinHash,
+                        pinSalt = pinSalt,
+                    )
+                    services.channelDao.insertProfile(newProfile)
+                }
+                showAddChildDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ParentSidebar(
+    selectedTab: ParentTab,
+    onSelectTab: (ParentTab) -> Unit,
+    onExit: () -> Unit,
+    homeFocusRequester: FocusRequester,
+) {
+    Column(
+        modifier = Modifier
+            .width(TvRail.Width)
+            .fillMaxHeight()
+            .background(TvSurface)
+            .padding(vertical = 24.dp, horizontal = TvRail.ItemInset),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.app_name),
+            style = MaterialTheme.typography.titleLarge,
+            color = TvPrimary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+        Text(
+            text = stringResource(R.string.parent_dashboard_title),
+            style = MaterialTheme.typography.bodySmall,
+            color = TvTextSecondary,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        )
+
+        Spacer(Modifier.height(16.dp))
+
+        ParentTab.entries.forEach { tab ->
+            val isSelected = tab == selectedTab
+            val interactionSource = remember { MutableInteractionSource() }
+            val isFocused by interactionSource.collectIsFocusedAsState()
+            val pillShape = RoundedCornerShape(TvRail.PillRadius)
+            val contentColor = if (isFocused) TvTextPrimary else TvRailText
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(TvRail.ItemHeight)
+                    .clip(pillShape)
+                    .then(
+                        if (isFocused) {
+                            Modifier
+                                .background(TvPrimary.copy(alpha = 0.25f))
+                                .border(TvRail.RingWidth, TvFocusCoral, pillShape)
+                        } else if (isSelected) {
+                            Modifier.background(TvSurfaceRaised)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .then(
+                        if (tab == ParentTab.Home) Modifier.focusRequester(homeFocusRequester) else Modifier
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelectTab(tab) },
+                    )
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(tab.iconRes),
+                        contentDescription = stringResource(tab.labelRes),
+                        tint = contentColor,
+                        modifier = Modifier.size(TvRail.IconSize),
+                    )
+                    Text(
+                        text = stringResource(tab.labelRes),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = contentColor,
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        // Exit button
+        val exitInteractionSource = remember { MutableInteractionSource() }
+        val exitFocused by exitInteractionSource.collectIsFocusedAsState()
+        val pillShape = RoundedCornerShape(TvRail.PillRadius)
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(TvRail.ItemHeight)
+                .clip(pillShape)
+                .then(
+                    if (exitFocused) {
+                        Modifier
+                            .background(TvFocusCoral.copy(alpha = 0.25f))
+                            .border(TvRail.RingWidth, TvFocusCoral, pillShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .clickable(
+                    interactionSource = exitInteractionSource,
+                    indication = null,
+                    onClick = onExit,
+                )
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = stringResource(R.string.parent_exit),
+                    tint = if (exitFocused) TvFocusCoral else TvTextSecondary,
+                    modifier = Modifier.size(TvRail.IconSize),
+                )
+                Text(
+                    text = stringResource(R.string.parent_exit),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (exitFocused) TvFocusCoral else TvTextSecondary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentHomeContent(
+    profiles: List<ChildProfile>,
+    todayHistory: List<WatchHistory>,
+    blockedVideos: List<BlockedVideo>,
+    services: TvServices,
+    onPlayVideo: (TvVideoItem) -> Unit,
+    onBlockVideo: (profileId: String, videoId: String, title: String, channelName: String) -> Unit,
+    onUnblockVideo: (profileId: String, videoId: String) -> Unit,
+) {
+    var statsTab by remember { mutableIntStateOf(0) }
+    val blockedKeys = remember(blockedVideos) {
+        blockedVideos.map { "${it.profileId}:${it.videoId}" }.toSet()
+    }
+    val profilesById = remember(profiles) { profiles.associateBy { it.id } }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+    ) {
+        // Summary Cards Row
+        item(key = "summary_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SummaryCard(
+                    title = stringResource(R.string.parent_summary_children),
+                    count = profiles.size.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                SummaryCard(
+                    title = stringResource(R.string.parent_summary_blocked),
+                    count = blockedVideos.size.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+                SummaryCard(
+                    title = stringResource(R.string.parent_summary_history),
+                    count = todayHistory.size.toString(),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Stats Section with Today / Week Switcher
+        item(key = "stats_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.parent_today_watched, ""),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TvTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(TvSurfaceRaised)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    listOf(
+                        stringResource(R.string.parent_tab_today) to 0,
+                        stringResource(R.string.parent_tab_week) to 1,
+                    ).forEach { (label, index) ->
+                        val active = statsTab == index
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val focused by interactionSource.collectIsFocusedAsState()
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (active) TvPrimary else Color.Transparent)
+                                .then(
+                                    if (focused) Modifier.border(2.dp, TvFocusCoral, RoundedCornerShape(16.dp)) else Modifier
+                                )
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { statsTab = index },
+                                )
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (active || focused) TvTextPrimary else TvTextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Child Time Cards (Today vs Week)
+        if (statsTab == 0) {
+            items(profiles, key = { "today_${it.id}" }) { profile ->
+                val watchedSeconds = remember(profile.id) {
+                    services.timeLimitManager.getWatchedSecondsToday(profile.id)
+                }
+                ChildTodayTimeCard(profile = profile, watchedSeconds = watchedSeconds)
+            }
+        } else {
+            items(profiles, key = { "week_${it.id}" }) { profile ->
+                val days = remember(profile.id) {
+                    services.timeLimitManager.getLast7Days(profile.id)
+                }
+                ChildWeekTimeCard(profile = profile, days = days)
+            }
+        }
+
+        // Review Today's Activity Section
+        item(key = "review_header") {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.parent_review_title),
+                style = MaterialTheme.typography.titleLarge,
+                color = TvTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        if (todayHistory.isEmpty()) {
+            item(key = "empty_history") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TvSurfaceRaised)
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.parent_no_history),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = TvTextSecondary,
+                    )
+                }
+            }
+        } else {
+            items(todayHistory, key = { "${it.profileId}:${it.videoId}" }) { entry ->
+                val child = profilesById[entry.profileId]
+                val key = "${entry.profileId}:${entry.videoId}"
+                val isBlocked = key in blockedKeys
+
+                RecentWatchRowItem(
+                    entry = entry,
+                    childName = child?.name ?: "",
+                    isBlocked = isBlocked,
+                    onPlay = { onPlayVideo(entry.toTvVideo()) },
+                    onToggleBlock = {
+                        if (isBlocked) {
+                            onUnblockVideo(entry.profileId, entry.videoId)
+                        } else {
+                            onBlockVideo(entry.profileId, entry.videoId, entry.title, entry.channelName)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParentChildrenTabContent(
+    profiles: List<ChildProfile>,
+    services: TvServices,
+    onSelectChild: (ChildProfile) -> Unit,
+    onAddChild: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 28.dp),
+    ) {
+        item(key = "children_top_bar") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.parent_summary_children),
+                    style = MaterialTheme.typography.displaySmall,
+                    color = TvTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+
+                TvPrimaryButton(onClick = onAddChild) {
+                    Text(text = stringResource(R.string.btn_add_child))
+                }
+            }
+        }
+
+        items(profiles, key = { it.id }) { child ->
+            val childApprovedChannels by services.channelDao.getChannelsForProfile(child.id).collectAsState(initial = emptyList())
+            val interactionSource = remember { MutableInteractionSource() }
+            val isFocused by interactionSource.collectIsFocusedAsState()
+            val shape = RoundedCornerShape(16.dp)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(TvSurfaceRaised)
+                    .border(if (isFocused) 2.dp else 1.dp, if (isFocused) TvFocusCoral else TvBorder, shape)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = { onSelectChild(child) },
+                    )
+                    .padding(18.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        TvAvatar(
+                            preset = TvAvatarPresets.fromToken(child.avatarPath),
+                            fallbackText = child.name,
+                            modifier = Modifier.size(54.dp),
+                        )
+                        Column {
+                            Text(
+                                text = child.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = TvTextPrimary,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.parent_summary_channels) + ": ${childApprovedChannels.size}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TvTextSecondary,
+                            )
+                        }
+                    }
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        val limitInfo = if (child.timeLimitEnabled && child.dailyLimitMinutes > 0) {
+                            stringResource(R.string.minutes_format, child.dailyLimitMinutes)
+                        } else {
+                            stringResource(R.string.time_unlimited)
+                        }
+                        Text(
+                            text = limitInfo,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TvPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (child.searchEnabled) stringResource(R.string.parent_enabled) else stringResource(R.string.parent_disabled),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TvTextSecondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(
+    title: String,
+    count: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(TvSurfaceRaised)
+            .border(1.dp, TvBorder, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+    ) {
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = TvTextSecondary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = count,
+                style = MaterialTheme.typography.displaySmall,
+                color = TvTextPrimary,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChildTodayTimeCard(
+    profile: ChildProfile,
+    watchedSeconds: Long,
+) {
+    val watchedMinutes = (watchedSeconds / 60).toInt()
+    val limitActive = profile.timeLimitEnabled && profile.dailyLimitMinutes > 0
+    val limitReached = limitActive && watchedMinutes >= profile.dailyLimitMinutes
+    val progress = if (limitActive) {
+        (watchedSeconds.toFloat() / (profile.dailyLimitMinutes * 60f)).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TvSurfaceRaised)
+            .border(1.dp, if (limitReached) TvFocusCoral else TvBorder, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            TvAvatar(
+                preset = TvAvatarPresets.fromToken(profile.avatarPath),
+                fallbackText = profile.name,
+                modifier = Modifier.size(52.dp),
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TvTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (limitActive) {
+                        Text(
+                            text = stringResource(R.string.parent_percentage, (progress * 100).toInt()),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (limitReached) TvFocusCoral else TvPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+
+                Text(
+                    text = if (limitActive) {
+                        stringResource(
+                            R.string.parent_time_of_limit,
+                            formatMinutes(watchedMinutes),
+                            formatMinutes(profile.dailyLimitMinutes),
+                        )
+                    } else {
+                        stringResource(R.string.parent_watched_unlimited, formatMinutes(watchedMinutes))
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TvTextSecondary,
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                if (limitActive) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape),
+                        color = if (limitReached) TvFocusCoral else TvPrimary,
+                        trackColor = TvSurfaceFocused,
+                    )
+                    if (limitReached) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.parent_limit_reached),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TvFocusCoral,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChildWeekTimeCard(
+    profile: ChildProfile,
+    days: List<DailyWatchSeconds>,
+) {
+    val totalSeconds = days.sumOf { it.seconds }
+    val averageSeconds = totalSeconds / 7
+    val maxSeconds = days.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(TvSurfaceRaised)
+            .border(1.dp, TvBorder, RoundedCornerShape(16.dp))
+            .padding(16.dp),
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                TvAvatar(
+                    preset = TvAvatarPresets.fromToken(profile.avatarPath),
+                    fallbackText = profile.name,
+                    modifier = Modifier.size(48.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = profile.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TvTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = stringResource(R.string.parent_week_total, formatMinutes((totalSeconds / 60).toInt())),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = TvTextSecondary,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.parent_week_average, formatMinutes((averageSeconds / 60).toInt())),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TvTextSecondary,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                days.forEach { day ->
+                    val fraction = (day.seconds.toFloat() / maxSeconds).coerceIn(0f, 1f)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.5f)
+                                .height((fraction * 40f).dp.coerceAtLeast(4.dp))
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(if (day.seconds > 0) TvPrimary else TvBorder),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = day.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TvTextSecondary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentWatchRowItem(
+    entry: WatchHistory,
+    childName: String,
+    isBlocked: Boolean,
+    onPlay: () -> Unit,
+    onToggleBlock: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(14.dp)
+    val thumbnail = entry.thumbnailUrl.ifBlank {
+        "https://i.ytimg.com/vi/${entry.videoId}/hqdefault.jpg"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(TvSurfaceRaised)
+            .border(if (isFocused) 2.dp else 1.dp, if (isFocused) TvFocusCoral else TvBorder, shape)
+            .padding(12.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            AsyncImage(
+                model = thumbnail,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(100.dp)
+                    .height(58.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(TvSurface),
+            )
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TvTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (childName.isNotBlank()) {
+                        Text(
+                            text = childName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TvPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    Text(
+                        text = entry.channelName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TvTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            TvPrimaryButton(onClick = onPlay) {
+                Text(stringResource(R.string.parent_play_video))
+            }
+
+            TvSecondaryButton(onClick = onToggleBlock) {
+                Text(
+                    text = stringResource(if (isBlocked) R.string.parent_unblock_video else R.string.parent_block_video),
+                    color = if (isBlocked) TvTextSecondary else TvFocusCoral,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddChildDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (name: String, gender: ChildGender, avatarToken: String, pin: String?) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var gender by remember { mutableStateOf(ChildGender.BOY) }
+    var selectedAvatarToken by remember { mutableStateOf(TvAvatarPresets.defaultToken) }
+    var enablePin by remember { mutableStateOf(false) }
+    var enteredPin by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.dialog_add_child_title),
+                color = TvTextPrimary,
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= 24) name = it },
+                    placeholder = { Text(stringResource(R.string.child_name_hint), color = TvTextSecondary) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = TvTextPrimary,
+                        unfocusedTextColor = TvTextPrimary,
+                        focusedBorderColor = TvFocusCoral,
+                        unfocusedBorderColor = TvBorder,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                // Gender selector
+                Text(
+                    text = stringResource(R.string.gender_label),
+                    color = TvTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val isBoy = gender == ChildGender.BOY
+                    TvSecondaryButton(
+                        onClick = { gender = ChildGender.BOY },
+                        modifier = Modifier.background(if (isBoy) TvPrimary else Color.Transparent, CircleShape),
+                    ) {
+                        Text(stringResource(R.string.gender_boy), color = if (isBoy) Color.White else TvTextPrimary)
+                    }
+                    val isGirl = gender == ChildGender.GIRL
+                    TvSecondaryButton(
+                        onClick = { gender = ChildGender.GIRL },
+                        modifier = Modifier.background(if (isGirl) TvPrimary else Color.Transparent, CircleShape),
+                    ) {
+                        Text(stringResource(R.string.gender_girl), color = if (isGirl) Color.White else TvTextPrimary)
+                    }
+                }
+
+                // Avatar picker
+                Text(
+                    text = stringResource(R.string.child_avatar_title),
+                    color = TvTextSecondary,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(TvAvatarPresets.list) { preset ->
+                        val isSelected = preset.token == selectedAvatarToken
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) TvFocusCoral else Color.Transparent, CircleShape)
+                                .clickable { selectedAvatarToken = preset.token }
+                                .padding(4.dp),
+                        ) {
+                            TvAvatar(
+                                preset = preset,
+                                fallbackText = "C",
+                                modifier = Modifier.size(40.dp),
+                            )
+                        }
+                    }
+                }
+
+                // PIN Option
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(TvSurface)
+                        .clickable { enablePin = !enablePin }
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.child_pin_toggle),
+                        color = TvTextPrimary,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = if (enablePin) "✓" else "○",
+                        color = if (enablePin) TvPrimary else TvTextSecondary,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                if (enablePin) {
+                    OutlinedTextField(
+                        value = enteredPin,
+                        onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 4) enteredPin = it },
+                        placeholder = { Text(stringResource(R.string.child_pin_hint), color = TvTextSecondary) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = TvTextPrimary,
+                            unfocusedTextColor = TvTextPrimary,
+                            focusedBorderColor = TvFocusCoral,
+                            unfocusedBorderColor = TvBorder,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TvPrimaryButton(
+                onClick = {
+                    val pin = if (enablePin && enteredPin.length == 4) enteredPin else null
+                    onConfirm(name.trim(), gender, selectedAvatarToken, pin)
+                },
+                enabled = name.isNotBlank() && (!enablePin || enteredPin.length == 4),
+            ) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TvSecondaryButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+        containerColor = TvSurfaceRaised,
+    )
+}
+
+@Composable
+private fun ParentSettingsContent(
+    services: TvServices,
+    onChangePin: () -> Unit,
+    onSwitchLanguage: () -> Unit,
+    onExit: () -> Unit,
+) {
+    var showQualityDialog by remember { mutableStateOf(false) }
+    var currentQuality by remember {
+        mutableStateOf(services.settingsStore.getString("default_quality", "720") ?: "720")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.parent_tab_settings),
+            style = MaterialTheme.typography.displaySmall,
+            color = TvTextPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+
+        SettingsActionCard(
+            title = stringResource(R.string.parent_change_pin),
+            subtitle = stringResource(R.string.parent_pin_subtitle),
+            actionText = stringResource(R.string.btn_change),
+            onClick = onChangePin,
+        )
+
+        // Default Video Quality Setting
+        val qualityDisplay = when (currentQuality) {
+            "auto" -> stringResource(R.string.quality_auto)
+            else -> "${currentQuality}p"
+        }
+        SettingsActionCard(
+            title = stringResource(R.string.default_quality_title),
+            subtitle = qualityDisplay,
+            actionText = stringResource(R.string.btn_change),
+            onClick = { showQualityDialog = true },
+        )
+
+        val currentLang = services.localeManager.currentCode()
+        val langDisplay = if (currentLang == "ar") "العربية" else "English"
+        SettingsActionCard(
+            title = stringResource(R.string.parent_switch_language),
+            subtitle = langDisplay,
+            actionText = stringResource(R.string.btn_change),
+            onClick = onSwitchLanguage,
+        )
+
+        SettingsActionCard(
+            title = stringResource(R.string.parent_exit),
+            subtitle = stringResource(R.string.back_to_profiles),
+            actionText = stringResource(R.string.btn_exit),
+            onClick = onExit,
+        )
+    }
+
+    if (showQualityDialog) {
+        val qualityOptions = listOf("auto", "1080", "720", "480", "360")
+        AlertDialog(
+            onDismissRequest = { showQualityDialog = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.default_quality_title),
+                    color = TvTextPrimary,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(qualityOptions) { q ->
+                        val isSelected = q == currentQuality
+                        val label = if (q == "auto") stringResource(R.string.quality_auto) else "${q}p"
+                        TvSecondaryButton(
+                            onClick = {
+                                services.settingsStore.putString("default_quality", q)
+                                currentQuality = q
+                                showQualityDialog = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (isSelected) TvPrimary else TvTextPrimary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (isSelected) {
+                                    Text("✓", color = TvPrimary, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TvSecondaryButton(onClick = { showQualityDialog = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            containerColor = TvSurfaceRaised,
+        )
+    }
+}
+
+@Composable
+private fun SettingsActionCard(
+    title: String,
+    subtitle: String,
+    actionText: String,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isFocused by interactionSource.collectIsFocusedAsState()
+    val shape = RoundedCornerShape(16.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(TvSurfaceRaised)
+            .border(if (isFocused) 2.dp else 1.dp, if (isFocused) TvFocusCoral else TvBorder, shape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(20.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TvTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TvTextSecondary,
+                )
+            }
+            TvPrimaryButton(onClick = onClick) {
+                Text(text = actionText)
+            }
+        }
+    }
+}
+
+private fun formatMinutes(minutes: Int): String {
+    val hours = minutes / 60
+    val mins = minutes % 60
+    return if (hours > 0) {
+        "${hours}h ${mins}m"
+    } else {
+        "${mins}m"
+    }
+}
