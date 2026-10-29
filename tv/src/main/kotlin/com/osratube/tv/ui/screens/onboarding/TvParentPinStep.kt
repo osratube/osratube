@@ -8,7 +8,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.osratube.data.security.PinManager
 import com.osratube.tv.R
-import com.osratube.tv.ui.screens.pin.TvPinSetupContent
+import com.osratube.tv.ui.screens.pin.TvPinMode
+import com.osratube.tv.ui.screens.pin.TvUnifiedPinContent
 
 @Composable
 fun TvParentPinStep(
@@ -19,7 +20,8 @@ fun TvParentPinStep(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        TvPinSetupContent(
+        TvUnifiedPinContent(
+            mode = TvPinMode.Setup,
             title = stringResource(R.string.onboarding_parent_pin_title),
             subtitle = stringResource(R.string.onboarding_parent_pin_subtitle),
             rejectDefault = true,

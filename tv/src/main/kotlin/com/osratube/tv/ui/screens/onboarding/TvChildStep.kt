@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.screens.onboarding
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
@@ -56,10 +57,12 @@ import com.osratube.tv.R
 import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.ui.components.TvAvatar
+import androidx.compose.runtime.withFrameNanos
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.components.bringIntoViewOnFocus
-import com.osratube.tv.ui.screens.pin.TvPinSetupDialog
+import com.osratube.tv.ui.screens.pin.TvPinMode
+import com.osratube.tv.ui.screens.pin.TvUnifiedPinContent
 import com.osratube.tv.ui.theme.TvFocus
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvSurfaceFocused
@@ -80,44 +83,57 @@ fun TvChildStep(
     onAvatarTokenChange: (String) -> Unit,
     onChildPinChanged: (String?, String?) -> Unit,
     onContinue: () -> Unit,
+    isSettingPin: Boolean = false,
+    onSettingPinChange: (Boolean) -> Unit = {},
 ) {
     val nameFocusRequester = remember { FocusRequester() }
     val boyGenderFocusRequester = remember { FocusRequester() }
     val pinButtonFocusRequester = remember { FocusRequester() }
 
-    var showPinDialog by rememberSaveable { mutableStateOf(false) }
     var restorePinFocus by remember { mutableStateOf(false) }
 
     val selectedAvatar = TvAvatarPresets.fromToken(avatarToken) ?: TvAvatarPresets.default
     val childPinEnabled = !childPinHash.isNullOrBlank() && !childPinSalt.isNullOrBlank()
 
     LaunchedEffect(Unit) {
-        nameFocusRequester.requestFocus()
+        if (!isSettingPin) {
+            nameFocusRequester.requestFocus()
+        }
     }
 
     LaunchedEffect(restorePinFocus) {
         if (restorePinFocus) {
+            withFrameNanos { }
             runCatching { pinButtonFocusRequester.requestFocus() }
             restorePinFocus = false
         }
     }
 
-    if (showPinDialog) {
-        TvPinSetupDialog(
-            title = stringResource(R.string.child_pin_title),
-            subtitle = stringResource(R.string.child_pin_subtitle),
-            onDismiss = {
-                showPinDialog = false
-                restorePinFocus = true
-            },
-            onComplete = { pin ->
-                val salt = ProfilePinHasher.generateSalt()
-                val hash = ProfilePinHasher.hash(pin, salt)
-                onChildPinChanged(hash, salt)
-                showPinDialog = false
-                restorePinFocus = true
-            },
-        )
+    if (isSettingPin) {
+        BackHandler {
+            onSettingPinChange(false)
+            restorePinFocus = true
+        }
+
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            TvUnifiedPinContent(
+                mode = TvPinMode.Setup,
+                title = stringResource(R.string.child_pin_title),
+                subtitle = stringResource(R.string.child_pin_subtitle),
+                rejectDefault = false,
+                onComplete = { pin ->
+                    val salt = ProfilePinHasher.generateSalt()
+                    val hash = ProfilePinHasher.hash(pin, salt)
+                    onChildPinChanged(hash, salt)
+                    onSettingPinChange(false)
+                    restorePinFocus = true
+                },
+            )
+        }
+        return
     }
 
     Box(
@@ -271,7 +287,7 @@ fun TvChildStep(
                     Spacer(Modifier.height(8.dp))
 
                     TvSecondaryButton(
-                        onClick = { showPinDialog = true },
+                        onClick = { onSettingPinChange(true) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)

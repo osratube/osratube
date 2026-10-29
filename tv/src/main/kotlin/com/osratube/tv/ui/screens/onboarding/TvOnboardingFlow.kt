@@ -66,6 +66,7 @@ fun TvOnboardingFlow(
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingLanguageRecreate by remember { mutableStateOf(false) }
+    var isSettingChildPin by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pendingLanguageRecreate) {
         if (pendingLanguageRecreate) {
@@ -78,7 +79,7 @@ fun TvOnboardingFlow(
     val gender = runCatching { ChildGender.valueOf(genderName) }
         .getOrDefault(ChildGender.BOY)
 
-    BackHandler(enabled = step > 0) {
+    BackHandler(enabled = step > 0 && !(step == 2 && isSettingChildPin)) {
         if (!isSaving) {
             step -= 1
         }
@@ -118,7 +119,15 @@ fun TvOnboardingFlow(
         Box(modifier = Modifier.fillMaxWidth()) {
             if (step > 0) {
                 TvSecondaryButton(
-                    onClick = { if (!isSaving) step -= 1 },
+                    onClick = {
+                        if (!isSaving) {
+                            if (step == 2 && isSettingChildPin) {
+                                isSettingChildPin = false
+                            } else {
+                                step -= 1
+                            }
+                        }
+                    },
                     modifier = Modifier.align(Alignment.CenterStart),
                 ) {
                     Text(stringResource(R.string.back))
@@ -176,6 +185,8 @@ fun TvOnboardingFlow(
                         childPinSalt = salt
                     },
                     onContinue = { step = 3 },
+                    isSettingPin = isSettingChildPin,
+                    onSettingPinChange = { isSettingChildPin = it },
                 )
 
                 else -> TvChannelsStep(

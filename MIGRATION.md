@@ -234,3 +234,40 @@ Status: Phase 0, 1, 2 accepted on real TV. Phase 3 Batch A + B code complete in 
 ./gradlew :tv:assembleDebug
 ```
 
+## TV Polish – Batch C (in progress)
+
+### 7. Unified PIN Screen (`TvUnifiedPinScreen`)
+Unified PIN component replacing all fragmented PIN implementations across the TV app.
+
+`TvUnifiedPinScreen.kt`:
+- Two-column landscape layout (`TvUnifiedPinContent` inside `TvScreenFrame`).
+- Left column: Title, subtitle, stage instruction ("Enter PIN" / "Confirm PIN" in Setup mode), `TvPinDots`, error / lockout message.
+- Right column: 3x4 `TvPinKeypad` (all 12 keys fully visible at 960x540dp without vertical scrolling).
+- Supports two modes via `TvPinMode`:
+  - `Verify`: checks PIN against callback, monitors lockout countdown (1s polling from `PinManager`/`ProfilePinManager`), never logs PIN.
+  - `Setup`: 2-stage entry + confirmation, optional `rejectDefault` (rejects "0000"), passes final PIN to callback for hashing.
+- Fullscreen sticky Back button with `onCancel()`.
+
+Call sites replaced (all 7 sites):
+1. `TvApp.kt` (`ParentStage.Gate`): uses `TvPinMode.Verify`, checks `isDefaultPin()` to route to `ForceChange` or `Granted`.
+2. `TvApp.kt` (`ParentStage.ForceChange`): uses `TvPinMode.Setup` with `rejectDefault = true`.
+3. `TvApp.kt` (`ParentStage.ChangePin`): uses `TvPinMode.Setup` with `rejectDefault = true`.
+4. `TvProfilePickerScreen.kt` (`profileToUnlock`): child unlock verification with `profilePinManager`.
+5. `TvParentPinStep.kt`: onboarding parent setup with `TvUnifiedPinContent`.
+6. `TvChildStep.kt`: onboarding child PIN setup fullscreen with focus restoration.
+7. `TvChildManagementScreen.kt`: child management PIN setup fullscreen with focus restoration.
+
+Obsolete screens archived:
+- `TvPinGateScreen.kt`, `TvPinSetup.kt`, `TvPinSetupDialog.kt` moved to `OsraTube_backups/` after verifying zero remaining usages.
+
+### Files modified in Sub-batch 7
+| File | Change |
+|---|---|
+| `tv/…/pin/TvUnifiedPinScreen.kt` | New unified PIN component (`TvUnifiedPinScreen`, `TvUnifiedPinContent`, `TvPinMode`) |
+| `tv/…/TvApp.kt` | Replaced `TvPinGateScreen` and `TvPinSetupScreen` in Gate, ForceChange, ChangePin |
+| `tv/…/picker/TvProfilePickerScreen.kt` | Replaced `TvPinGateScreen` for child unlock |
+| `tv/…/onboarding/TvParentPinStep.kt` | Replaced `TvPinSetupContent` with `TvUnifiedPinContent` |
+| `tv/…/onboarding/TvChildStep.kt` | Replaced `TvPinSetupDialog` with fullscreen `TvUnifiedPinScreen` |
+| `tv/…/parent/TvChildManagementScreen.kt` | Replaced manual dialog with fullscreen `TvUnifiedPinScreen` |
+
+

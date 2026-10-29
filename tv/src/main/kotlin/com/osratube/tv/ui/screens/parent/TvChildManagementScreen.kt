@@ -59,7 +59,8 @@ import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvChannelCard
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvSecondaryButton
-import com.osratube.tv.ui.components.TvPinKeypad
+import com.osratube.tv.ui.screens.pin.TvPinMode
+import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
@@ -98,11 +99,12 @@ fun TvChildManagementScreen(
 
     BackHandler { onBack() }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(16.dp),
+        ) {
         // Top Bar: Back Button, Avatar, Name, and Delete Child Button
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -283,61 +285,22 @@ fun TvChildManagementScreen(
         )
     }
 
-    // Set Child PIN Dialog
+    // Set Child PIN Screen (Fullscreen)
     if (showPinDialog) {
-        var enteredPin by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.child_pin_title),
-                    color = TvTextPrimary,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = enteredPin.padEnd(4, '•'),
-                        style = MaterialTheme.typography.displayMedium,
-                        color = TvFocusCoral,
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    TvPinKeypad(
-                        enabled = true,
-                        onDigit = { d ->
-                            if (enteredPin.length < 4) enteredPin += d
-                        },
-                        onClear = { enteredPin = "" },
-                        onBackspace = {
-                            if (enteredPin.isNotEmpty()) enteredPin = enteredPin.dropLast(1)
-                        },
-                    )
+        TvUnifiedPinScreen(
+            mode = TvPinMode.Setup,
+            title = stringResource(R.string.child_pin_title),
+            subtitle = stringResource(R.string.child_pin_subtitle),
+            rejectDefault = false,
+            onCancel = { showPinDialog = false },
+            onComplete = { pin ->
+                val salt = ProfilePinHasher.generateSalt()
+                val hash = ProfilePinHasher.hash(pin, salt)
+                scope.launch(Dispatchers.IO) {
+                    channelDao.updateProfilePassword(currentChild.id, true, hash, salt)
                 }
+                showPinDialog = false
             },
-            confirmButton = {
-                TvPrimaryButton(
-                    onClick = {
-                        if (enteredPin.length == 4) {
-                            val salt = ProfilePinHasher.generateSalt()
-                            val hash = ProfilePinHasher.hash(enteredPin, salt)
-                            scope.launch(Dispatchers.IO) {
-                                channelDao.updateProfilePassword(currentChild.id, true, hash, salt)
-                            }
-                            showPinDialog = false
-                        }
-                    },
-                    enabled = enteredPin.length == 4,
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = {
-                TvSecondaryButton(onClick = { showPinDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            },
-            containerColor = TvSurfaceRaised,
         )
     }
 
@@ -354,6 +317,7 @@ fun TvChildManagementScreen(
                 showCustomLimitDialog = false
             },
         )
+    }
     }
 }
 

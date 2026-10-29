@@ -26,8 +26,8 @@ import com.osratube.tv.ui.screens.child.TvChildShellScreen
 import com.osratube.tv.ui.screens.onboarding.TvOnboardingFlow
 import com.osratube.tv.ui.screens.parent.TvParentDashboardScreen
 import com.osratube.tv.ui.screens.picker.TvProfilePickerScreen
-import com.osratube.tv.ui.screens.pin.TvPinGateScreen
-import com.osratube.tv.ui.screens.pin.TvPinSetupScreen
+import com.osratube.tv.ui.screens.pin.TvPinMode
+import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvTextPrimary
 
@@ -95,13 +95,14 @@ fun TvApp(services: TvServices) {
 
             parentStage != ParentStage.None -> {
                 when (parentStage) {
-                    ParentStage.Gate -> TvPinGateScreen(
+                    ParentStage.Gate -> TvUnifiedPinScreen(
+                        mode = TvPinMode.Verify,
                         title = stringResource(R.string.pin_enter_parent),
                         subtitle = stringResource(R.string.parent_pin_gate_subtitle),
                         onCancel = { parentStageName = ParentStage.None.name },
                         verifyPin = services.pinManager::verifyPin,
                         isLockedOut = services.pinManager::isLockedOut,
-                        onSuccess = {
+                        onComplete = {
                             parentStageName = if (services.pinManager.isDefaultPin()) {
                                 ParentStage.ForceChange.name
                             } else {
@@ -110,7 +111,8 @@ fun TvApp(services: TvServices) {
                         },
                     )
 
-                    ParentStage.ForceChange -> TvPinSetupScreen(
+                    ParentStage.ForceChange -> TvUnifiedPinScreen(
+                        mode = TvPinMode.Setup,
                         title = stringResource(R.string.pin_change_required_title),
                         subtitle = stringResource(R.string.pin_change_required_subtitle),
                         rejectDefault = true,
@@ -133,7 +135,8 @@ fun TvApp(services: TvServices) {
                         onExit = { parentStageName = ParentStage.None.name },
                     )
 
-                    ParentStage.ChangePin -> TvPinSetupScreen(
+                    ParentStage.ChangePin -> TvUnifiedPinScreen(
+                        mode = TvPinMode.Setup,
                         title = stringResource(R.string.parent_change_pin),
                         subtitle = stringResource(R.string.pin_enter_title),
                         rejectDefault = true,

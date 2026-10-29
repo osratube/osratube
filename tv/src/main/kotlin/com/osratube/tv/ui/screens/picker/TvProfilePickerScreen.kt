@@ -48,7 +48,8 @@ import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.components.TvScreenFrame
-import com.osratube.tv.ui.screens.pin.TvPinGateScreen
+import com.osratube.tv.ui.screens.pin.TvPinMode
+import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocus
@@ -94,7 +95,8 @@ fun TvProfilePickerScreen(
     }
 
     if (profileToUnlock != null) {
-        TvPinGateScreen(
+        TvUnifiedPinScreen(
+            mode = TvPinMode.Verify,
             title = profileToUnlock.name,
             subtitle = stringResource(R.string.child_pin_gate_subtitle),
             onCancel = {
@@ -103,7 +105,7 @@ fun TvProfilePickerScreen(
             },
             verifyPin = { pin -> profilePinManager.verify(profileToUnlock, pin) },
             isLockedOut = { profilePinManager.isLockedOut(profileToUnlock.id) },
-            onSuccess = {
+            onComplete = {
                 profileToUnlockId = null
                 onProfileSelected(profileToUnlock)
             },
