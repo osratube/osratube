@@ -3,12 +3,12 @@ package com.osratube.ui.screens.playlist
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.osratube.core.extractor.PageToken
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.repository.ChannelScreenRepository
-import com.osratube.extractor.PlaylistVideoPagingSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -40,7 +40,7 @@ class PlaylistDetailState(
     var errorMessage by mutableStateOf<String?>(null)
         private set
 
-    private var source by mutableStateOf<PlaylistVideoPagingSource?>(null)
+    private var source by mutableStateOf<PageToken?>(null)
     private var loadJob: Job? = null
 
     val canLoadMore: Boolean get() = source != null

@@ -21,17 +21,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.osratube.R
+import com.osratube.core.extractor.SearchResults
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.toChannelTarget
+import com.osratube.core.model.toStreamInfoItem
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.InfoItem
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfoItem
-import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
@@ -42,7 +41,7 @@ fun DadSearchTab(
 ) {
     val scope = rememberCoroutineScope()
     var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<InfoItem>>(emptyList()) }
+    var searchResults by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
     var isSearching by remember { mutableStateOf(false) }
 
     Column(
@@ -88,10 +87,9 @@ fun DadSearchTab(
                                 isSearching = true
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val queryHandler = ServiceList.YouTube.searchQHFactory.fromQuery(searchQuery.trim())
-                                        val info = SearchInfo.getInfo(ServiceList.YouTube, queryHandler)
+                                        val results = NewPipeVideoExtractor.search(searchQuery.trim())
                                         withContext(Dispatchers.Main) {
-                                            searchResults = info.relatedItems
+                                            searchResults = results
                                             isSearching = false
                                         }
                                     } catch (e: Exception) {
@@ -116,7 +114,7 @@ fun DadSearchTab(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary)
                 }
-            } else if (searchResults.isEmpty()) {
+            } else if (searchResults.videos.isEmpty() && searchResults.channels.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = if (searchQuery.isBlank())
@@ -131,100 +129,96 @@ fun DadSearchTab(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(searchResults) { item ->
-                        when (item) {
-                            is StreamInfoItem -> {
-                                val videoId = item.url.substringAfter("v=").substringBefore("&")
-                                val displayTitle = rememberOriginalVideoTitle(videoId, item.name)
-                                val fallbackUrl = if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
-                                val thumbUrl = item.thumbnails.maxByOrNull { it.width }?.url ?: fallbackUrl
+                    items(searchResults.videos) { item ->
+                        val videoId = item.videoId
+                        val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
+                        val fallbackUrl = if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
+                        val thumbUrl = item.thumbnailUrl.ifBlank { fallbackUrl }
 
-                                Card(
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlayVideo(item.toStreamInfoItem(), item.videoUrl) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = BgWhite),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onPlayVideo(item, item.url) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = BgWhite),
-                                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+                                        .width(120.dp)
+                                        .height(75.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .width(120.dp)
-                                                .height(75.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                        ) {
-                                            AsyncImage(
-                                                model = thumbUrl,
-                                                contentDescription = null,
-                                                modifier = Modifier.fillMaxSize(),
-                                                contentScale = ContentScale.Crop
-                                            )
-                                        }
+                                    AsyncImage(
+                                        model = thumbUrl,
+                                        contentDescription = null,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
 
-                                        Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(12.dp))
 
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = displayTitle,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
-                                                maxLines = 2,
-                                                color = TextPrimary
-                                            )
-                                            Spacer(modifier = Modifier.height(4.dp))
-                                            Text(
-                                                text = item.uploaderName,
-                                                fontSize = 11.sp,
-                                                color = TextMuted
-                                            )
-                                        }
-                                    }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = displayTitle,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        maxLines = 2,
+                                        color = TextPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = item.channelName,
+                                        fontSize = 11.sp,
+                                        color = TextMuted
+                                    )
                                 }
                             }
-                            is ChannelInfoItem -> {
-                                Card(
+                        }
+                    }
+                    items(searchResults.channels) { item ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenChannel(item.toChannelTarget()) },
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = BgWhite)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onOpenChannel(item.toChannelTarget()) },
-                                    shape = RoundedCornerShape(16.dp),
-                                    colors = CardDefaults.cardColors(containerColor = BgWhite)
+                                        .size(46.dp)
+                                        .clip(CircleShape)
+                                        .background(TealSubtle),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(46.dp)
-                                                .clip(CircleShape)
-                                                .background(TealSubtle),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_child),
-                                                contentDescription = null,
-                                                tint = TealPrimary,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(item.name, fontWeight = FontWeight.Bold, color = TextPrimary)
-                                            Text(
-                                                text = stringResource(id = R.string.subscribers_count, item.subscriberCount.toString()),
-                                                fontSize = 12.sp,
-                                                color = TextMuted
-                                            )
-                                        }
-                                    }
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_child),
+                                        contentDescription = null,
+                                        tint = TealPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column {
+                                    Text(item.name, fontWeight = FontWeight.Bold, color = TextPrimary)
+                                    Text(
+                                        text = stringResource(id = R.string.subscribers_count, item.subscriberCount.toString()),
+                                        fontSize = 12.sp,
+                                        color = TextMuted
+                                    )
                                 }
                             }
                         }

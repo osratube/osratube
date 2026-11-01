@@ -178,6 +178,12 @@
     <string name="preset_channel_zakaria_desc">Surah pendek, huruf dan angka</string>
     <string name="preset_channel_kids_islamweb_desc">Kisah nabi, akhlak dan tajwid</string>
     <string name="preset_channel_adnan_desc">Surah, zikir dan nasyid anak</string>
+    <string name="preset_channel_zido_desc">Hadis, kisah bermakna, dan nasyid, dari platform edukasi yang diawasi para ahli</string>
+    <string name="preset_channel_mobdeoon_desc">Belajar salat, kisah Al-Qur\'an, puasa, dan tubuh manusia; umumnya cocok untuk usia 9 tahun ke atas</string>
+    <string name="preset_channel_musk_desc">Belajar Al-Qur\'an, tafsir surah-surah pendek, dan matan Tuhfatul Athfal</string>
+    <string name="preset_channel_moatasim_desc">Keseharian edukatif antara ayah dan anaknya, dalam bahasa Arab fusha</string>
+    <string name="preset_channel_anas_desc">Surah-surah Al-Qur\'an dengan metode mushaf pengajar, anak-anak mengulang setelah syekh</string>
+    <string name="preset_channel_muslimkid_desc">Kisah Al-Qur\'an, sirah Nabi, zikir, dan adab Islami</string>
     <string name="gender_label">Jenis kelamin</string>
     <string name="gender_boy">Laki-laki</string>
     <string name="gender_girl">Perempuan</string>

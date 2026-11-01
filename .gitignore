@@ -13,3 +13,17 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+build/
+.gradle/
+*.db
+local.properties
+backups/
+run
+opencode.json
+
+desktop/resources/windows/vlc/
+bin/
+recom.png
+bin/
+recom.png

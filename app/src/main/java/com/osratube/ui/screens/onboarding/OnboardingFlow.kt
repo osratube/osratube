@@ -75,6 +75,7 @@ import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.model.PresetChannel
 import com.osratube.data.preset.PresetChannels
 import com.osratube.data.security.PinManager
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.ChildAvatarPreview
 import com.osratube.ui.components.GenderSelector
 import com.osratube.ui.screens.parent.dialogs.LanguageSelectionDialog
@@ -95,8 +96,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfo
 import java.util.UUID
 
 private data class ChildDraft(
@@ -186,12 +185,13 @@ fun OnboardingFlow(
         scope.launch {
             try {
                 val info = withContext(Dispatchers.IO) {
-                    ChannelInfo.getInfo(ServiceList.YouTube, url)
+                    NewPipeVideoExtractor.resolveChannel(url)
                 }
-                val channelName = info.name
-                val avatarUrl = info.avatars.firstOrNull()?.url.orEmpty()
+                val channelName = info.channelName
+                val avatarUrl = info.avatarUrl
                 val channelKey = resolveChannelKey(
-                    channelId = info.id,
+                    channelKey = info.channelKey,
+                    channelId = info.channelKey,
                     channelUrl = url
                 )
                 withContext(Dispatchers.IO) {
@@ -205,7 +205,7 @@ fun OnboardingFlow(
                             channelDao.insertChannel(
                                 AllowedChannel(
                                     profileId = draft.id,
-                                    channelId = info.id ?: channelName,
+                                    channelId = info.channelKey.ifBlank { channelName },
                                     channelName = channelName,
                                     channelUrl = url,
                                     thumbnailUrl = avatarUrl,
@@ -830,10 +830,10 @@ private fun PresetChannelCarousel(
         presets.forEach { preset ->
             runCatching {
                 withContext(Dispatchers.IO) {
-                    ChannelInfo.getInfo(ServiceList.YouTube, preset.url)
+                    NewPipeVideoExtractor.resolveChannel(preset.url)
                 }
             }.onSuccess { info ->
-                avatarUrls = avatarUrls + (preset.url to info.avatars.firstOrNull()?.url.orEmpty())
+                avatarUrls = avatarUrls + (preset.url to info.avatarUrl)
             }
         }
     }

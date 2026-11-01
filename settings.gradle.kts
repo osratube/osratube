@@ -25,4 +25,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "OsraTube"
 include(":app")
- 
+include(":shared")
+include(":shared-ui")
+include(":extractor-newpipe")
+include(":desktop")
+include(":tv")

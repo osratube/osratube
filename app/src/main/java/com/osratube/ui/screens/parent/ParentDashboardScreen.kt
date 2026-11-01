@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.osratube.R
+import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.navigation.ParentNavTab
 import com.osratube.data.entity.ChildProfile

@@ -11,9 +11,7 @@ import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.repository.ChannelScreenRepository
-import com.osratube.extractor.ChannelVideoSource
-import com.osratube.extractor.PlaylistVideoPagingSource
-import com.osratube.extractor.PlaylistVideosSource
+import com.osratube.core.extractor.PageToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -105,9 +103,9 @@ class ChannelScreenState(
     var playlistError by mutableStateOf<String?>(null)
         private set
 
-    private var playlistVideoSource by mutableStateOf<PlaylistVideoPagingSource?>(null)
-    private var videoSource by mutableStateOf<ChannelVideoSource?>(null)
-    private var playlistsSource by mutableStateOf<PlaylistVideosSource?>(null)
+    private var playlistVideoSource by mutableStateOf<PageToken?>(null)
+    private var videoSource by mutableStateOf<PageToken?>(null)
+    private var playlistsSource by mutableStateOf<PageToken?>(null)
     private var blockedJob: Job? = null
     private var loadJob: Job? = null
     private var playlistJob: Job? = null

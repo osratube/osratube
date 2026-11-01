@@ -9,7 +9,7 @@ import com.osratube.data.repository.ChildFeedOrdering
 import com.osratube.data.repository.ChildFeedStore
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.FeedChannel
-import com.osratube.extractor.ChannelVideoSource
+import com.osratube.core.extractor.PageToken
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -169,6 +169,6 @@ class ChildHomeState(
 
     private data class FeedCursor(
         val channel: FeedChannel,
-        val source: ChannelVideoSource
+        val source: PageToken
     )
 }

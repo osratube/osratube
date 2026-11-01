@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
-import com.osratube.data.security.ProfilePinHasher
+import com.osratube.data.security.ProfilePinManager
+import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
 import com.osratube.ui.theme.BgCream
 import com.osratube.ui.theme.BgWhite
@@ -43,6 +45,12 @@ fun ProfilePickerScreen(
     onSelectProfile: (ChildProfile) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
+    val profilePinManager = remember(context) {
+        ProfilePinManager(
+            SharedPreferencesKeyValueStore(context.applicationContext, "osratube_profile_security")
+        )
+    }
     var profileToUnlock by remember { mutableStateOf<ChildProfile?>(null) }
 
     val lockedProfile = profileToUnlock
@@ -55,7 +63,10 @@ fun ProfilePickerScreen(
                 onSelectProfile(lockedProfile)
             },
             onVerifyPin = { pin ->
-                ProfilePinHasher.verify(pin, lockedProfile.pinSalt, lockedProfile.pinHash)
+                profilePinManager.verify(lockedProfile, pin)
+            },
+            isLockedOut = {
+                profilePinManager.isLockedOut(lockedProfile.id)
             }
         )
         return

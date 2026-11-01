@@ -62,11 +62,19 @@ import coil.compose.AsyncImage
 import com.google.android.gms.cast.framework.CastSession
 import com.google.android.gms.cast.framework.SessionManagerListener
 import com.osratube.R
+import com.osratube.core.extractor.AudioStreamInfo
+import com.osratube.core.extractor.AudioTrackKind
+import com.osratube.core.extractor.CaptionStreamInfo
+import com.osratube.core.extractor.PageToken
+import com.osratube.core.extractor.VideoDetails
+import com.osratube.core.extractor.VideoStreamInfo
+import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
+import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.player.PlayerCodecSupport
 import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.findActivity
@@ -74,12 +82,11 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.AppDatabase
+import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.extractor.AppDownloader
-import com.osratube.extractor.ChannelVideoPager
-import com.osratube.extractor.ChannelVideoSource
-import com.osratube.extractor.YouTubeExtractorHelper
+import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.LoadMoreButton
 import com.osratube.ui.components.rememberOriginalVideoTitle
@@ -91,14 +98,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.channel.ChannelInfo
-import org.schabi.newpipe.extractor.stream.AudioStream
-import org.schabi.newpipe.extractor.stream.AudioTrackType
-import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import org.schabi.newpipe.extractor.stream.SubtitlesStream
-import org.schabi.newpipe.extractor.stream.VideoStream
 import java.util.Locale
 
 private data class SuggestedVideoUi(
@@ -178,7 +178,8 @@ fun VideoPlayerScreen(
     }
     var dynamicSuggestedVideos by remember { mutableStateOf<List<SuggestedVideoUi>>(emptyList()) }
     var isSuggestionsLoading by remember { mutableStateOf(true) }
-    var suggestionsSource by remember(video.url) { mutableStateOf<ChannelVideoSource?>(null) }
+    var suggestionsSource by remember(video.url) { mutableStateOf<PageToken?>(null) }
+    var suggestionsHeader by remember(video.url) { mutableStateOf<ChannelHeaderUi?>(null) }
     var suggestedChannelUrl by remember(video.url) { mutableStateOf(channelUrl) }
     var suggestedChannelAvatarUrl by remember(video.url) { mutableStateOf("") }
     var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
@@ -374,7 +375,7 @@ fun VideoPlayerScreen(
                         }
 
                         val refreshedInfo = withContext(Dispatchers.IO) {
-                            StreamInfo.getInfo(ServiceList.YouTube, currentVideoUrl)
+                            NewPipeVideoExtractor.fetchVideoDetails(currentVideoUrl)
                         }
                         val newItem = buildCastMediaItem(currentVideo, currentDisplayTitle, refreshedInfo)
                         if (newItem != null && currentIsCasting && !isDisposed) {
@@ -861,13 +862,20 @@ fun VideoPlayerScreen(
         suggestionsLoadMoreError = false
         scope.launch {
             try {
-                val (newVideos, nextSource) = ChannelVideoPager.fetchMore(source)
-                val additions = newVideos
-                    .filterNot { it.url == video.url }
-                    .map { SuggestedVideoUi(it, suggestedChannelUrl, suggestedChannelAvatarUrl) }
+                val header = suggestionsHeader ?: return@launch
+                val page = NewPipeVideoExtractor.fetchMoreVideos(header, source)
+                val additions = page.videos
+                    .filterNot { it.videoUrl == video.url }
+                    .map {
+                        SuggestedVideoUi(
+                            it.toStreamInfoItem(),
+                            suggestedChannelUrl,
+                            suggestedChannelAvatarUrl
+                        )
+                    }
                 dynamicSuggestedVideos = (dynamicSuggestedVideos + additions)
                     .distinctBy { it.video.url }
-                suggestionsSource = nextSource
+                suggestionsSource = page.source
             } catch (e: Exception) {
                 suggestionsLoadMoreError = true
             } finally {
@@ -897,6 +905,7 @@ fun VideoPlayerScreen(
         showSettingsSheet = false
         endedVideoUrl = null
         suggestionsSource = null
+        suggestionsHeader = null
         isLoadingMoreSuggestions = false
         suggestionsLoadMoreError = false
         dynamicSuggestedVideos = emptyList()
@@ -927,42 +936,40 @@ fun VideoPlayerScreen(
                 sponsorSegments = sponsorBlockManager.getSponsorSegments(videoId)
             }
 
-            var streamInfo: StreamInfo? = null
+            var videoDetails: VideoDetails? = null
             for (attempt in 1..3) {
                 try {
-                    streamInfo = StreamInfo.getInfo(ServiceList.YouTube, video.url)
-                    if (streamInfo != null) break
+                    videoDetails = NewPipeVideoExtractor.fetchVideoDetails(video.url)
+                    if (videoDetails != null) break
                 } catch (e: Exception) {
                     delay(400)
                 }
             }
 
-            if (streamInfo != null) {
-                val streamInfoAvatar = streamInfo.uploaderAvatars
-                    .maxByOrNull { it.width }?.url.orEmpty()
-                val resolvedChannelAvatar = streamInfoAvatar.ifBlank {
-                    streamInfo.uploaderUrl?.takeIf { it.isNotBlank() }?.let { uploaderUrl ->
+            val details = videoDetails
+            if (details != null) {
+                val resolvedChannelAvatar = details.uploaderAvatarUrl.ifBlank {
+                    details.uploaderUrl?.takeIf { it.isNotBlank() }?.let { uploaderUrl ->
                         runCatching {
-                            ChannelInfo.getInfo(ServiceList.YouTube, uploaderUrl)
-                                .avatars.maxByOrNull { it.width }?.url.orEmpty()
+                            NewPipeVideoExtractor.resolveChannel(uploaderUrl).avatarUrl
                         }.getOrDefault("")
                     }.orEmpty()
                 }
-                val loadedDescription = streamInfo.description?.content
+                val loadedDescription = details.description
                     ?.let {
                         HtmlCompat.fromHtml(it, HtmlCompat.FROM_HTML_MODE_LEGACY)
                             .toString()
                             .trim()
                     }
-                val audioTracks = buildAudioTracks(streamInfo.audioStreams)
+                val audioTracks = buildAudioTracks(details.audioStreams)
                 val defaultAudio = audioTracks.firstOrNull { it.isOriginal }
                     ?: audioTracks.firstOrNull()
                 val qualityTracks = buildQualityTracks(
                     context = context,
-                    streamInfo = streamInfo,
+                    details = details,
                     includeVideoOnly = defaultAudio != null
                 )
-                val captionTracks = buildCaptionTracks(streamInfo.subtitles)
+                val captionTracks = buildCaptionTracks(details.captions)
                 val preferred = qualityTracks.firstOrNull {
                     it.isVideoOnly && it.height == 720
                 } ?: qualityTracks.firstOrNull { it.height == 720 }
@@ -972,41 +979,50 @@ fun VideoPlayerScreen(
                     captionTracks.any { it.languageTag == language }
                 }
 
-                var nextSuggestionsSource: ChannelVideoSource? = null
+                var nextSuggestionsSource: PageToken? = null
+                var nextSuggestionsHeader: ChannelHeaderUi? = null
                 var suggestionSourceUrl = channelUrl
                 var loadedSuggestedChannelAvatarUrl = ""
                 val newSuggestions = try {
                     if (activeProfile == null) {
                         // وضع الأب: استخدام مقترحات يوتيوب الحقيقية التابعة للفيديو
-                        streamInfo.relatedItems
-                            .filterIsInstance<StreamInfoItem>()
-                            .filterNot { YouTubeExtractorHelper.isShortVideo(it) || it.url == video.url }
+                        details.relatedVideos
+                            .filterNot { it.videoUrl == video.url }
                             .map { item ->
-                                val itemAvatar = item.uploaderAvatars
-                                    .maxByOrNull { it.width }?.url.orEmpty()
-                                val avatar = itemAvatar.ifBlank {
-                                    if (item.uploaderUrl == streamInfo.uploaderUrl) {
+                                val avatar = item.channelAvatarUrl.ifBlank {
+                                    if (item.channelUrl == details.uploaderUrl) {
                                         resolvedChannelAvatar
                                     } else {
                                         ""
                                     }
                                 }
-                                SuggestedVideoUi(item, item.url, avatar)
+                                SuggestedVideoUi(
+                                    item.toStreamInfoItem(),
+                                    item.channelUrl,
+                                    avatar
+                                )
                             }
                     } else {
                         // وضع الطفل: جلب الفيديوهات المعتمدة من قناة الفيديو
-                        val safeChannelUrl = streamInfo.uploaderUrl ?: channelUrl
-                        val page = ChannelVideoPager.fetchInitial(
+                        val safeChannelUrl = details.uploaderUrl ?: channelUrl
+                        val page = NewPipeVideoExtractor.fetchChannel(
                             safeChannelUrl,
                             includePlaylists = false
                         )
                         val channelAvatar = page.header.avatarUrl.ifBlank { resolvedChannelAvatar }
                         suggestionSourceUrl = safeChannelUrl
                         nextSuggestionsSource = page.source
+                        nextSuggestionsHeader = page.header
                         loadedSuggestedChannelAvatarUrl = channelAvatar
                         page.videos
-                            .filterNot { it.url == video.url }
-                            .map { SuggestedVideoUi(it, safeChannelUrl, channelAvatar) }
+                            .filterNot { it.videoUrl == video.url }
+                            .map {
+                                SuggestedVideoUi(
+                                    it.toStreamInfoItem(),
+                                    safeChannelUrl,
+                                    channelAvatar
+                                )
+                            }
                     }
                 } catch (e: Exception) {
                     emptyList()
@@ -1024,15 +1040,16 @@ fun VideoPlayerScreen(
                     suggestedChannelUrl = suggestionSourceUrl
                     suggestedChannelAvatarUrl = loadedSuggestedChannelAvatarUrl
                     suggestionsSource = nextSuggestionsSource
+                    suggestionsHeader = nextSuggestionsHeader
                     isSuggestionsLoading = false
-                    likeCount = streamInfo.likeCount
+                    likeCount = details.likeCount
                     descriptionText = loadedDescription
                     isDescriptionLoading = false
                     descriptionLoadFailed = false
                     val builtCastItem = buildCastMediaItem(
                         video = video,
                         displayTitle = displayTitle,
-                        streamInfo = streamInfo
+                        details = details
                     )
                     castMediaItem = builtCastItem
                     // If already casting but no compatible stream was found, end the session now
@@ -1671,7 +1688,7 @@ private fun CastingOverlay(
 private fun buildCastMediaItem(
     video: StreamInfoItem,
     displayTitle: String,
-    streamInfo: StreamInfo
+    details: VideoDetails
 ): MediaItem? {
     val videoId = video.url.substringAfter("v=", "").substringBefore("&")
     val artworkUrl = video.thumbnails.maxByOrNull { it.width }?.url
@@ -1685,7 +1702,7 @@ private fun buildCastMediaItem(
     // Strategy 1: Best muxed H.264/AVC stream at or below 1080p (typically 720p or 360p).
     // Standalone progressive MP4 (H.264 + AAC) is natively supported by Chromecast
     // without requiring specific request headers or custom Web Receivers.
-    val muxedStream = streamInfo.videoStreams
+    val muxedStream = details.videoStreams
         .filterNot { it.isVideoOnly }
         .filter { stream ->
             val codec = stream.codec?.lowercase(Locale.ROOT).orEmpty()
@@ -1698,14 +1715,14 @@ private fun buildCastMediaItem(
     if (muxedStream != null) {
         Log.d("Cast", "buildCastMediaItem: using muxed stream codec=${muxedStream.codec}, height=${muxedStream.height}p")
         return MediaItem.Builder()
-            .setUri(Uri.parse(muxedStream.content))
+            .setUri(Uri.parse(muxedStream.url))
             .setMimeType(MimeTypes.VIDEO_MP4)
             .setMediaMetadata(metadata)
             .build()
     }
 
     // Strategy 2: HLS — use as fallback (e.g. for live streams)
-    val hlsUrl = streamInfo.hlsUrl?.takeIf { it.isNotBlank() }
+    val hlsUrl = details.hlsUrl?.takeIf { it.isNotBlank() }
     if (hlsUrl != null) {
         Log.d("Cast", "buildCastMediaItem: using HLS fallback")
         return MediaItem.Builder()
@@ -1719,19 +1736,19 @@ private fun buildCastMediaItem(
     return null
 }
 
-private fun buildAudioTracks(streams: List<AudioStream>): List<PlayerAudioTrack> {
+private fun buildAudioTracks(streams: List<AudioStreamInfo>): List<PlayerAudioTrack> {
     return streams
         .filter { PlayerCodecSupport.isAudioSupported(it.codec) }
         .groupBy { it.groupKey() }
         .mapNotNull { (key, group) ->
             val best = group.maxByOrNull { it.averageBitrate } ?: return@mapNotNull null
-            val isOriginal = best.audioTrackType == null ||
-                best.audioTrackType == AudioTrackType.ORIGINAL
+            val isOriginal = best.trackKind == null ||
+                best.trackKind == AudioTrackKind.ORIGINAL
             PlayerAudioTrack(
                 id = key,
-                label = best.audioTrackName.orEmpty(),
-                languageTag = best.audioLocale?.toLanguageTag(),
-                url = best.content,
+                label = best.trackName.orEmpty(),
+                languageTag = best.languageTag,
+                url = best.url,
                 codec = best.codec,
                 bitrate = best.averageBitrate,
                 isOriginal = isOriginal
@@ -1745,11 +1762,11 @@ private fun buildAudioTracks(streams: List<AudioStream>): List<PlayerAudioTrack>
 
 private fun buildQualityTracks(
     context: Context,
-    streamInfo: StreamInfo,
+    details: VideoDetails,
     includeVideoOnly: Boolean
 ): List<QualityTrack> {
     val videoOnly = if (includeVideoOnly) {
-        streamInfo.videoOnlyStreams
+        details.videoOnlyStreams
             .filter { stream ->
                 PlayerCodecSupport.isVideoSupported(
                     context = context,
@@ -1762,12 +1779,12 @@ private fun buildQualityTracks(
             .groupBy { it.qualityLabel() }
             .mapNotNull { (label, streams) ->
                 val best = streams.maxWithOrNull(
-                    compareBy<VideoStream> { it.codecPriority() }
+                    compareBy<VideoStreamInfo> { it.codecPriority() }
                         .thenBy { it.bitrate }
                 ) ?: return@mapNotNull null
                 QualityTrack(
                     label = label,
-                    videoUrl = best.content,
+                    videoUrl = best.url,
                     width = best.width,
                     height = best.height,
                     codec = best.codec,
@@ -1778,7 +1795,7 @@ private fun buildQualityTracks(
         emptyList()
     }
 
-    val muxed = streamInfo.videoStreams
+    val muxed = details.videoStreams
         .filter { stream ->
             PlayerCodecSupport.isVideoSupported(
                 context = context,
@@ -1791,12 +1808,12 @@ private fun buildQualityTracks(
         .groupBy { it.qualityLabel() }
         .mapNotNull { (label, streams) ->
             val best = streams.maxWithOrNull(
-                compareBy<VideoStream> { it.codecPriority() }
+                compareBy<VideoStreamInfo> { it.codecPriority() }
                     .thenBy { it.bitrate }
             ) ?: return@mapNotNull null
             QualityTrack(
                 label = label,
-                videoUrl = best.content,
+                videoUrl = best.url,
                 width = best.width,
                 height = best.height,
                 codec = best.codec,
@@ -1809,24 +1826,24 @@ private fun buildQualityTracks(
         .sortedByDescending { it.height }
 }
 
-private fun buildCaptionTracks(subtitles: List<SubtitlesStream>): List<PlayerCaptionTrack> {
-    return subtitles
-        .filter { subtitle ->
-            val mimeType = subtitle.format?.mimeType ?: return@filter false
-            !subtitle.languageTag.isNullOrBlank() &&
-                subtitle.content.isNotBlank() &&
+private fun buildCaptionTracks(captions: List<CaptionStreamInfo>): List<PlayerCaptionTrack> {
+    return captions
+        .filter { caption ->
+            val mimeType = caption.mimeType ?: return@filter false
+            !caption.languageTag.isNullOrBlank() &&
+                caption.url.isNotBlank() &&
                 (mimeType == "application/ttml+xml" || mimeType == "text/vtt")
         }
-        .groupBy { it.languageTag.lowercase(Locale.ROOT) }
+	.groupBy { it.languageTag.orEmpty().lowercase(Locale.ROOT) }        
         .mapNotNull { (languageTag, group) ->
             val selected = group.firstOrNull { !it.isAutoGenerated } ?: group.first()
-            val mimeType = selected.format?.mimeType ?: return@mapNotNull null
+            val mimeType = selected.mimeType ?: return@mapNotNull null
             PlayerCaptionTrack(
                 languageTag = languageTag,
                 label = selected.displayLanguageName
                     ?.takeIf { it.isNotBlank() }
                     ?: languageTag,
-                url = selected.content,
+                url = selected.url,
                 mimeType = mimeType,
                 isAutoGenerated = selected.isAutoGenerated
             )
@@ -1834,20 +1851,20 @@ private fun buildCaptionTracks(subtitles: List<SubtitlesStream>): List<PlayerCap
         .sortedBy { it.label.lowercase(Locale.ROOT) }
 }
 
-private fun AudioStream.groupKey(): String {
-    return audioTrackId?.takeIf { it.isNotBlank() }
+private fun AudioStreamInfo.groupKey(): String {
+    return trackId?.takeIf { it.isNotBlank() }
         ?: listOfNotNull(
-            audioTrackType?.name,
-            audioTrackName?.takeIf { it.isNotBlank() },
-            audioLocale?.toLanguageTag()
+            trackKind?.name,
+            trackName?.takeIf { it.isNotBlank() },
+            languageTag
         ).joinToString("|").ifBlank { "original" }
 }
 
-private fun VideoStream.qualityLabel(): String {
-    return resolution?.takeIf { it.isNotBlank() } ?: "${height}p"
+private fun VideoStreamInfo.qualityLabel(): String {
+    return resolutionLabel?.takeIf { it.isNotBlank() } ?: "${height}p"
 }
 
-private fun VideoStream.codecPriority(): Int {
+private fun VideoStreamInfo.codecPriority(): Int {
     val normalized = codec?.lowercase(Locale.ROOT).orEmpty()
     return when {
         normalized.startsWith("avc") || normalized.startsWith("hvc") -> 3

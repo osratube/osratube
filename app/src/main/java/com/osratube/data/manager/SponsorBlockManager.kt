@@ -1,15 +1,13 @@
 package com.osratube.data.manager
 
-import android.content.Context
-import android.content.SharedPreferences
 import android.util.Log
+import com.osratube.core.storage.KeyValueStore
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.util.concurrent.TimeUnit
 
-class SponsorBlockManager(context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("osratube_sponsorblock", Context.MODE_PRIVATE)
+class SponsorBlockManager(private val store: KeyValueStore) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
@@ -20,8 +18,8 @@ class SponsorBlockManager(context: Context) {
     }
 
     var isEnabled: Boolean
-        get() = prefs.getBoolean(KEY_ENABLED, false)
-        set(value) = prefs.edit().putBoolean(KEY_ENABLED, value).apply()
+        get() = store.getBoolean(KEY_ENABLED, false)
+        set(value) = store.putBoolean(KEY_ENABLED, value)
 
     fun getSponsorSegments(videoId: String): List<Pair<Long, Long>> {
         if (!isEnabled || videoId.isBlank()) return emptyList()

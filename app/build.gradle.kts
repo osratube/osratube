@@ -1,7 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    id("com.google.devtools.ksp") // <-- أضف هذا السطر هنا
 }
 
 android {
@@ -42,6 +41,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":shared"))
+    implementation(project(":extractor-newpipe"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.appcompat)
@@ -70,15 +71,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // مشغل الفيديو الحديث من جوجل (Media3 / ExoPlayer)
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.ui)
+    implementation(libs.androidx.media3.cast)
 
     // مكتبة لعرض صور مصغرات الفيديوهات (Thumbnails)
     implementation("io.coil-kt:coil-compose:2.7.0")
 
-
-    // مكتبات قاعدة بيانات Room
-    implementation("androidx.room:room-runtime:2.7.0")
-    implementation("androidx.room:room-ktx:2.7.0")
-    ksp("androidx.room:room-compiler:2.7.0")
 }
