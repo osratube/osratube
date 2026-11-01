@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,7 +106,9 @@ fun TvParentDashboardScreen(
     var selectedTab by remember { mutableStateOf(ParentTab.Home) }
     var selectedChildForDetails by remember { mutableStateOf<ChildProfile?>(null) }
     var previewVideo by remember { mutableStateOf<TvVideoItem?>(null) }
-    var showAddChildDialog by remember { mutableStateOf(false) }
+    var isAddingChild by remember { mutableStateOf(false) }
+    val addChildButtonFocusRequester = remember { FocusRequester() }
+    var restoreAddChildFocus by remember { mutableStateOf(false) }
 
     val profiles by services.channelDao.getAllProfiles().collectAsState(initial = emptyList())
     val allBlockedVideos by services.channelDao.getAllBlockedVideos().collectAsState(initial = emptyList())
@@ -124,6 +127,10 @@ fun TvParentDashboardScreen(
 
     BackHandler {
         when {
+            isAddingChild -> {
+                isAddingChild = false
+                restoreAddChildFocus = true
+            }
             previewVideo != null -> previewVideo = null
             selectedChildForDetails != null -> selectedChildForDetails = null
             selectedTab != ParentTab.Home -> selectedTab = ParentTab.Home
@@ -133,6 +140,14 @@ fun TvParentDashboardScreen(
 
     LaunchedEffect(Unit) {
         runCatching { homeTabFocusRequester.requestFocus() }
+    }
+
+    LaunchedEffect(restoreAddChildFocus) {
+        if (restoreAddChildFocus) {
+            withFrameNanos { }
+            runCatching { addChildButtonFocusRequester.requestFocus() }
+            restoreAddChildFocus = false
+        }
     }
 
     // Video Preview Mode
@@ -149,6 +164,38 @@ fun TvParentDashboardScreen(
             profile = previewProfile,
             services = services,
             onBack = { previewVideo = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
+
+    // Add Child Sub-Screen Mode
+    if (isAddingChild) {
+        TvChildProfileScreen(
+            mode = TvChildProfileMode.Add,
+            onCancel = {
+                isAddingChild = false
+                restoreAddChildFocus = true
+            },
+            onSave = { name, gender, avatarToken, pinHash, pinSalt ->
+                scope.launch(Dispatchers.IO) {
+                    val newProfile = ChildProfile(
+                        id = UUID.randomUUID().toString(),
+                        name = name,
+                        gender = gender,
+                        avatarPath = avatarToken,
+                        dailyLimitMinutes = 60,
+                        timeLimitEnabled = true,
+                        searchEnabled = true,
+                        passwordEnabled = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank(),
+                        pinHash = pinHash,
+                        pinSalt = pinSalt,
+                    )
+                    services.channelDao.insertProfile(newProfile)
+                }
+                isAddingChild = false
+                restoreAddChildFocus = true
+            },
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -238,7 +285,8 @@ fun TvParentDashboardScreen(
                         profiles = profiles,
                         services = services,
                         onSelectChild = { selectedChildForDetails = it },
-                        onAddChild = { showAddChildDialog = true },
+                        onAddChild = { isAddingChild = true },
+                        addChildFocusRequester = addChildButtonFocusRequester,
                     )
                 }
 
@@ -252,38 +300,6 @@ fun TvParentDashboardScreen(
                 }
             }
         }
-    }
-
-    // Add Child Dialog
-    if (showAddChildDialog) {
-        AddChildDialog(
-            onDismiss = { showAddChildDialog = false },
-            onConfirm = { name, gender, avatarToken, pin ->
-                scope.launch(Dispatchers.IO) {
-                    val (hasPassword, pinHash, pinSalt) = if (!pin.isNullOrBlank() && pin.length == 4) {
-                        val salt = ProfilePinHasher.generateSalt()
-                        val hash = ProfilePinHasher.hash(pin, salt)
-                        Triple(true, hash, salt)
-                    } else {
-                        Triple(false, null, null)
-                    }
-                    val newProfile = ChildProfile(
-                        id = UUID.randomUUID().toString(),
-                        name = name,
-                        gender = gender,
-                        avatarPath = avatarToken,
-                        dailyLimitMinutes = 60,
-                        timeLimitEnabled = true,
-                        searchEnabled = true,
-                        passwordEnabled = hasPassword,
-                        pinHash = pinHash,
-                        pinSalt = pinSalt,
-                    )
-                    services.channelDao.insertProfile(newProfile)
-                }
-                showAddChildDialog = false
-            },
-        )
     }
 }
 
@@ -595,6 +611,7 @@ private fun ParentChildrenTabContent(
     services: TvServices,
     onSelectChild: (ChildProfile) -> Unit,
     onAddChild: () -> Unit,
+    addChildFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -614,7 +631,10 @@ private fun ParentChildrenTabContent(
                     fontWeight = FontWeight.Bold,
                 )
 
-                TvPrimaryButton(onClick = onAddChild) {
+                TvPrimaryButton(
+                    onClick = onAddChild,
+                    modifier = Modifier.focusRequester(addChildFocusRequester),
+                ) {
                     Text(text = stringResource(R.string.btn_add_child))
                 }
             }
@@ -984,150 +1004,7 @@ private fun RecentWatchRowItem(
     }
 }
 
-@Composable
-private fun AddChildDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, gender: ChildGender, avatarToken: String, pin: String?) -> Unit,
-) {
-    var name by remember { mutableStateOf("") }
-    var gender by remember { mutableStateOf(ChildGender.BOY) }
-    var selectedAvatarToken by remember { mutableStateOf(TvAvatarPresets.defaultToken) }
-    var enablePin by remember { mutableStateOf(false) }
-    var enteredPin by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(R.string.dialog_add_child_title),
-                color = TvTextPrimary,
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { if (it.length <= 24) name = it },
-                    placeholder = { Text(stringResource(R.string.child_name_hint), color = TvTextSecondary) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = TvTextPrimary,
-                        unfocusedTextColor = TvTextPrimary,
-                        focusedBorderColor = TvFocusCoral,
-                        unfocusedBorderColor = TvBorder,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                // Gender selector
-                Text(
-                    text = stringResource(R.string.gender_label),
-                    color = TvTextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val isBoy = gender == ChildGender.BOY
-                    TvSecondaryButton(
-                        onClick = { gender = ChildGender.BOY },
-                        modifier = Modifier.background(if (isBoy) TvPrimary else Color.Transparent, CircleShape),
-                    ) {
-                        Text(stringResource(R.string.gender_boy), color = if (isBoy) Color.White else TvTextPrimary)
-                    }
-                    val isGirl = gender == ChildGender.GIRL
-                    TvSecondaryButton(
-                        onClick = { gender = ChildGender.GIRL },
-                        modifier = Modifier.background(if (isGirl) TvPrimary else Color.Transparent, CircleShape),
-                    ) {
-                        Text(stringResource(R.string.gender_girl), color = if (isGirl) Color.White else TvTextPrimary)
-                    }
-                }
-
-                // Avatar picker
-                Text(
-                    text = stringResource(R.string.child_avatar_title),
-                    color = TvTextSecondary,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(TvAvatarPresets.list) { preset ->
-                        val isSelected = preset.token == selectedAvatarToken
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .border(if (isSelected) 2.dp else 1.dp, if (isSelected) TvFocusCoral else Color.Transparent, CircleShape)
-                                .clickable { selectedAvatarToken = preset.token }
-                                .padding(4.dp),
-                        ) {
-                            TvAvatar(
-                                preset = preset,
-                                fallbackText = "C",
-                                modifier = Modifier.size(40.dp),
-                            )
-                        }
-                    }
-                }
-
-                // PIN Option
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(TvSurface)
-                        .clickable { enablePin = !enablePin }
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.child_pin_toggle),
-                        color = TvTextPrimary,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = if (enablePin) "✓" else "○",
-                        color = if (enablePin) TvPrimary else TvTextSecondary,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
-                if (enablePin) {
-                    OutlinedTextField(
-                        value = enteredPin,
-                        onValueChange = { if (it.all { c -> c.isDigit() } && it.length <= 4) enteredPin = it },
-                        placeholder = { Text(stringResource(R.string.child_pin_hint), color = TvTextSecondary) },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = TvTextPrimary,
-                            unfocusedTextColor = TvTextPrimary,
-                            focusedBorderColor = TvFocusCoral,
-                            unfocusedBorderColor = TvBorder,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TvPrimaryButton(
-                onClick = {
-                    val pin = if (enablePin && enteredPin.length == 4) enteredPin else null
-                    onConfirm(name.trim(), gender, selectedAvatarToken, pin)
-                },
-                enabled = name.isNotBlank() && (!enablePin || enteredPin.length == 4),
-            ) {
-                Text(stringResource(R.string.save))
-            }
-        },
-        dismissButton = {
-            TvSecondaryButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-        containerColor = TvSurfaceRaised,
-    )
-}
 
 @Composable
 private fun ParentSettingsContent(

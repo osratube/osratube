@@ -267,7 +267,55 @@ Obsolete screens archived:
 | `tv/…/TvApp.kt` | Replaced `TvPinGateScreen` and `TvPinSetupScreen` in Gate, ForceChange, ChangePin |
 | `tv/…/picker/TvProfilePickerScreen.kt` | Replaced `TvPinGateScreen` for child unlock |
 | `tv/…/onboarding/TvParentPinStep.kt` | Replaced `TvPinSetupContent` with `TvUnifiedPinContent` |
-| `tv/…/onboarding/TvChildStep.kt` | Replaced `TvPinSetupDialog` with fullscreen `TvUnifiedPinScreen` |
+| `tv/…/onboarding/TvChildStep.kt` | Replaced `TvPinSetupDialog` with fullscreen `TvUnifiedPinScreen`, nested in Onboarding |
 | `tv/…/parent/TvChildManagementScreen.kt` | Replaced manual dialog with fullscreen `TvUnifiedPinScreen` |
+
+### 8. Fullscreen Add & Edit Child Screens (`TvChildProfileScreen`)
+Unified fullscreen child profile management replacing dialogs and extracting shared components across Onboarding, Add Child, and Edit Child.
+
+`TvChildProfileScreen.kt`:
+- `TvChildProfileMode`: `Add` (default empty form) and `Edit(profile: ChildProfile)` (prefilled with existing profile data).
+- `TvChildProfileContent`: extracted shared 3-column layout (190dp left avatar/name preview, flex center for name/gender/PIN/submit, 300dp right for 3x4 avatar presets).
+- Optional child PIN setup integrated directly using `TvUnifiedPinContent(mode = Setup)`, supporting PIN creation, updating, or removal without extra dialogs.
+- Fits 960x540dp within `TvScreenFrame` with sticky Back button and overscan padding.
+
+`TvParentDashboardScreen.kt`:
+- Replaced `AddChildDialog` (`AlertDialog`) with fullscreen `TvChildProfileScreen(mode = Add)`.
+- Restores focus to `btn_add_child` via `addChildButtonFocusRequester` on cancel or save.
+- Completely removed obsolete `AddChildDialog` composable.
+
+`TvChildManagementScreen.kt`:
+- Added "Edit Profile" button (`btn_edit_child`) in the top bar.
+- Opens fullscreen `TvChildProfileScreen(mode = Edit(currentChild))`.
+- Persists updates via `channelDao.insertProfile(currentChild.copy(...))` preserving `dailyLimitMinutes`, `timeLimitEnabled`, channels, and history.
+- Restores focus to `btn_edit_child` via `editButtonFocusRequester` on cancel or save.
+
+`TvChildStep.kt`:
+- Refactored to delegate to `TvChildProfileContent`, keeping the exact same composable signature and zero duplication.
+
+Form Hardening & Confirmation Popups:
+- Replaced inline text message with `TvConfirmDialog` popup in the center of the screen when Back is pressed with unsaved changes. Cancel button receives default focus; Back key dismisses without data loss.
+- `TvChildManagementScreen`: Replaced delete account `AlertDialog` with `TvConfirmDialog`, ensuring Cancel receives default focus on TV.
+- Fixed focus target jumping after updating or deleting child PIN:
+  - Focus returns reliably to the PIN toggle button in both set and delete flows via multi-frame retrying `LaunchedEffect`.
+  - Added a 500ms barrier (`lastPinActionMs`) guarding the Delete Child button against rapid trailing remote clicks after PIN entry.
+  - Focus restoration on dialog dismiss restores focus to originating buttons (Delete button on dismiss, Edit button on edit return, PIN button on PIN return).
+
+### Files modified in Sub-batch 8
+| File | Change |
+|---|---|
+| `tv/…/components/TvConfirmDialog.kt` | New reusable TV confirmation popup component with default focus on Cancel and remote navigation support |
+| `tv/…/parent/TvChildProfileScreen.kt` | Fullscreen add/edit screens, shared content, discard changes `TvConfirmDialog`, cooldown protection |
+| `tv/…/onboarding/TvChildStep.kt` | Refactored to reuse `TvChildProfileContent` |
+| `tv/…/parent/TvParentDashboardScreen.kt` | Replaced `AddChildDialog` with fullscreen `TvChildProfileScreen`, focus restoration |
+| `tv/…/parent/TvChildManagementScreen.kt` | Added Edit Profile button, converted delete dialog to `TvConfirmDialog`, fixed PIN set/remove focus jumps and trailing-click protection |
+| `tv/src/main/res/values/strings.xml` | Added edit child and discard dialog strings |
+| `tv/src/main/res/values-ar/strings.xml` | Added edit child and discard dialog strings in Arabic |
+
+### Command to verify
+```bash
+./gradlew :tv:assembleDebug
+```
+
 
 

@@ -197,4 +197,10 @@
     <string name="minutes_label">Minutes</string>
     <string name="invalid_minutes_error">Enter minutes between 5 and 720</string>
     <string name="parent_pin_subtitle">Protect parent mode with a 4-digit PIN</string>
+    <string name="btn_edit_child">Edit Profile</string>
+    <string name="edit_child_title">Edit Child Profile</string>
+    <string name="press_back_again_to_cancel">Press Back again to cancel</string>
+    <string name="dialog_discard_title">Discard Changes?</string>
+    <string name="dialog_discard_message">You have unsaved changes. Do you want to leave without saving?</string>
+    <string name="dialog_discard_confirm">Discard</string>
 </resources>

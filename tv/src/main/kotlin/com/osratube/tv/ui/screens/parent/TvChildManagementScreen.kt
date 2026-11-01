@@ -23,11 +23,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TextButton
+import com.osratube.tv.ui.components.TvConfirmDialog
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -35,9 +33,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -90,6 +91,14 @@ fun TvChildManagementScreen(
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showCustomLimitDialog by remember { mutableStateOf(false) }
+    var isEditingChild by remember { mutableStateOf(false) }
+    val editButtonFocusRequester = remember { FocusRequester() }
+    val deleteButtonFocusRequester = remember { FocusRequester() }
+    val pinCardFocusRequester = remember { FocusRequester() }
+    var restoreEditFocus by remember { mutableStateOf(false) }
+    var restoreDeleteFocus by remember { mutableStateOf(false) }
+    var restorePinCardFocus by remember { mutableStateOf(false) }
+    var lastPinActionMs by remember { mutableStateOf(0L) }
 
     val liveChild by channelDao.getProfileById(child.id).collectAsState(initial = child)
     val currentChild = liveChild ?: child
@@ -97,7 +106,83 @@ fun TvChildManagementScreen(
     val approvedChannels by channelDao.getChannelsForProfile(currentChild.id).collectAsState(initial = emptyList())
     val blockedVideos by channelDao.getBlockedVideos(currentChild.id).collectAsState(initial = emptyList())
 
-    BackHandler { onBack() }
+    BackHandler {
+        if (isEditingChild) {
+            isEditingChild = false
+            restoreEditFocus = true
+        } else {
+            onBack()
+        }
+    }
+
+    LaunchedEffect(restoreEditFocus) {
+        if (restoreEditFocus) {
+            for (i in 0..5) {
+                withFrameNanos { }
+                val ok = runCatching {
+                    editButtonFocusRequester.requestFocus()
+                    true
+                }.getOrDefault(false)
+                if (ok) break
+            }
+            restoreEditFocus = false
+        }
+    }
+
+    LaunchedEffect(restoreDeleteFocus) {
+        if (restoreDeleteFocus) {
+            for (i in 0..5) {
+                withFrameNanos { }
+                val ok = runCatching {
+                    deleteButtonFocusRequester.requestFocus()
+                    true
+                }.getOrDefault(false)
+                if (ok) break
+            }
+            restoreDeleteFocus = false
+        }
+    }
+
+    LaunchedEffect(restorePinCardFocus) {
+        if (restorePinCardFocus) {
+            for (i in 0..5) {
+                withFrameNanos { }
+                val ok = runCatching {
+                    pinCardFocusRequester.requestFocus()
+                    true
+                }.getOrDefault(false)
+                if (ok) break
+            }
+            restorePinCardFocus = false
+        }
+    }
+
+    if (isEditingChild) {
+        TvChildProfileScreen(
+            mode = TvChildProfileMode.Edit(currentChild),
+            onCancel = {
+                isEditingChild = false
+                restoreEditFocus = true
+            },
+            onSave = { name, gender, avatarToken, pinHash, pinSalt ->
+                scope.launch(Dispatchers.IO) {
+                    val updated = currentChild.copy(
+                        name = name,
+                        gender = gender,
+                        avatarPath = avatarToken,
+                        passwordEnabled = !pinHash.isNullOrBlank() && !pinSalt.isNullOrBlank(),
+                        pinHash = pinHash,
+                        pinSalt = pinSalt,
+                    )
+                    channelDao.insertProfile(updated)
+                }
+                isEditingChild = false
+                restoreEditFocus = true
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -105,7 +190,7 @@ fun TvChildManagementScreen(
                 .fillMaxSize()
                 .padding(16.dp),
         ) {
-        // Top Bar: Back Button, Avatar, Name, and Delete Child Button
+        // Top Bar: Back Button, Avatar, Name, Edit Button, and Delete Child Button
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -140,11 +225,31 @@ fun TvChildManagementScreen(
                 }
             }
 
-            TvSecondaryButton(onClick = { showDeleteConfirmDialog = true }) {
-                Text(
-                    text = stringResource(R.string.btn_delete),
-                    color = TvFocusCoral,
-                )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TvSecondaryButton(
+                    onClick = { isEditingChild = true },
+                    modifier = Modifier.focusRequester(editButtonFocusRequester),
+                ) {
+                    Text(text = stringResource(R.string.btn_edit_child))
+                }
+
+                TvSecondaryButton(
+                    onClick = {
+                        val now = System.currentTimeMillis()
+                        if (now - lastPinActionMs >= 500L) {
+                            showDeleteConfirmDialog = true
+                        }
+                    },
+                    modifier = Modifier.focusRequester(deleteButtonFocusRequester),
+                ) {
+                    Text(
+                        text = stringResource(R.string.btn_delete),
+                        color = TvFocusCoral,
+                    )
+                }
             }
         }
 
@@ -209,6 +314,8 @@ fun TvChildManagementScreen(
                                 scope.launch(Dispatchers.IO) {
                                     channelDao.updateProfilePassword(currentChild.id, false, null, null)
                                 }
+                                lastPinActionMs = System.currentTimeMillis()
+                                restorePinCardFocus = true
                             }
                         },
                         onUpdateGender = { newGender ->
@@ -217,6 +324,7 @@ fun TvChildManagementScreen(
                             }
                         },
                         onOpenCustomLimit = { showCustomLimitDialog = true },
+                        pinToggleModifier = Modifier.focusRequester(pinCardFocusRequester),
                     )
                 }
 
@@ -247,41 +355,22 @@ fun TvChildManagementScreen(
 
     // Delete Confirmation Dialog
     if (showDeleteConfirmDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirmDialog = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.dialog_delete_child_title),
-                    color = TvTextPrimary,
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.dialog_delete_child_message, currentChild.name),
-                    color = TvTextSecondary,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            },
-            confirmButton = {
-                TvPrimaryButton(
-                    onClick = {
-                        scope.launch(Dispatchers.IO) {
-                            channelDao.deleteProfile(currentChild)
-                        }
-                        showDeleteConfirmDialog = false
-                        onBack()
-                    },
-                ) {
-                    Text(stringResource(R.string.btn_delete))
+        TvConfirmDialog(
+            title = stringResource(R.string.dialog_delete_child_title),
+            message = stringResource(R.string.dialog_delete_child_message, currentChild.name),
+            confirmLabel = stringResource(R.string.btn_delete),
+            cancelLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                scope.launch(Dispatchers.IO) {
+                    channelDao.deleteProfile(currentChild)
                 }
+                showDeleteConfirmDialog = false
+                onBack()
             },
-            dismissButton = {
-                TvSecondaryButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
+            onDismiss = {
+                showDeleteConfirmDialog = false
+                restoreDeleteFocus = true
             },
-            containerColor = TvSurfaceRaised,
         )
     }
 
@@ -292,7 +381,11 @@ fun TvChildManagementScreen(
             title = stringResource(R.string.child_pin_title),
             subtitle = stringResource(R.string.child_pin_subtitle),
             rejectDefault = false,
-            onCancel = { showPinDialog = false },
+            onCancel = {
+                showPinDialog = false
+                lastPinActionMs = System.currentTimeMillis()
+                restorePinCardFocus = true
+            },
             onComplete = { pin ->
                 val salt = ProfilePinHasher.generateSalt()
                 val hash = ProfilePinHasher.hash(pin, salt)
@@ -300,6 +393,8 @@ fun TvChildManagementScreen(
                     channelDao.updateProfilePassword(currentChild.id, true, hash, salt)
                 }
                 showPinDialog = false
+                lastPinActionMs = System.currentTimeMillis()
+                restorePinCardFocus = true
             },
         )
     }
@@ -329,6 +424,7 @@ private fun TimeSafetyTabContent(
     onTogglePin: (enabled: Boolean) -> Unit,
     onUpdateGender: (gender: ChildGender) -> Unit,
     onOpenCustomLimit: () -> Unit,
+    pinToggleModifier: Modifier = Modifier,
 ) {
     val presetLimits = listOf(0, 30, 45, 60, 90, 120)
 
@@ -494,6 +590,7 @@ private fun TimeSafetyTabContent(
                 isActive = child.passwordEnabled,
                 toggleText = if (child.passwordEnabled) stringResource(R.string.child_pin_remove) else stringResource(R.string.child_pin_set),
                 onToggle = { onTogglePin(!child.passwordEnabled) },
+                toggleButtonModifier = pinToggleModifier,
             )
         }
     }
@@ -506,6 +603,7 @@ private fun SettingToggleCard(
     isActive: Boolean,
     toggleText: String,
     onToggle: () -> Unit,
+    toggleButtonModifier: Modifier = Modifier,
 ) {
     Box(
         modifier = Modifier
@@ -536,7 +634,10 @@ private fun SettingToggleCard(
                 )
             }
 
-            TvSecondaryButton(onClick = onToggle) {
+            TvSecondaryButton(
+                onClick = onToggle,
+                modifier = toggleButtonModifier,
+            ) {
                 Text(text = toggleText)
             }
         }
