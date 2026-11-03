@@ -4,8 +4,11 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import com.osratube.data.entity.ChannelIndexState
 import com.osratube.data.entity.ChannelSyncState
 import com.osratube.data.entity.ChannelVideo
+import com.osratube.data.entity.ChannelVideoFts
 import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.VideoMetadata
@@ -143,4 +146,103 @@ interface VideoLibraryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSyncState(state: ChannelSyncState)
+
+    // FTS & Search
+    @Transaction
+    suspend fun upsertVideosWithFts(videos: List<ChannelVideo>) {
+        if (videos.isEmpty()) return
+        upsertVideos(videos)
+        insertFtsVideos(
+            videos.map {
+                ChannelVideoFts(
+                    videoId = it.videoId,
+                    channelKey = it.channelKey,
+                    normalizedTitle = it.normalizedTitle
+                )
+            }
+        )
+    }
+
+    @Query(
+        """
+        SELECT cv.* FROM channel_videos cv
+        JOIN channel_videos_fts fts 
+            ON fts.channelKey = cv.channelKey AND fts.videoId = cv.videoId
+        INNER JOIN allowed_channels ac 
+            ON ac.channelKey = cv.channelKey AND ac.profileId = :profileId
+        WHERE cv.videoId NOT IN (
+            SELECT bv.videoId FROM blocked_videos bv WHERE bv.profileId = :profileId
+        )
+        AND fts.channel_videos_fts MATCH :query
+        ORDER BY cv.publishedAtEpochMs DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun searchVideosFts(
+        profileId: String,
+        query: String,
+        limit: Int = 100
+    ): List<ChannelVideo>
+
+    @Query(
+        """
+        SELECT cv.* FROM channel_videos cv
+        INNER JOIN allowed_channels ac 
+            ON ac.channelKey = cv.channelKey AND ac.profileId = :profileId
+        WHERE cv.videoId NOT IN (
+            SELECT bv.videoId FROM blocked_videos bv WHERE bv.profileId = :profileId
+        )
+        ORDER BY cv.publishedAtEpochMs DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentApprovedVideos(
+        profileId: String,
+        limit: Int = 100
+    ): List<ChannelVideo>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFtsVideos(ftsVideos: List<ChannelVideoFts>)
+
+    @Query("DELETE FROM channel_videos_fts WHERE channelKey = :channelKey")
+    suspend fun deleteFtsForChannel(channelKey: String)
+
+    @Query("DELETE FROM channel_videos_fts WHERE videoId = :videoId AND channelKey = :channelKey")
+    suspend fun deleteFtsVideo(videoId: String, channelKey: String)
+
+    @Query("DELETE FROM channel_videos_fts")
+    suspend fun clearFts()
+
+    @Query(
+        """
+        INSERT INTO channel_videos_fts(videoId, channelKey, normalizedTitle)
+        SELECT videoId, channelKey, normalizedTitle FROM channel_videos
+        """
+    )
+    suspend fun rebuildFtsFromBase()
+
+    @Transaction
+    suspend fun rebuildFts() {
+        clearFts()
+        rebuildFtsFromBase()
+    }
+
+    // Channel Index State
+    @Query("SELECT * FROM channel_index_state WHERE channelKey = :channelKey LIMIT 1")
+    suspend fun getIndexState(channelKey: String): ChannelIndexState?
+
+    @Query("SELECT * FROM channel_index_state WHERE channelKey = :channelKey LIMIT 1")
+    fun observeIndexState(channelKey: String): Flow<ChannelIndexState?>
+
+    @Query("SELECT * FROM channel_index_state")
+    fun observeAllIndexStates(): Flow<List<ChannelIndexState>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIndexState(state: ChannelIndexState)
+
+    @Query("DELETE FROM channel_index_state WHERE channelKey = :channelKey")
+    suspend fun deleteIndexState(channelKey: String)
+
+    @Query("DELETE FROM channel_index_state")
+    suspend fun clearAllIndexState()
 }

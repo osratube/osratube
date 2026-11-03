@@ -74,7 +74,8 @@ class DesktopChildManagementActions(
 
     override fun removeChannel(channel: AllowedChannel) {
         scope.launch(Dispatchers.IO) {
-            channelDao.deleteChannel(channel)
+            services.indexRunner.cancelIndexing(channel.channelKey)
+            services.indexCoordinator.unapproveChannel(channel.profileId, channel)
         }
     }
 
@@ -86,6 +87,10 @@ class DesktopChildManagementActions(
 
     override fun approveChannel(profileId: String, channel: SearchChannel) {
         scope.launch(Dispatchers.IO) {
+            val key = resolveChannelKey(
+                channelId = channel.channelUrl,
+                channelUrl = channel.channelUrl
+            )
             channelDao.insertChannel(
                 AllowedChannel(
                     profileId = profileId,
@@ -94,12 +99,10 @@ class DesktopChildManagementActions(
                     channelUrl = channel.channelUrl,
                     thumbnailUrl = channel.thumbnailUrl,
                     videoCount = channel.videoCount,
-                    channelKey = resolveChannelKey(
-                        channelId = channel.channelUrl,
-                        channelUrl = channel.channelUrl
-                    )
+                    channelKey = key
                 )
             )
+            services.indexRunner.startIndexing(key, channel.channelUrl)
         }
     }
 }

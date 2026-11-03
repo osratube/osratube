@@ -18,9 +18,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.ChildAvatarStore
 import com.osratube.data.manager.SponsorBlockManager
+import com.osratube.data.repository.ChannelIndexCoordinator
+import com.osratube.extractor.NewPipeChannelIndexSource
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.screens.parent.childdetails.components.ChildDetailsTabs
 import com.osratube.ui.screens.parent.childdetails.components.ChildDetailsTopBar
 import com.osratube.ui.screens.parent.childdetails.components.ChildProfileHeader
@@ -104,7 +109,14 @@ fun ChildDetailsManagementScreen(
                     channels = approvedChannels,
                     onRemove = { channel ->
                         scope.launch(Dispatchers.IO) {
-                            channelDao.deleteChannel(channel)
+                            val database = AppDatabase.getDatabase(context)
+                            val coordinator = ChannelIndexCoordinator(
+                                indexSource = NewPipeChannelIndexSource,
+                                videoLibraryDao = database.videoLibraryDao(),
+                                channelDao = database.channelDao()
+                            )
+                            coordinator.unapproveChannel(currentChild.id, channel)
+                            ChannelIndexScheduler.cancelChannelIndexing(context, channel.channelKey)
                         }
                     }
                 )

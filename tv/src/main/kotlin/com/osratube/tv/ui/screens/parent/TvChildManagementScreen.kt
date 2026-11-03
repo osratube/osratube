@@ -23,6 +23,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.osratube.tv.ui.components.TvConfirmDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +43,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -52,8 +56,11 @@ import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.repository.ChannelIndexCoordinator
 import com.osratube.data.security.ProfilePinHasher
+import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.tv.R
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.ui.components.TvAvatar
@@ -70,6 +77,7 @@ import com.osratube.tv.ui.theme.TvSurfaceFocused
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import com.osratube.tv.worker.ChannelIndexScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -83,10 +91,12 @@ private enum class ChildDetailsTab(val labelRes: Int) {
 fun TvChildManagementScreen(
     child: ChildProfile,
     channelDao: ChannelDao,
+    database: AppDatabase,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(ChildDetailsTab.TimeSafety) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
@@ -333,7 +343,13 @@ fun TvChildManagementScreen(
                         channels = approvedChannels,
                         onRemoveChannel = { channel ->
                             scope.launch(Dispatchers.IO) {
-                                channelDao.deleteChannel(channel)
+                                val coordinator = ChannelIndexCoordinator(
+                                    indexSource = NewPipeChannelIndexSource,
+                                    videoLibraryDao = database.videoLibraryDao(),
+                                    channelDao = database.channelDao()
+                                )
+                                coordinator.unapproveChannel(currentChild.id, channel)
+                                ChannelIndexScheduler.cancelChannelIndexing(context, channel.channelKey)
                             }
                         },
                     )

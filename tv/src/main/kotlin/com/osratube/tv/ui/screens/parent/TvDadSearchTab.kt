@@ -75,6 +75,8 @@ import com.osratube.tv.ui.theme.TvSurfaceFocused
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import androidx.compose.ui.platform.LocalContext
+import com.osratube.tv.worker.ChannelIndexScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +91,7 @@ fun TvDadSearchTab(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
@@ -277,17 +280,19 @@ fun TvDadSearchTab(
                                 .clickable {
                                     if (!isAlreadyApproved) {
                                         scope.launch(Dispatchers.IO) {
+                                            val channelKey = resolveChannelKey(channelUrl = approvingChannel.channelUrl)
                                             channelDao.insertChannel(
                                                 AllowedChannel(
                                                     profileId = child.id,
-                                                    channelId = resolveChannelKey(channelUrl = approvingChannel.channelUrl),
+                                                    channelId = channelKey,
                                                     channelName = approvingChannel.name,
                                                     channelUrl = approvingChannel.channelUrl,
                                                     thumbnailUrl = approvingChannel.thumbnailUrl,
                                                     videoCount = approvingChannel.videoCount,
-                                                    channelKey = resolveChannelKey(channelUrl = approvingChannel.channelUrl),
+                                                    channelKey = channelKey,
                                                 )
                                             )
+                                            ChannelIndexScheduler.enqueueInitialSync(context, channelKey, approvingChannel.channelUrl)
                                         }
                                         channelToApprove = null
                                     }

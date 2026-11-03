@@ -164,4 +164,8 @@ interface ChannelDao {
 
     @Query("DELETE FROM blocked_videos WHERE profileId = :profileId")
     suspend fun deleteBlockedVideosForProfile(profileId: String)
+
+    @Query("SELECT COUNT(*) FROM allowed_channels WHERE channelKey = :channelKey")
+    suspend fun countChannelUsages(channelKey: String): Int
 }
+

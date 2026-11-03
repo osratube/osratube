@@ -59,6 +59,7 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.extractor.NewPipeVideoExtractor
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.screens.parent.childdetails.components.ChannelAvatar
 import com.osratube.ui.screens.parent.childdetails.components.EmptyState
@@ -121,6 +122,10 @@ fun SearchAndAddTab(
         pendingApprovals = pendingApprovals + item.channelUrl
 
         scope.launch(Dispatchers.IO) {
+            val channelKey = resolveChannelKey(
+                channelId = item.channelUrl,
+                channelUrl = item.channelUrl
+            )
             channelDao.insertChannel(
                 AllowedChannel(
                     profileId = child.id,
@@ -129,12 +134,10 @@ fun SearchAndAddTab(
                     channelUrl = item.channelUrl,
                     thumbnailUrl = item.thumbnailUrl,
                     videoCount = if (item.videoCount > 0) item.videoCount else 0,
-                    channelKey = resolveChannelKey(
-                        channelId = item.channelUrl,
-                        channelUrl = item.channelUrl
-                    )
+                    channelKey = channelKey
                 )
             )
+            ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
             withContext(Dispatchers.Main) {
                 pendingApprovals = pendingApprovals - item.channelUrl
                 Toast.makeText(

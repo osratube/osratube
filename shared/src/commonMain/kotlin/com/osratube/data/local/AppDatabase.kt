@@ -10,15 +10,17 @@ import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChannelIndexState
 import com.osratube.data.entity.ChannelSyncState
 import com.osratube.data.entity.ChannelVideo
+import com.osratube.data.entity.ChannelVideoFts
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.VideoMetadata
 import com.osratube.data.entity.WatchHistory
 
-@TypeConverters(ChildGenderConverter::class)
+@TypeConverters(ChildGenderConverter::class, ChannelIndexStatusConverter::class)
 @Database(
     entities = [
         ChildProfile::class,
@@ -29,9 +31,11 @@ import com.osratube.data.entity.WatchHistory
         FavoriteVideo::class,
         FavoritePlaylist::class,
         VideoMetadata::class,
-        WatchHistory::class
+        WatchHistory::class,
+        ChannelIndexState::class,
+        ChannelVideoFts::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -283,6 +287,57 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN normalizedTitle TEXT NOT NULL DEFAULT ''")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN normalizationVersion INTEGER NOT NULL DEFAULT 1")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN videoType TEXT NOT NULL DEFAULT 'VIDEO'")
+
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS channel_index_state (
+                        channelKey TEXT NOT NULL,
+                        channelId TEXT NOT NULL,
+                        channelUrl TEXT NOT NULL,
+                        channelName TEXT NOT NULL,
+                        avatarUrl TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        indexedVideosCount INTEGER NOT NULL DEFAULT 0,
+                        totalVideosEstimate INTEGER NOT NULL DEFAULT 0,
+                        lastSyncedAt INTEGER NOT NULL DEFAULT 0,
+                        indexVersion INTEGER NOT NULL DEFAULT 1,
+                        nextPageToken TEXT,
+                        newestVideoId TEXT,
+                        newestVideoPublishedAt INTEGER NOT NULL DEFAULT 0,
+                        lastError TEXT,
+                        updatedAt INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(channelKey)
+                    )
+                    """.trimIndent()
+                )
+
+                connection.execSQL(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS channel_videos_fts USING FTS4(
+                        videoId,
+                        channelKey,
+                        normalizedTitle
+                    )
+                    """.trimIndent()
+                )
+
+                connection.execSQL(
+                    "UPDATE channel_videos SET normalizedTitle = LOWER(title) WHERE normalizedTitle = ''"
+                )
+                connection.execSQL(
+                    """
+                    INSERT INTO channel_videos_fts(videoId, channelKey, normalizedTitle)
+                    SELECT videoId, channelKey, normalizedTitle FROM channel_videos
+                    """.trimIndent()
+                )
+            }
+        }
+
         internal val MIGRATIONS = arrayOf(
             MIGRATION_3_4,
             MIGRATION_4_5,
@@ -290,7 +345,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
-            MIGRATION_9_10
+            MIGRATION_9_10,
+            MIGRATION_10_11
         )
     }
 }

@@ -24,5 +24,8 @@ data class ChannelVideo(
     val publishedAtEpochMs: Long = -1,
     val uploadDateText: String? = null,
     val viewCount: Long = -1,
-    val cachedAt: Long = nowMillis()
+    val cachedAt: Long = nowMillis(),
+    val normalizedTitle: String = "",
+    val normalizationVersion: Int = 1,
+    val videoType: String = "VIDEO"
 )

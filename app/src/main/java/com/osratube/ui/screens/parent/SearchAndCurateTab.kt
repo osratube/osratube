@@ -29,6 +29,7 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.extractor.NewPipeVideoExtractor
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -232,6 +233,10 @@ fun SearchAndCurateTab(
                                     onClick = {
                                         val target = selectedTargetChild ?: return@Button
                                         scope.launch(Dispatchers.IO) {
+                                            val channelKey = resolveChannelKey(
+                                                channelId = item.channelUrl,
+                                                channelUrl = item.channelUrl
+                                            )
                                             channelDao.insertChannel(
                                                 AllowedChannel(
                                                     profileId = target.id,
@@ -239,12 +244,10 @@ fun SearchAndCurateTab(
                                                     channelName = item.name,
                                                     channelUrl = item.channelUrl,
                                                     thumbnailUrl = item.thumbnailUrl,
-                                                    channelKey = resolveChannelKey(
-                                                        channelId = item.channelUrl,
-                                                        channelUrl = item.channelUrl
-                                                    )
+                                                    channelKey = channelKey
                                                 )
                                             )
+                                            ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
                                             withContext(Dispatchers.Main) {
                                                 Toast.makeText(
                                                     context,

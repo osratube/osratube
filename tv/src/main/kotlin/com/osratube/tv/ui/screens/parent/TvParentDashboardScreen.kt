@@ -58,6 +58,7 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
+import com.osratube.data.local.AppDatabase
 import com.osratube.data.security.ProfilePinHasher
 import com.osratube.data.manager.DailyWatchSeconds
 import com.osratube.tv.R
@@ -207,6 +208,7 @@ fun TvParentDashboardScreen(
         TvChildManagementScreen(
             child = childToManage,
             channelDao = services.channelDao,
+            database = services.database,
             onBack = { selectedChildForDetails = null },
             modifier = Modifier.fillMaxSize(),
         )
