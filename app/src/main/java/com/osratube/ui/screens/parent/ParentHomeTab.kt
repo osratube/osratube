@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -49,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.osratube.R
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
@@ -56,6 +59,7 @@ import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.WatchHistoryDao
 import com.osratube.data.manager.DailyWatchSeconds
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.update.AppUpdateManager
 import com.osratube.ui.components.ChildAvatar
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.BgCream
@@ -95,6 +99,18 @@ fun ParentHomeTab(
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    val updateManager = remember(context) { AppUpdateManager.get(context) }
+    val hasExtractionFailure by ExtractionHealthTracker.hasExtractionFailure.collectAsState()
+    var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(hasExtractionFailure) {
+        val result = updateManager.checkForUpdate(force = hasExtractionFailure)
+        if (result !is AppUpdateStatus.Idle) {
+            updateStatus = result
+        }
+    }
 
     LaunchedEffect(Unit) {
         while (isActive) {
@@ -164,6 +180,130 @@ fun ParentHomeTab(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 18.dp)
             ) {
+                val availableUpdate = updateStatus as? AppUpdateStatus.Available
+                if (availableUpdate != null) {
+                    item(key = "app_update_banner") {
+                        val isArabic = Locale.getDefault().language == "ar"
+                        val notes = if (isArabic) {
+                            availableUpdate.info.notesAr.ifBlank { availableUpdate.info.notesEn }
+                        } else {
+                            availableUpdate.info.notesEn.ifBlank { availableUpdate.info.notesAr }
+                        }
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (availableUpdate.isUrgent) Color(0xFFFFEDE8) else TealLight
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = if (availableUpdate.isUrgent) {
+                                        stringResource(id = R.string.update_urgent_title, availableUpdate.info.latestVersionName)
+                                    } else {
+                                        stringResource(id = R.string.update_available_title, availableUpdate.info.latestVersionName)
+                                    },
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (availableUpdate.isUrgent) ErrorRed else TealPrimary
+                                )
+                                if (notes.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = notes,
+                                        fontSize = 13.sp,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(10.dp))
+                                if (isDownloadingUpdate) {
+                                    LinearProgressIndicator(
+                                        progress = { downloadProgress / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(id = R.string.update_downloading_pct, downloadProgress),
+                                        fontSize = 12.sp,
+                                        color = TextMuted
+                                    )
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            isDownloadingUpdate = true
+                                            downloadProgress = 0
+                                            scope.launch {
+                                                val res = updateManager.downloadAndInstall(availableUpdate.info) { pct ->
+                                                    downloadProgress = pct
+                                                }
+                                                isDownloadingUpdate = false
+                                                res.onFailure { err ->
+                                                    snackbarHostState.showSnackbar(
+                                                        context.getString(
+                                                            R.string.update_failed,
+                                                            err.localizedMessage ?: "Error"
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (availableUpdate.isUrgent) ErrorRed else BlueButton
+                                        )
+                                    ) {
+                                        Text(text = stringResource(id = R.string.update_now_btn))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (hasExtractionFailure) {
+                    item(key = "extraction_warning_banner") {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFEDE8)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text(
+                                    text = stringResource(id = R.string.update_extraction_warning_title),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ErrorRed
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(id = R.string.update_extraction_warning_desc),
+                                    fontSize = 13.sp,
+                                    color = TextSecondary
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val result = updateManager.checkForUpdate(force = true)
+                                            updateStatus = result
+                                            if (result is AppUpdateStatus.UpToDate) {
+                                                snackbarHostState.showSnackbar(context.getString(R.string.update_up_to_date))
+                                            } else if (result is AppUpdateStatus.Error) {
+                                                snackbarHostState.showSnackbar(
+                                                    context.getString(R.string.update_failed, result.message)
+                                                )
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(id = R.string.update_check_btn),
+                                        color = ErrorRed,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     SectionTitle(stringResource(id = R.string.parent_today_title))
                 }

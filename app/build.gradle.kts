@@ -66,7 +66,7 @@ dependencies {
 
     // محرك استخراج بيانات يوتيوب (NewPipeExtractor)
     //implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    implementation(libs.newpipe.extractor)
 
     // مكتبة الاتصال بالإنترنت OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -1,10 +1,13 @@
 package com.osratube.extractor
 
+import com.osratube.core.update.ExtractionHealthTracker
 import java.util.logging.Level
 import java.util.logging.Logger
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
@@ -36,6 +39,9 @@ object YouTubeExtractorHelper {
                 val clean = items.filterNot { isShortVideo(it) }
                 if (clean.isNotEmpty()) return clean
             } catch (e: Exception) {
+                if (e is ParsingException || e is ExtractionException) {
+                    ExtractionHealthTracker.recordExtractionFailure()
+                }
                 logger.log(Level.WARNING, "Failed to fetch videos tab", e)
             }
         }
@@ -50,6 +56,9 @@ object YouTubeExtractorHelper {
                 )
                 return playlist.relatedItems.filterNot { isShortVideo(it) }
             } catch (e: Exception) {
+                if (e is ParsingException || e is ExtractionException) {
+                    ExtractionHealthTracker.recordExtractionFailure()
+                }
                 logger.log(Level.WARNING, "Failed to fetch UULF playlist", e)
             }
         }

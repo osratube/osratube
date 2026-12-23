@@ -309,4 +309,13 @@
     <string name="dialog_remove_password_message">Are you sure you want to remove the password for this profile?</string>
     <string name="btn_approve_channel">Approve Channel</string>
     <string name="new_videos_available_badge">New videos available · Tap to refresh</string>
+    <string name="update_available_title">Update available (v%1$s)</string>
+    <string name="update_urgent_title">Urgent YouTube fix available (v%1$s)</string>
+    <string name="update_extraction_warning_title">YouTube extraction issue detected</string>
+    <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
+    <string name="update_now_btn">Update now</string>
+    <string name="update_check_btn">Check for update</string>
+    <string name="update_downloading_pct">Downloading update… %1$d%%</string>
+    <string name="update_up_to_date">You are on the latest version</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>

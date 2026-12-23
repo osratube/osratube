@@ -4,10 +4,13 @@ import com.osratube.core.extractor.ChannelIndexSource
 import com.osratube.core.model.ChannelIndexPage
 import com.osratube.core.model.IndexableVideo
 import com.osratube.core.policy.ShortsPolicy
+import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.core.util.TextNormalizer
 import com.osratube.core.util.extractVideoId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 
@@ -30,10 +33,17 @@ object NewPipeChannelIndexSource : ChannelIndexSource {
         channelUrl: String,
         pageToken: String?
     ): ChannelIndexPage {
-        return if (pageToken == null) {
-            fetchInitialPage(channelKey, channelUrl)
-        } else {
-            fetchSubsequentPage(channelKey, channelUrl, pageToken)
+        return try {
+            if (pageToken == null) {
+                fetchInitialPage(channelKey, channelUrl)
+            } else {
+                fetchSubsequentPage(channelKey, channelUrl, pageToken)
+            }
+        } catch (e: Exception) {
+            if (e is ParsingException || e is ExtractionException) {
+                ExtractionHealthTracker.recordExtractionFailure()
+            }
+            throw e
         }
     }
 

@@ -309,4 +309,13 @@
     <string name="dialog_remove_password_message">هل أنت متأكد من إزالة كلمة المرور لهذا الملف الشخصي؟</string>
     <string name="btn_approve_channel">اعتماد القناة</string>
     <string name="new_videos_available_badge">فيديوهات جديدة متوفرة · اضغط للتحديث</string>
+    <string name="update_available_title">يتوفر تحديث جديد (v%1$s)</string>
+    <string name="update_urgent_title">تحديث مهم لإصلاح يوتيوب (v%1$s)</string>
+    <string name="update_extraction_warning_title">تم رصد تعطل في استخراج يوتيوب</string>
+    <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
+    <string name="update_now_btn">تحديث الآن</string>
+    <string name="update_check_btn">التحقق من التحديث</string>
+    <string name="update_downloading_pct">جارٍ تحميل التحديث… %1$d%%</string>
+    <string name="update_up_to_date">التطبيق على أحدث إصدار</string>
+    <string name="update_failed">فشل التحديث: %1$s</string>
 </resources>
