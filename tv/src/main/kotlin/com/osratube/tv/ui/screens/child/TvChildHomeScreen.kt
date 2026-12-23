@@ -41,6 +41,7 @@ import com.osratube.tv.ui.components.TvChannelCard
 import com.osratube.tv.ui.components.TvEmptyView
 import com.osratube.tv.ui.components.TvErrorView
 import com.osratube.tv.ui.components.TvLoadingView
+import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvVideoRow
 import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.theme.TvTextPrimary
@@ -61,19 +62,41 @@ internal fun TvChildHomeScreen(
     val channelAvatars = remember(state.channels) {
         state.channels.associate { it.channelKey to it.avatarUrl }
     }
-    val videos = remember(state.videos, channelAvatars) {
-        state.videos.map { video ->
+
+    val continueWatching = remember(state.continueWatching) {
+        state.continueWatching.map { it.toTvVideo() }
+    }
+
+    val newVideos = remember(state.newVideos, channelAvatars) {
+        state.newVideos.map { video ->
             video.toTvVideo(channelAvatars[video.channelKey].orEmpty())
         }
     }
+
+    val channelShelves = remember(state.channelShelves, channelAvatars) {
+        state.channelShelves.map { (channel, videos) ->
+            channel to videos.map { it.toTvVideo(channelAvatars[it.channelKey].orEmpty()) }
+        }
+    }
+
+    val discoverVideos = remember(state.discoverVideos, channelAvatars) {
+        state.discoverVideos.map { video ->
+            video.toTvVideo(channelAvatars[video.channelKey].orEmpty())
+        }
+    }
+
     val channels = state.channels
     val avatar = TvAvatarPresets.fromToken(profile.avatarPath)
     var initialFocusApplied by remember { mutableStateOf(false) }
 
-    LaunchedEffect(videos.isNotEmpty(), channels.isNotEmpty(), railVisible) {
-        if (!initialFocusApplied && initialFocusRequester != null && !railVisible &&
-            (videos.isNotEmpty() || channels.isNotEmpty())
-        ) {
+    val hasAnyContent = continueWatching.isNotEmpty() ||
+        channels.isNotEmpty() ||
+        newVideos.isNotEmpty() ||
+        channelShelves.isNotEmpty() ||
+        discoverVideos.isNotEmpty()
+
+    LaunchedEffect(hasAnyContent, railVisible) {
+        if (!initialFocusApplied && initialFocusRequester != null && !railVisible && hasAnyContent) {
             withFrameNanos { }
             val result = runCatching { initialFocusRequester.requestFocus() }
             if (result.isSuccess) {
@@ -83,14 +106,14 @@ internal fun TvChildHomeScreen(
     }
 
     when {
-        state.isInitialLoading && channels.isEmpty() && videos.isEmpty() -> {
+        state.isInitialLoading && !hasAnyContent -> {
             TvLoadingView(
                 message = stringResource(R.string.feed_loading),
                 modifier = modifier,
             )
         }
 
-        state.errorMessage != null && channels.isEmpty() && videos.isEmpty() -> {
+        state.errorMessage != null && !hasAnyContent -> {
             TvErrorView(
                 message = state.errorMessage ?: stringResource(R.string.feed_error),
                 onRetry = onRetry,
@@ -98,7 +121,7 @@ internal fun TvChildHomeScreen(
             )
         }
 
-        channels.isEmpty() && videos.isEmpty() -> {
+        !hasAnyContent -> {
             TvEmptyView(
                 message = stringResource(R.string.no_channels),
                 modifier = modifier,
@@ -109,66 +132,56 @@ internal fun TvChildHomeScreen(
             HomeRows(
                 profile = profile,
                 avatarPreset = avatar,
+                continueWatching = continueWatching,
                 channels = channels,
-                videos = videos,
+                newVideos = newVideos,
+                channelShelves = channelShelves,
+                discoverVideos = discoverVideos,
                 railVisible = railVisible,
                 initialFocusRequester = initialFocusRequester,
                 isLoadingMore = state.isLoadingMore,
                 canLoadMore = state.canLoadMore,
                 loadMoreError = state.loadMoreError,
+                hasNewVideosAvailable = state.hasNewVideosAvailable,
                 onOpenRail = onOpenRail,
                 onVideoClick = onVideoClick,
                 onChannelClick = onChannelClick,
                 onLoadMore = state::loadMore,
+                onRefresh = state::refresh,
                 modifier = modifier,
             )
         }
     }
 }
 
-private data class HomeVideoRow(
-    val key: String,
-    val title: String,
-    val videos: List<TvVideoItem>,
-)
-
 @Composable
 private fun HomeRows(
     profile: ChildProfile,
     avatarPreset: TvAvatarPreset?,
+    continueWatching: List<TvVideoItem>,
     channels: List<FeedChannel>,
-    videos: List<TvVideoItem>,
+    newVideos: List<TvVideoItem>,
+    channelShelves: List<Pair<FeedChannel, List<TvVideoItem>>>,
+    discoverVideos: List<TvVideoItem>,
     railVisible: Boolean,
     initialFocusRequester: FocusRequester?,
     isLoadingMore: Boolean,
     canLoadMore: Boolean,
     loadMoreError: Boolean,
+    hasNewVideosAvailable: Boolean,
     onOpenRail: () -> Unit,
     onVideoClick: (TvVideoItem) -> Unit,
     onChannelClick: (FeedChannel) -> Unit,
     onLoadMore: () -> Unit,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rows = remember(channels, videos) {
-        val grouped = videos.groupBy { it.channelKey }
-        val keys = (channels.map { it.channelKey } + grouped.keys).distinct()
-        keys.mapNotNull { key ->
-            val rowVideos = grouped[key].orEmpty()
-            if (rowVideos.isEmpty()) {
-                null
-            } else {
-                val name = channels.firstOrNull { it.channelKey == key }?.channelName
-                    ?: rowVideos.first().channelName
-                HomeVideoRow(key = key, title = name, videos = rowVideos)
-            }
-        }
-    }
-
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Header
         item(key = "header") {
             Row(
                 modifier = Modifier
@@ -194,9 +207,30 @@ private fun HomeRows(
                         color = TvTextPrimary,
                     )
                 }
+                if (hasNewVideosAvailable) {
+                    Spacer(Modifier.weight(1f))
+                    TvPrimaryButton(onClick = onRefresh) {
+                        Text(text = stringResource(R.string.new_videos_available_badge))
+                    }
+                }
             }
         }
 
+        // Shelf 1: Continue Watching (<= 10 items)
+        if (continueWatching.isNotEmpty()) {
+            item(key = "continue_watching") {
+                TvVideoRow(
+                    title = stringResource(R.string.section_continue_watching),
+                    videos = continueWatching,
+                    onVideoClick = onVideoClick,
+                    railVisible = railVisible,
+                    onOpenRail = onOpenRail,
+                    firstCardFocusRequester = initialFocusRequester,
+                )
+            }
+        }
+
+        // Shelf 2: Channels (Icons Row)
         if (channels.isNotEmpty()) {
             item(key = "channels") {
                 Column {
@@ -218,7 +252,7 @@ private fun HomeRows(
                                         enabled = !railVisible,
                                         onOpenRail = onOpenRail,
                                     )
-                                    if (videos.isEmpty() && initialFocusRequester != null) {
+                                    if (continueWatching.isEmpty() && initialFocusRequester != null) {
                                         cardModifier = cardModifier.focusRequester(initialFocusRequester)
                                     }
                                 }
@@ -235,54 +269,65 @@ private fun HomeRows(
             }
         }
 
-        if (rows.isEmpty()) {
-            item(key = "no_videos") {
+        // Shelf 3: New Videos (Keyset Paged, 20 items per page)
+        if (newVideos.isNotEmpty()) {
+            item(key = "new_videos") {
+                TvVideoRow(
+                    title = stringResource(R.string.section_new_videos),
+                    videos = newVideos,
+                    onVideoClick = onVideoClick,
+                    railVisible = railVisible,
+                    onOpenRail = onOpenRail,
+                    firstCardFocusRequester = if (continueWatching.isEmpty() && channels.isEmpty()) initialFocusRequester else null,
+                    showLoadMore = canLoadMore,
+                    isLoadingMore = isLoadingMore,
+                    onLoadMore = onLoadMore,
+                )
+            }
+        }
+
+        // Shelf 4 & 5: Channel Shelves (max 2 channels, <= 10 items each)
+        channelShelves.forEach { (channel, videos) ->
+            item(key = "channel_shelf_${channel.channelKey}") {
+                TvVideoRow(
+                    title = channel.channelName,
+                    videos = videos,
+                    onVideoClick = onVideoClick,
+                    railVisible = railVisible,
+                    onOpenRail = onOpenRail,
+                )
+            }
+        }
+
+        // Shelf 6: Discover (15-20 varied items)
+        if (discoverVideos.isNotEmpty()) {
+            item(key = "discover_shelf") {
+                TvVideoRow(
+                    title = stringResource(R.string.section_discover),
+                    videos = discoverVideos,
+                    onVideoClick = onVideoClick,
+                    railVisible = railVisible,
+                    onOpenRail = onOpenRail,
+                )
+            }
+        }
+
+        // Load more error retry
+        if (loadMoreError && !isLoadingMore) {
+            item(key = "load_more_error") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 24.dp),
+                        .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(R.string.no_videos),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = TvTextSecondary,
-                    )
-                }
-            }
-        } else {
-            rows.forEachIndexed { index, row ->
-                item(key = "row_${row.key}") {
-                    TvVideoRow(
-                        title = row.title,
-                        videos = row.videos,
-                        onVideoClick = onVideoClick,
-                        railVisible = railVisible,
-                        onOpenRail = onOpenRail,
-                        firstCardFocusRequester = if (index == 0) initialFocusRequester else null,
-                        showLoadMore = index == rows.lastIndex && canLoadMore,
-                        isLoadingMore = isLoadingMore,
-                        onLoadMore = onLoadMore,
-                    )
-                }
-            }
-
-            if (loadMoreError && !isLoadingMore) {
-                item(key = "load_more_error") {
-                    Box(
+                    TvErrorView(
+                        message = stringResource(R.string.feed_error),
+                        onRetry = onLoadMore,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        TvErrorView(
-                            message = stringResource(R.string.feed_error),
-                            onRetry = onLoadMore,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(160.dp),
-                        )
-                    }
+                            .height(160.dp),
+                    )
                 }
             }
         }

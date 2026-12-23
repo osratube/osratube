@@ -12,6 +12,7 @@ import com.osratube.data.entity.ChannelVideoFts
 import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.VideoMetadata
+import com.osratube.data.model.FeedCardItem
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -21,6 +22,7 @@ interface VideoLibraryDao {
         """
         SELECT * FROM channel_videos
         WHERE channelKey = :channelKey
+        AND deletedAt IS NULL
         ORDER BY publishedAtEpochMs DESC, cachedAt DESC
         """
     )
@@ -30,15 +32,16 @@ interface VideoLibraryDao {
         """
         SELECT * FROM channel_videos
         WHERE channelKey = :channelKey
+        AND deletedAt IS NULL
         ORDER BY publishedAtEpochMs DESC, cachedAt DESC
         """
     )
     suspend fun getVideos(channelKey: String): List<ChannelVideo>
 
-    @Query("SELECT COUNT(*) FROM channel_videos WHERE channelKey = :channelKey")
+    @Query("SELECT COUNT(*) FROM channel_videos WHERE channelKey = :channelKey AND deletedAt IS NULL")
     suspend fun getVideoCount(channelKey: String): Int
 
-    @Query("SELECT MAX(cachedAt) FROM channel_videos WHERE channelKey = :channelKey")
+    @Query("SELECT MAX(cachedAt) FROM channel_videos WHERE channelKey = :channelKey AND deletedAt IS NULL")
     suspend fun getLastCachedAt(channelKey: String): Long?
 
     @Query(
@@ -47,13 +50,99 @@ interface VideoLibraryDao {
         INNER JOIN allowed_channels ac ON ac.channelKey = cv.channelKey
         WHERE ac.profileId = :profileId
         AND ac.channelKey != ''
+        AND cv.deletedAt IS NULL
         AND NOT EXISTS (
             SELECT 1 FROM blocked_videos bv
             WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
         )
+        ORDER BY cv.publishedAtEpochMs DESC
+        LIMIT 200
         """
     )
     fun observeFeed(profileId: String): Flow<List<ChannelVideo>>
+
+    @Query(
+        """
+        SELECT cv.videoId, cv.channelKey, cv.videoUrl, cv.title, cv.channelName, cv.channelUrl,
+               cv.thumbnailUrl, cv.durationSeconds, cv.publishedAtEpochMs, cv.cachedAt,
+               cv.uploadDateText, cv.viewCount
+        FROM channel_videos cv
+        WHERE cv.deletedAt IS NULL
+          AND EXISTS (
+              SELECT 1 FROM allowed_channels ac
+              WHERE ac.profileId = :profileId
+                AND ac.channelKey = cv.channelKey
+                AND ac.channelKey != ''
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM blocked_videos bv
+              WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
+          )
+          AND (
+              :cursorPublishedAt IS NULL OR
+              cv.publishedAtEpochMs < :cursorPublishedAt OR
+              (cv.publishedAtEpochMs = :cursorPublishedAt AND cv.cachedAt < :cursorCachedAt) OR
+              (cv.publishedAtEpochMs = :cursorPublishedAt AND cv.cachedAt = :cursorCachedAt AND cv.videoId < :cursorVideoId)
+          )
+        ORDER BY cv.publishedAtEpochMs DESC, cv.cachedAt DESC, cv.videoId DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getFeedCandidates(
+        profileId: String,
+        cursorPublishedAt: Long?,
+        cursorCachedAt: Long?,
+        cursorVideoId: String?,
+        limit: Int = 40
+    ): List<FeedCardItem>
+
+    @Query(
+        """
+        SELECT cv.videoId, cv.channelKey, cv.videoUrl, cv.title, cv.channelName, cv.channelUrl,
+               cv.thumbnailUrl, cv.durationSeconds, cv.publishedAtEpochMs, cv.cachedAt,
+               cv.uploadDateText, cv.viewCount
+        FROM channel_videos cv
+        WHERE cv.channelKey = :channelKey
+          AND cv.deletedAt IS NULL
+          AND NOT EXISTS (
+              SELECT 1 FROM blocked_videos bv
+              WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
+          )
+        ORDER BY cv.publishedAtEpochMs DESC, cv.cachedAt DESC, cv.videoId DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getChannelVideosShelf(
+        profileId: String,
+        channelKey: String,
+        limit: Int = 10
+    ): List<FeedCardItem>
+
+    @Query(
+        """
+        SELECT cv.videoId, cv.channelKey, cv.videoUrl, cv.title, cv.channelName, cv.channelUrl,
+               cv.thumbnailUrl, cv.durationSeconds, cv.publishedAtEpochMs, cv.cachedAt,
+               cv.uploadDateText, cv.viewCount
+        FROM channel_videos cv
+        WHERE cv.deletedAt IS NULL
+          AND EXISTS (
+              SELECT 1 FROM allowed_channels ac
+              WHERE ac.profileId = :profileId
+                AND ac.channelKey = cv.channelKey
+                AND ac.channelKey != ''
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM blocked_videos bv
+              WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
+          )
+        ORDER BY RANDOM()
+        LIMIT :limit
+        """
+    )
+    suspend fun getDiscoverVideos(
+        profileId: String,
+        limit: Int = 20
+    ): List<FeedCardItem>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertVideos(videos: List<ChannelVideo>)
@@ -173,6 +262,7 @@ interface VideoLibraryDao {
         WHERE cv.videoId NOT IN (
             SELECT bv.videoId FROM blocked_videos bv WHERE bv.profileId = :profileId
         )
+        AND cv.deletedAt IS NULL
         AND fts.channel_videos_fts MATCH :query
         ORDER BY cv.publishedAtEpochMs DESC
         LIMIT :limit
@@ -192,6 +282,7 @@ interface VideoLibraryDao {
         WHERE cv.videoId NOT IN (
             SELECT bv.videoId FROM blocked_videos bv WHERE bv.profileId = :profileId
         )
+        AND cv.deletedAt IS NULL
         ORDER BY cv.publishedAtEpochMs DESC
         LIMIT :limit
         """
@@ -245,4 +336,59 @@ interface VideoLibraryDao {
 
     @Query("DELETE FROM channel_index_state")
     suspend fun clearAllIndexState()
+
+    // Reconcile and Sync Operations
+    @Query("SELECT * FROM channel_videos WHERE channelKey = :channelKey AND videoId = :videoId LIMIT 1")
+    suspend fun getVideo(channelKey: String, videoId: String): ChannelVideo?
+
+    @Query("SELECT videoId FROM channel_videos WHERE channelKey = :channelKey AND deletedAt IS NULL")
+    suspend fun getActiveVideoIds(channelKey: String): List<String>
+
+    @Query("SELECT * FROM channel_videos WHERE channelKey = :channelKey")
+    suspend fun getAllVideosForChannel(channelKey: String): List<ChannelVideo>
+
+    @Query(
+        """
+        UPDATE channel_videos
+        SET missCount = 0,
+            missingSince = NULL,
+            lastMissAt = NULL,
+            lastSeenAt = :now,
+            deletedAt = NULL
+        WHERE channelKey = :channelKey AND videoId IN (:videoIds)
+        """
+    )
+    suspend fun markVideosSeen(channelKey: String, videoIds: List<String>, now: Long)
+
+    @Query(
+        """
+        UPDATE channel_videos
+        SET missCount = missCount + 1,
+            lastMissAt = :now,
+            missingSince = COALESCE(missingSince, :now)
+        WHERE channelKey = :channelKey AND videoId = :videoId
+        """
+    )
+    suspend fun recordMiss(channelKey: String, videoId: String, now: Long)
+
+    @Query(
+        """
+        UPDATE channel_videos
+        SET deletedAt = :now
+        WHERE channelKey = :channelKey AND videoId = :videoId
+        """
+    )
+    suspend fun softDeleteVideo(channelKey: String, videoId: String, now: Long)
+
+    @Query("DELETE FROM channel_videos WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")
+    suspend fun purgeExpiredDeletedVideos(cutoff: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSyncLog(log: com.osratube.data.entity.ChannelSyncLog): Long
+
+    @Query("SELECT * FROM sync_log WHERE channelKey = :channelKey ORDER BY startedAt DESC LIMIT :limit")
+    suspend fun getRecentSyncLogs(channelKey: String, limit: Int = 10): List<com.osratube.data.entity.ChannelSyncLog>
+
+    @Query("SELECT * FROM sync_log WHERE channelKey = :channelKey ORDER BY startedAt DESC LIMIT :limit")
+    fun observeRecentSyncLogs(channelKey: String, limit: Int = 10): Flow<List<com.osratube.data.entity.ChannelSyncLog>>
 }

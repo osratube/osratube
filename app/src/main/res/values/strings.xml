@@ -105,6 +105,12 @@
     <string name="no_approved_channels_child">No approved channels yet for this child.</string>
     <string name="no_blocked_videos_child">No blocked videos for this child.</string>
     <string name="btn_remove">Remove</string>
+    <string name="btn_refresh">Refresh index</string>
+    <string name="btn_full_sync">Reconcile (Full Sync)</string>
+    <string name="index_status_pending">Pending indexing</string>
+    <string name="index_status_indexing">Indexing… %1$d videos</string>
+    <string name="index_status_complete">✓ %1$d videos indexed</string>
+    <string name="index_status_failed">Index failed — tap ↺ to retry</string>
     <string name="btn_unblock">Unblock</string>
     <string name="daily_screen_time_title">Daily Screen Time</string>
     <string name="time_unlimited">Unlimited</string>
@@ -224,6 +230,9 @@
     <string name="already_blocked">Already blocked</string>
     <string name="search_videos_hint">Search videos</string>
     <string name="no_search_results">No videos match your search</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_online_prompt">Didn\'t find what you\'re looking for?</string>
+    <string name="search_searching_online">Searching online…</string>
 
     <!-- Channel screen -->
     <string name="channel_title">Channel</string>
@@ -292,4 +301,12 @@
     <string name="parent_minutes_value">%1$d min</string>
     <string name="parent_hours_value">%1$d h</string>
     <string name="parent_hours_minutes_value">%1$d h %2$d min</string>
+    <string name="dialog_remove_channel_title">Remove Channel</string>
+    <string name="dialog_remove_channel_message">Are you sure you want to remove \"%s\" from this child\'s approved channels?</string>
+    <string name="dialog_unblock_video_title">Unblock Video</string>
+    <string name="dialog_unblock_video_message">Are you sure you want to unblock this video?</string>
+    <string name="dialog_remove_password_title">Remove Profile Password</string>
+    <string name="dialog_remove_password_message">Are you sure you want to remove the password for this profile?</string>
+    <string name="btn_approve_channel">Approve Channel</string>
+    <string name="new_videos_available_badge">New videos available · Tap to refresh</string>
 </resources>

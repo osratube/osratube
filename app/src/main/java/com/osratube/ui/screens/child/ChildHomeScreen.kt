@@ -1,5 +1,10 @@
 package com.osratube.ui.screens.child
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -26,8 +31,8 @@ import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.core.config.ChildFeedConfig
 import com.osratube.core.model.ChannelTarget
-import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.model.FeedCardItem
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.ChildAvatar
 import com.osratube.ui.components.LoadMoreButton
@@ -35,6 +40,7 @@ import com.osratube.ui.components.VideoStackedCard
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.components.videoRowPalette
 import com.osratube.ui.theme.*
+import kotlinx.coroutines.launch
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -50,9 +56,16 @@ fun ChildHomeScreen(
     onOpenChannel: (ChannelTarget) -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(activeProfile?.id) {
         searchQuery = ""
+    }
+
+    LaunchedEffect(state.hasNewVideosAvailable, gridState.firstVisibleItemIndex) {
+        if (state.hasNewVideosAvailable && gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+            state.refresh()
+        }
     }
 
     val videos = state.videos
@@ -325,12 +338,44 @@ fun ChildHomeScreen(
                         }
                     }
                 }
+
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp)
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.hasNewVideosAvailable && visibleVideos.isNotEmpty() && gridState.firstVisibleItemIndex > 0,
+                        enter = fadeIn() + slideInVertically { -it },
+                        exit = fadeOut() + slideOutVertically { -it }
+                    ) {
+                        Surface(
+                            onClick = {
+                                state.refresh()
+                                coroutineScope.launch {
+                                    gridState.animateScrollToItem(0)
+                                }
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = BlueButton,
+                            contentColor = Color.White,
+                            shadowElevation = 6.dp
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.new_videos_available_badge),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-private fun ChannelVideo.toStreamInfoItem(): StreamInfoItem {
+private fun FeedCardItem.toStreamInfoItem(): StreamInfoItem {
     return StreamInfoItem(
         ServiceList.YouTube.serviceId,
         videoUrl,

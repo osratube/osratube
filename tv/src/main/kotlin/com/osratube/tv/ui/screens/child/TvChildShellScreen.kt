@@ -85,11 +85,12 @@ internal fun TvChildShellScreen(
             extractor = NewPipeVideoExtractor,
         )
     }
-    val feedStore = remember(channelDao, videoLibraryDao, channelRepository) {
+    val feedStore = remember(channelDao, videoLibraryDao, channelRepository, services) {
         RoomChildFeedStore(
             channelDao = channelDao,
             videoLibraryDao = videoLibraryDao,
             channelRepository = channelRepository,
+            watchHistoryDao = services.database.watchHistoryDao(),
         )
     }
     val syncCoordinator = remember(feedStore) {
@@ -125,6 +126,20 @@ internal fun TvChildShellScreen(
     LaunchedEffect(homeState) {
         homeState.start()
     }
+
+    LaunchedEffect(videoLibraryDao, homeState) {
+        var lastSeenCompletedAt = System.currentTimeMillis()
+        videoLibraryDao.observeAllIndexStates().collect { states ->
+            val newestCompletedAt = states
+                .filter { it.status == com.osratube.core.model.ChannelIndexStatus.COMPLETED }
+                .maxOfOrNull { it.updatedAt } ?: 0L
+            if (newestCompletedAt > lastSeenCompletedAt) {
+                lastSeenCompletedAt = newestCompletedAt
+                homeState.markNewVideosAvailable()
+            }
+        }
+    }
+
     DisposableEffect(homeState) {
         onDispose { homeState.close() }
     }
@@ -133,6 +148,7 @@ internal fun TvChildShellScreen(
         selectedTab = 0
         backStack.clear()
         backStack.add(TvChildRoute.Home)
+        homeState.refreshIfPending()
     }
 
     fun push(route: TvChildRoute) {
@@ -144,6 +160,9 @@ internal fun TvChildShellScreen(
             val popped = backStack.removeAt(backStack.lastIndex)
             if (popped is TvChildRoute.Player) {
                 selectedTab = popped.returnTab
+            }
+            if (currentRoute is TvChildRoute.Home && selectedTab == 0) {
+                homeState.refreshIfPending()
             }
         } else {
             onSwitchProfile()
@@ -307,6 +326,7 @@ internal fun TvChildShellScreen(
                             TvSearchScreen(
                                 profile = profile,
                                 channelDao = channelDao,
+                                videoLibraryDao = videoLibraryDao,
                                 railVisible = railHasFocus,
                                 initialFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },

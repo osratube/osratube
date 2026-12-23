@@ -153,7 +153,8 @@ fun AppRoot(
             val feedStore = RoomChildFeedStore(
                 channelDao = channelDao,
                 videoLibraryDao = videoLibraryDao,
-                channelRepository = channelRepository
+                channelRepository = channelRepository,
+                watchHistoryDao = database.watchHistoryDao()
             )
             ChildHomeState(
                 profileId = profile.id,
@@ -181,12 +182,25 @@ fun AppRoot(
         }
     }
 
-    LaunchedEffect(childHomeState, currentScreen, refreshFeedOnResume) {
-        if (currentScreen == AppScreenState.CHILD_FEED) {
-            val state = childHomeState ?: return@LaunchedEffect
-            val force = refreshFeedOnResume
-            refreshFeedOnResume = false
-            state.start(force)
+    var selectedChildTab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
+
+    LaunchedEffect(childHomeState, currentScreen, selectedChildTab) {
+        if (currentScreen == AppScreenState.CHILD_FEED && selectedChildTab == ChildTab.HOME) {
+            childHomeState?.start(force = false)
+            childHomeState?.refreshIfPending()
+        }
+    }
+
+    LaunchedEffect(videoLibraryDao, childHomeState) {
+        var lastSeenCompletedAt = System.currentTimeMillis()
+        videoLibraryDao.observeAllIndexStates().collect { states ->
+            val newestCompletedAt = states
+                .filter { it.status == com.osratube.core.model.ChannelIndexStatus.COMPLETED }
+                .maxOfOrNull { it.updatedAt } ?: 0L
+            if (newestCompletedAt > lastSeenCompletedAt) {
+                lastSeenCompletedAt = newestCompletedAt
+                childHomeState?.markNewVideosAvailable()
+            }
         }
     }
 
@@ -209,7 +223,6 @@ fun AppRoot(
     var selectedPlaylistReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
     var playlistQueue by remember { mutableStateOf<List<ChannelVideoUi>>(emptyList()) }
     var playlistQueueIndex by remember { mutableStateOf(0) }
-    var selectedChildTab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
     var isDadPlayingVideo by rememberSaveable { mutableStateOf(false) }
 
     fun clearPlaybackSession() {

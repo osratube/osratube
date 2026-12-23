@@ -105,6 +105,12 @@
     <string name="no_approved_channels_child">لا توجد قنوات معتمدة بعد لهذا الطفل.</string>
     <string name="no_blocked_videos_child">لا توجد فيديوهات محظورة لهذا الطفل.</string>
     <string name="btn_remove">إزالة</string>
+    <string name="btn_refresh">تحديث الفهرس</string>
+    <string name="btn_full_sync">مطابقة شاملة (Full Sync)</string>
+    <string name="index_status_pending">في انتظار الفهرسة</string>
+    <string name="index_status_indexing">جارٍ الفهرسة… %1$d مقطع</string>
+    <string name="index_status_complete">✓ %1$d مقطع مفهرس</string>
+    <string name="index_status_failed">فشلت الفهرسة — اضغط ↺ للمحاولة</string>
     <string name="btn_unblock">إلغاء الحظر</string>
     <string name="daily_screen_time_title">وقت المشاهدة اليومي</string>
     <string name="time_unlimited">بدون حد</string>
@@ -224,6 +230,9 @@
     <string name="already_blocked">محظور بالفعل</string>
     <string name="search_videos_hint">ابحث في الفيديوهات</string>
     <string name="no_search_results">لا توجد فيديوهات تطابق بحثك</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_online_prompt">لم تجد ما تبحث عنه؟</string>
+    <string name="search_searching_online">جارٍ البحث عبر الإنترنت…</string>
 
     <!-- Channel screen -->
     <string name="channel_title">قناة</string>
@@ -292,4 +301,12 @@
     <string name="parent_minutes_value">%1$d دقيقة</string>
     <string name="parent_hours_value">%1$d ساعة</string>
     <string name="parent_hours_minutes_value">%1$d ساعة و%2$d دقيقة</string>
+    <string name="dialog_remove_channel_title">إزالة القناة</string>
+    <string name="dialog_remove_channel_message">هل أنت متأكد من إزالة قناة \"%s\" من قائمة هذا الطفل؟</string>
+    <string name="dialog_unblock_video_title">إلغاء حظر الفيديو</string>
+    <string name="dialog_unblock_video_message">هل أنت متأكد من إلغاء حظر هذا الفيديو؟</string>
+    <string name="dialog_remove_password_title">إزالة كلمة المرور</string>
+    <string name="dialog_remove_password_message">هل أنت متأكد من إزالة كلمة المرور لهذا الملف الشخصي؟</string>
+    <string name="btn_approve_channel">اعتماد القناة</string>
+    <string name="new_videos_available_badge">فيديوهات جديدة متوفرة · اضغط للتحديث</string>
 </resources>
