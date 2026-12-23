@@ -8,6 +8,7 @@ import com.osratube.data.local.getDatabase
 import com.osratube.data.repository.ChannelIndexCoordinator
 import com.osratube.data.repository.IndexSyncMode
 import com.osratube.extractor.NewPipeChannelIndexSource
+import kotlinx.coroutines.delay
 
 /**
  * Background worker for indexing approved channels on Android TV.
@@ -18,8 +19,8 @@ class ChannelIndexWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val channelKey = inputData.getString(KEY_CHANNEL_KEY) ?: return Result.failure()
-        val channelUrl = inputData.getString(KEY_CHANNEL_URL) ?: return Result.failure()
+        val channelKey = inputData.getString(KEY_CHANNEL_KEY)
+        val channelUrl = inputData.getString(KEY_CHANNEL_URL)
         val modeStr = inputData.getString(KEY_SYNC_MODE) ?: IndexSyncMode.INITIAL.name
         val mode = runCatching { IndexSyncMode.valueOf(modeStr) }.getOrDefault(IndexSyncMode.INITIAL)
 
@@ -30,13 +31,36 @@ class ChannelIndexWorker(
             channelDao = database.channelDao()
         )
 
+        // If no channelKey is provided, run batch loop over all approved channels
+        if (channelKey.isNullOrBlank()) {
+            val channels = database.channelDao().getAllUniqueAllowedChannels()
+            for (channel in channels) {
+                if (isStopped) break
+                try {
+                    coordinator.syncChannel(
+                        channelKey = channel.channelKey,
+                        channelUrl = channel.channelUrl,
+                        mode = mode
+                    )
+                } catch (_: Exception) {
+                    // Continue to next channel on error
+                }
+                delay(3000L)
+            }
+            return Result.success()
+        }
+
+        val url = channelUrl ?: return Result.failure()
         val result = coordinator.syncChannel(
             channelKey = channelKey,
-            channelUrl = channelUrl,
+            channelUrl = url,
             mode = mode
         )
 
         return if (result.success) {
+            if (mode == IndexSyncMode.INITIAL) {
+                ChannelIndexScheduler.enqueueArchivePass(applicationContext, channelKey, url)
+            }
             Result.success()
         } else {
             if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -49,4 +73,3 @@ class ChannelIndexWorker(
         const val KEY_SYNC_MODE = "sync_mode"
     }
 }
-

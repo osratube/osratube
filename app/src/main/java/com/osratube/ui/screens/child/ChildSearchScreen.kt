@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -26,11 +28,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,8 +52,11 @@ import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.AllowedChannel
+import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.repository.LocalSearchEngine
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.theme.BgCream
 import com.osratube.ui.theme.BlueButton
@@ -61,11 +68,24 @@ import com.osratube.ui.theme.TextPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Image
+import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+
+data class ChildSearchResultItem(
+    val videoId: String,
+    val title: String,
+    val stream: StreamInfoItem,
+    val channelUrl: String,
+    val channelTarget: ChannelTarget,
+    val isOnline: Boolean = false
+)
 
 @Composable
 fun ChildSearchScreen(
     channelDao: ChannelDao,
+    videoLibraryDao: VideoLibraryDao,
     activeProfile: ChildProfile?,
     onVideoClick: (StreamInfoItem, String) -> Unit,
     onOpenChannel: (ChannelTarget) -> Unit
@@ -73,12 +93,15 @@ fun ChildSearchScreen(
     val profileId = activeProfile?.id ?: ""
     val channels by channelDao.getChannelsForProfile(profileId).collectAsState(initial = emptyList())
     val blockedIds by channelDao.getBlockedVideoIds(profileId).collectAsState(initial = emptyList())
+    val localSearchEngine = remember(videoLibraryDao) { LocalSearchEngine(videoLibraryDao) }
     val scope = rememberCoroutineScope()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<Pair<SearchVideo, String>>>(emptyList()) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchResults by remember { mutableStateOf<List<ChildSearchResultItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
+    var hasSearched by rememberSaveable { mutableStateOf(false) }
+    var onlineSearchPerformed by remember { mutableStateOf(false) }
     var searchError by remember { mutableStateOf(false) }
 
     val pastels = listOf(PastelYellow, PastelMint, PastelLavender)
@@ -89,30 +112,90 @@ fun ChildSearchScreen(
         isSearching = true
         hasSearched = true
         searchError = false
+        onlineSearchPerformed = false
 
         scope.launch(Dispatchers.IO) {
             try {
-                val info = NewPipeVideoExtractor.search(query)
-                val matched = info.videos
-                    .filterNot { it.isShort }
-                    .mapNotNull { video ->
-                        if (blockedIds.contains(video.videoId)) return@mapNotNull null
-                        val channel = channels.firstOrNull { it.matches(video) }
-                            ?: return@mapNotNull null
-                        video to channel.channelUrl
-                    }
-                    .distinctBy { it.first.videoUrl }
+                val localMatches = localSearchEngine.search(profileId = profileId, rawQuery = query)
+                val items = localMatches.map { video ->
+                    val matchedCh = channels.firstOrNull { it.channelKey == video.channelKey }
+                    val chUrl = matchedCh?.channelUrl ?: video.channelUrl
+                    ChildSearchResultItem(
+                        videoId = video.videoId,
+                        title = video.title,
+                        stream = video.toStreamInfoItem(),
+                        channelUrl = chUrl,
+                        channelTarget = ChannelTarget(
+                            channelUrl = chUrl,
+                            channelName = video.channelName,
+                            avatarUrl = matchedCh?.thumbnailUrl.orEmpty(),
+                            subscriberCount = -1
+                        ),
+                        isOnline = false
+                    )
+                }
 
                 withContext(Dispatchers.Main) {
-                    searchResults = matched
+                    searchResults = items
                     isSearching = false
                 }
             } catch (e: Exception) {
-                Log.e("OsraTube", "Child search failed", e)
+                Log.e("OsraTube", "Child local search failed", e)
                 withContext(Dispatchers.Main) {
                     searchResults = emptyList()
                     searchError = true
                     isSearching = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(hasSearched, channels.isNotEmpty()) {
+        if (hasSearched && searchResults.isEmpty() && !isSearching && searchQuery.isNotBlank() && channels.isNotEmpty()) {
+            submitSearch()
+        }
+    }
+
+    fun searchOnline() {
+        val query = searchQuery.trim()
+        if (query.isBlank() || isSearchingOnline || channels.isEmpty()) return
+        isSearchingOnline = true
+        onlineSearchPerformed = true
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val info = NewPipeVideoExtractor.search(query)
+                val onlineMatches = info.videos
+                    .filterNot { it.isShort || it.videoUrl.contains("/shorts/") }
+                    .mapNotNull { video ->
+                        if (blockedIds.contains(video.videoId)) return@mapNotNull null
+                        val matchedChannel = channels.firstOrNull { it.matches(video) } ?: return@mapNotNull null
+                        val stream = video.toStreamInfoItem()
+                        ChildSearchResultItem(
+                            videoId = video.videoId,
+                            title = video.title,
+                            stream = stream,
+                            channelUrl = matchedChannel.channelUrl,
+                            channelTarget = ChannelTarget(
+                                channelUrl = matchedChannel.channelUrl,
+                                channelName = video.channelName,
+                                avatarUrl = video.channelAvatarUrl.ifBlank { matchedChannel.thumbnailUrl },
+                                subscriberCount = -1
+                            ),
+                            isOnline = true
+                        )
+                    }
+
+                withContext(Dispatchers.Main) {
+                    val currentIds = searchResults.map { it.videoId }.toSet()
+                    val newUnique = onlineMatches.filterNot { it.videoId in currentIds }
+                    searchResults = searchResults + newUnique
+                    isSearchingOnline = false
+                }
+            } catch (e: Exception) {
+                Log.e("OsraTube", "Child online search failed", e)
+                withContext(Dispatchers.Main) {
+                    isSearchingOnline = false
                 }
             }
         }
@@ -248,36 +331,104 @@ fun ChildSearchScreen(
                             )
                         }
 
-                        searchResults.isEmpty() -> Text(
-                            text = stringResource(id = R.string.no_search_results),
-                            color = TextMuted,
-                            textAlign = TextAlign.Center
-                        )
-
-                        else -> LazyVerticalGrid(
-                            columns = GridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 20.dp, top = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        searchResults.isEmpty() -> Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(20.dp)
                         ) {
-                            itemsIndexed(searchResults) { index, (video, channelUrl) ->
-                                val stream = video.toStreamInfoItem()
-                                ChildVideoGridCard(
-                                    video = stream,
-                                    bgColor = pastels[index % pastels.size],
-                                    onClick = { onVideoClick(stream, channelUrl) },
-                                    onChannelClick = {
-                                        onOpenChannel(
-                                            ChannelTarget(
-                                                channelUrl = channelUrl,
-                                                channelName = video.channelName,
-                                                avatarUrl = video.channelAvatarUrl,
-                                                subscriberCount = -1
-                                            )
+                            Text(
+                                text = stringResource(id = R.string.no_search_results),
+                                color = TextMuted,
+                                textAlign = TextAlign.Center
+                            )
+                            if (!onlineSearchPerformed) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = { searchOnline() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = BlueButton),
+                                    shape = RoundedCornerShape(24.dp),
+                                    enabled = !isSearchingOnline
+                                ) {
+                                    if (isSearchingOnline) {
+                                        CircularProgressIndicator(
+                                            color = BgCream,
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
                                         )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text(text = stringResource(id = R.string.search_searching_online))
+                                    } else {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_search),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text(text = stringResource(id = R.string.search_online))
                                     }
-                                )
+                                }
+                            }
+                        }
+
+                        else -> Column(modifier = Modifier.fillMaxSize()) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(2),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentPadding = PaddingValues(bottom = 20.dp, top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                itemsIndexed(searchResults, key = { _, item -> item.videoId }) { index, item ->
+                                    ChildVideoGridCard(
+                                        video = item.stream,
+                                        bgColor = pastels[index % pastels.size],
+                                        onClick = { onVideoClick(item.stream, item.channelUrl) },
+                                        onChannelClick = { onOpenChannel(item.channelTarget) }
+                                    )
+                                }
+                            }
+
+                            if (!onlineSearchPerformed) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Button(
+                                        onClick = { searchOnline() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = BlueButton),
+                                        shape = RoundedCornerShape(24.dp),
+                                        enabled = !isSearchingOnline
+                                    ) {
+                                        if (isSearchingOnline) {
+                                            CircularProgressIndicator(
+                                                color = BgCream,
+                                                modifier = Modifier.size(16.dp),
+                                                strokeWidth = 2.dp
+                                            )
+                                            Spacer(modifier = Modifier.size(8.dp))
+                                            Text(
+                                                text = stringResource(id = R.string.search_searching_online),
+                                                fontSize = 13.sp
+                                            )
+                                        } else {
+                                            Icon(
+                                                painter = painterResource(id = R.drawable.ic_search),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.size(8.dp))
+                                            Text(
+                                                text = stringResource(id = R.string.search_online),
+                                                fontSize = 13.sp
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -301,4 +452,24 @@ private fun AllowedChannel.matches(video: SearchVideo): Boolean {
         return true
     }
     return normalizeChannelUrl(uploaderUrl) == normalizeChannelUrl(channelUrl)
+}
+
+private fun ChannelVideo.toStreamInfoItem(): StreamInfoItem {
+    return StreamInfoItem(
+        ServiceList.YouTube.serviceId,
+        videoUrl,
+        title,
+        StreamType.VIDEO_STREAM
+    ).apply {
+        duration = durationSeconds
+        uploaderName = this@toStreamInfoItem.channelName
+        uploaderUrl = this@toStreamInfoItem.channelUrl
+        viewCount = this@toStreamInfoItem.viewCount
+        textualUploadDate = this@toStreamInfoItem.uploadDateText
+        thumbnails = if (this@toStreamInfoItem.thumbnailUrl.isNotBlank()) {
+            listOf(Image(this@toStreamInfoItem.thumbnailUrl, 0, 0, Image.ResolutionLevel.UNKNOWN))
+        } else {
+            emptyList()
+        }
+    }
 }

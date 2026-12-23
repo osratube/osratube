@@ -1,5 +1,6 @@
 package com.osratube.data.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.osratube.core.model.ChannelIndexStatus
@@ -25,5 +26,6 @@ data class ChannelIndexState(
     val newestVideoId: String? = null,
     val newestVideoPublishedAt: Long = 0,
     val lastError: String? = null,
+    @ColumnInfo(defaultValue = "0") val lastSuccessfulSyncAt: Long = 0L,
     val updatedAt: Long = nowMillis()
 )

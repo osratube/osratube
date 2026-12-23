@@ -127,6 +127,8 @@
     <string name="search_action">بحث</string>
     <string name="search_no_results">لا توجد نتائج.</string>
     <string name="search_failed">فشل البحث. حاول مرة أخرى.</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_searching_online">جارٍ البحث عبر الإنترنت…</string>
     <string name="select_child">الاعتماد لـ</string>
     <string name="approve_channel">اعتماد</string>
     <string name="approved_channel">معتمد</string>

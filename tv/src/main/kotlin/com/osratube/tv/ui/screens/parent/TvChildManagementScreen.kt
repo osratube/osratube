@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.osratube.tv.ui.components.TvConfirmDialog
@@ -58,7 +59,9 @@ import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.VideoLibraryDao
 import com.osratube.data.repository.ChannelIndexCoordinator
+import com.osratube.core.model.ChannelIndexStatus
 import com.osratube.data.security.ProfilePinHasher
 import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.tv.R
@@ -70,6 +73,7 @@ import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.screens.pin.TvPinMode
 import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
 import com.osratube.tv.ui.theme.TvBorder
+import com.osratube.tv.ui.theme.TvError
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
 import com.osratube.tv.ui.theme.TvSurface
@@ -341,6 +345,7 @@ fun TvChildManagementScreen(
                 ChildDetailsTab.ApprovedChannels -> {
                     ApprovedChannelsTabContent(
                         channels = approvedChannels,
+                        videoLibraryDao = database.videoLibraryDao(),
                         onRemoveChannel = { channel ->
                             scope.launch(Dispatchers.IO) {
                                 val coordinator = ChannelIndexCoordinator(
@@ -351,6 +356,20 @@ fun TvChildManagementScreen(
                                 coordinator.unapproveChannel(currentChild.id, channel)
                                 ChannelIndexScheduler.cancelChannelIndexing(context, channel.channelKey)
                             }
+                        },
+                        onReindexChannel = { channel ->
+                            ChannelIndexScheduler.enqueueAdd(
+                                context,
+                                channel.channelKey,
+                                channel.channelUrl
+                            )
+                        },
+                        onFullSyncChannel = { channel ->
+                            ChannelIndexScheduler.enqueueReconcileSync(
+                                context,
+                                channel.channelKey,
+                                channel.channelUrl
+                            )
                         },
                     )
                 }
@@ -663,8 +682,13 @@ private fun SettingToggleCard(
 @Composable
 private fun ApprovedChannelsTabContent(
     channels: List<AllowedChannel>,
+    videoLibraryDao: VideoLibraryDao,
     onRemoveChannel: (AllowedChannel) -> Unit,
+    onReindexChannel: (AllowedChannel) -> Unit,
+    onFullSyncChannel: (AllowedChannel) -> Unit = {},
 ) {
+    var channelToRemove by remember { mutableStateOf<AllowedChannel?>(null) }
+
     if (channels.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -683,6 +707,10 @@ private fun ApprovedChannelsTabContent(
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
             items(channels, key = { it.id }) { channel ->
+                val indexState by videoLibraryDao
+                    .observeIndexState(channel.channelKey)
+                    .collectAsState(initial = null)
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -710,18 +738,95 @@ private fun ApprovedChannelsTabContent(
                                     color = TvTextSecondary,
                                 )
                             }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            // Index status row
+                            when (indexState?.status) {
+                                ChannelIndexStatus.RUNNING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(12.dp),
+                                        strokeWidth = 1.5.dp,
+                                        color = TvPrimary,
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = stringResource(
+                                            R.string.tv_index_status_indexing,
+                                            indexState?.indexedVideosCount ?: 0,
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = TvPrimary,
+                                    )
+                                }
+                                ChannelIndexStatus.COMPLETED -> Text(
+                                    text = stringResource(
+                                        R.string.tv_index_status_complete,
+                                        indexState?.indexedVideosCount ?: 0,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF66BB6A),
+                                )
+                                ChannelIndexStatus.FAILED -> Text(
+                                    text = stringResource(R.string.tv_index_status_failed),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TvError,
+                                )
+                                ChannelIndexStatus.PENDING, null -> Text(
+                                    text = stringResource(R.string.tv_index_status_pending),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TvTextSecondary,
+                                )
+                            }
                         }
 
-                        TvSecondaryButton(onClick = { onRemoveChannel(channel) }) {
-                            Text(
-                                text = stringResource(R.string.btn_remove_channel),
-                                color = TvFocusCoral,
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TvSecondaryButton(onClick = { onReindexChannel(channel) }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_replay),
+                                    contentDescription = stringResource(R.string.tv_btn_refresh),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = stringResource(R.string.tv_btn_refresh),
+                                    color = TvPrimary,
+                                )
+                            }
+
+                            TvSecondaryButton(onClick = { onFullSyncChannel(channel) }) {
+                                Text(
+                                    text = stringResource(R.string.tv_btn_full_sync),
+                                    color = TvTextSecondary,
+                                )
+                            }
+
+                            TvSecondaryButton(onClick = { channelToRemove = channel }) {
+                                Text(
+                                    text = stringResource(R.string.btn_remove_channel),
+                                    color = TvFocusCoral,
+                                )
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    val targetChannel = channelToRemove
+    if (targetChannel != null) {
+        TvConfirmDialog(
+            title = stringResource(R.string.dialog_remove_channel_title),
+            message = stringResource(R.string.dialog_remove_channel_message, targetChannel.channelName),
+            confirmLabel = stringResource(R.string.btn_remove_channel),
+            cancelLabel = stringResource(R.string.cancel),
+            onConfirm = {
+                onRemoveChannel(targetChannel)
+                channelToRemove = null
+            },
+            onDismiss = {
+                channelToRemove = null
+            },
+        )
     }
 }
 
@@ -730,6 +835,8 @@ private fun BlockedVideosTabContent(
     blockedVideos: List<BlockedVideo>,
     onUnblockVideo: (videoId: String) -> Unit,
 ) {
+    var videoToUnblock by remember { mutableStateOf<BlockedVideo?>(null) }
+
     if (blockedVideos.isEmpty()) {
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -776,7 +883,7 @@ private fun BlockedVideosTabContent(
                             )
                         }
 
-                        TvSecondaryButton(onClick = { onUnblockVideo(blocked.videoId) }) {
+                        TvSecondaryButton(onClick = { videoToUnblock = blocked }) {
                             Text(
                                 text = stringResource(R.string.parent_unblock_video),
                                 color = TvTextSecondary,
@@ -786,6 +893,24 @@ private fun BlockedVideosTabContent(
                 }
             }
         }
+    }
+
+    val targetVideo = videoToUnblock
+    if (targetVideo != null) {
+        TvConfirmDialog(
+            title = stringResource(R.string.dialog_unblock_video_title),
+            message = stringResource(R.string.dialog_unblock_video_message),
+            confirmLabel = stringResource(R.string.parent_unblock_video),
+            cancelLabel = stringResource(R.string.cancel),
+            confirmColor = TvPrimary,
+            onConfirm = {
+                onUnblockVideo(targetVideo.videoId)
+                videoToUnblock = null
+            },
+            onDismiss = {
+                videoToUnblock = null
+            },
+        )
     }
 }
 

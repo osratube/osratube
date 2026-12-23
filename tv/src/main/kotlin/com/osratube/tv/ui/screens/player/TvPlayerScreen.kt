@@ -117,6 +117,7 @@ fun TvPlayerScreen(
     playlist: List<TvVideoItem> = emptyList(),
     playlistIndex: Int = 0,
     onVideoChange: (TvVideoItem, List<TvVideoItem>, Int) -> Unit = { _, _, _ -> },
+    isParentMode: Boolean = false,
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -350,16 +351,18 @@ fun TvPlayerScreen(
             bufferedPositionMs = exoPlayer.bufferedPosition
 
             if (exoPlayer.isPlaying) {
-                services.timeLimitManager.addWatchedSeconds(profile.id, 1L)
+                if (!isParentMode) {
+                    services.timeLimitManager.addWatchedSeconds(profile.id, 1L)
 
-                if (services.timeLimitManager.hasReachedLimit(
-                        profile.id,
-                        profile.dailyLimitMinutes,
-                        profile.timeLimitEnabled,
-                    )
-                ) {
-                    timeLimitReached = true
-                    exoPlayer.pause()
+                    if (services.timeLimitManager.hasReachedLimit(
+                            profile.id,
+                            profile.dailyLimitMinutes,
+                            profile.timeLimitEnabled,
+                        )
+                    ) {
+                        timeLimitReached = true
+                        exoPlayer.pause()
+                    }
                 }
 
                 // SponsorBlock
@@ -373,7 +376,7 @@ fun TvPlayerScreen(
 
                 // History persist every 5 s
                 val now = System.currentTimeMillis()
-                if (now - lastHistoryWrite >= 5_000L && currentPos > 0L) {
+                if (!isParentMode && now - lastHistoryWrite >= 5_000L && currentPos > 0L) {
                     lastHistoryWrite = now
                     val history = WatchHistory(
                         videoId = videoId,
@@ -638,23 +641,25 @@ fun TvPlayerScreen(
             onToggleRepeat = {
                 repeatMode = if (repeatMode == TvRepeatMode.Off) TvRepeatMode.One else TvRepeatMode.Off
             },
-            onToggleLike = {
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        if (isLiked) {
-                            videoLibraryDao.deleteFavorite(videoId, profile.id)
-                        } else {
-                            videoLibraryDao.upsertFavorite(
-                                FavoriteVideo(
-                                    videoId = videoId,
-                                    profileId = profile.id,
-                                    title = video.title,
-                                    channelName = video.channelName,
-                                    channelUrl = video.channelUrl,
-                                    thumbnailUrl = video.thumbnailUrl,
-                                    durationSeconds = video.durationSeconds,
-                                ),
-                            )
+            onToggleLike = if (isParentMode) null else {
+                {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            if (isLiked) {
+                                videoLibraryDao.deleteFavorite(videoId, profile.id)
+                            } else {
+                                videoLibraryDao.upsertFavorite(
+                                    FavoriteVideo(
+                                        videoId = videoId,
+                                        profileId = profile.id,
+                                        title = video.title,
+                                        channelName = video.channelName,
+                                        channelUrl = video.channelUrl,
+                                        thumbnailUrl = video.thumbnailUrl,
+                                        durationSeconds = video.durationSeconds,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import androidx.sqlite.execSQL
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChannelIndexState
+import com.osratube.data.entity.ChannelSyncLog
 import com.osratube.data.entity.ChannelSyncState
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.ChannelVideoFts
@@ -33,9 +34,10 @@ import com.osratube.data.entity.WatchHistory
         VideoMetadata::class,
         WatchHistory::class,
         ChannelIndexState::class,
-        ChannelVideoFts::class
+        ChannelVideoFts::class,
+        ChannelSyncLog::class
     ],
-    version = 11,
+    version = 13,
     exportSchema = false
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -338,6 +340,63 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN missCount INTEGER NOT NULL DEFAULT 0")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN missingSince INTEGER")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN lastMissAt INTEGER")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN lastSeenAt INTEGER NOT NULL DEFAULT 0")
+                connection.execSQL("ALTER TABLE channel_videos ADD COLUMN deletedAt INTEGER")
+
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_channelKey_deletedAt " +
+                        "ON channel_videos (channelKey, deletedAt)"
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_deletedAt " +
+                        "ON channel_videos (deletedAt)"
+                )
+
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN lastSuccessfulSyncAt INTEGER NOT NULL DEFAULT 0"
+                )
+
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS sync_log (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        channelKey TEXT NOT NULL,
+                        startedAt INTEGER NOT NULL,
+                        completedAt INTEGER NOT NULL,
+                        mode TEXT NOT NULL,
+                        videosVisible INTEGER NOT NULL,
+                        videosNew INTEGER NOT NULL,
+                        videosMarkedMissing INTEGER NOT NULL,
+                        videosSoftDeleted INTEGER NOT NULL,
+                        videosRestored INTEGER NOT NULL,
+                        success INTEGER NOT NULL,
+                        errorMessage TEXT
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_sync_log_channelKey ON sync_log (channelKey)"
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_sync_log_startedAt ON sync_log (startedAt)"
+                )
+            }
+        }
+
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_feed_order " +
+                        "ON channel_videos (deletedAt, publishedAtEpochMs, cachedAt, videoId)"
+                )
+            }
+        }
+
         internal val MIGRATIONS = arrayOf(
             MIGRATION_3_4,
             MIGRATION_4_5,
@@ -346,7 +405,9 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
-            MIGRATION_10_11
+            MIGRATION_10_11,
+            MIGRATION_11_12,
+            MIGRATION_12_13
         )
     }
 }

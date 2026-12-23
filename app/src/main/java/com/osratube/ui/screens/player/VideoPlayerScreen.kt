@@ -206,7 +206,7 @@ fun VideoPlayerScreen(
     var isDescriptionLoading by remember(video.url) { mutableStateOf(true) }
     var descriptionLoadFailed by remember(video.url) { mutableStateOf(false) }
     var showDescription by remember(video.url) { mutableStateOf(false) }
-    val initialSeekPosition = remember(video.url) { initialPositionMs }
+    var initialSeekPosition by remember(video.url) { mutableStateOf(initialPositionMs) }
     val hasNextPlaylistVideo = playlistVideos.isNotEmpty() && playlistIndex in 0 until playlistVideos.lastIndex
     val showReplay = isEnded && !hasNextPlaylistVideo
     val sleepTimerRemainingMs = sleepTimerEndAtMs?.let {
@@ -1028,7 +1028,17 @@ fun VideoPlayerScreen(
                     emptyList()
                 }
 
+                val savedHistory = if (initialPositionMs <= 0L && videoId.isNotBlank()) {
+                    watchHistoryDao.getEntry(activeProfile?.id ?: "", videoId)
+                } else null
+                val resolvedSeekPosition = if (savedHistory != null && savedHistory.lastPositionMs > 5_000L) {
+                    savedHistory.lastPositionMs
+                } else {
+                    initialPositionMs
+                }
+
                 withContext(Dispatchers.Main) {
+                    initialSeekPosition = resolvedSeekPosition
                     availableQualities = qualityTracks
                     currentQuality = preferred
                     availableAudioTracks = audioTracks
@@ -1448,61 +1458,63 @@ fun VideoPlayerScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.width(10.dp))
+                        if (activeProfile != null) {
+                            Spacer(modifier = Modifier.width(10.dp))
 
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (isLiked) CoralAccent.copy(alpha = 0.14f) else BgWhite)
-                                .clickable {
-                                    scope.launch {
-                                        if (isLiked) {
-                                            videoLibraryDao.deleteFavorite(videoId, favoriteProfileId)
-                                        } else {
-                                            videoLibraryDao.upsertFavorite(
-                                                FavoriteVideo(
-                                                    videoId = videoId,
-                                                    profileId = favoriteProfileId,
-                                                    title = displayTitle,
-                                                    channelName = video.uploaderName.orEmpty(),
-                                                    channelUrl = channelUrl,
-                                                    thumbnailUrl = video.thumbnails
-                                                        .maxByOrNull { it.width }?.url.orEmpty(),
-                                                    durationSeconds = video.duration
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (isLiked) CoralAccent.copy(alpha = 0.14f) else BgWhite)
+                                    .clickable {
+                                        scope.launch {
+                                            if (isLiked) {
+                                                videoLibraryDao.deleteFavorite(videoId, favoriteProfileId)
+                                            } else {
+                                                videoLibraryDao.upsertFavorite(
+                                                    FavoriteVideo(
+                                                        videoId = videoId,
+                                                        profileId = favoriteProfileId,
+                                                        title = displayTitle,
+                                                        channelName = video.uploaderName.orEmpty(),
+                                                        channelUrl = channelUrl,
+                                                        thumbnailUrl = video.thumbnails
+                                                            .maxByOrNull { it.width }?.url.orEmpty(),
+                                                        durationSeconds = video.duration
+                                                    )
                                                 )
-                                            )
+                                            }
                                         }
                                     }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    id = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border
-                                ),
-                                contentDescription = null,
-                                tint = if (isLiked) CoralAccent else TextSecondary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (isLiked) {
-                                    stringResource(id = R.string.liked)
-                                } else {
-                                    stringResource(id = R.string.like)
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (isLiked) CoralAccent else TextSecondary
-                            )
-                            if (displayedLikeCount >= 0) {
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+                                    ),
+                                    contentDescription = null,
+                                    tint = if (isLiked) CoralAccent else TextSecondary,
+                                    modifier = Modifier.size(20.dp)
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = formatCompactCount(displayedLikeCount),
-                                    fontSize = 12.sp,
-                                    color = TextMuted
+                                    text = if (isLiked) {
+                                        stringResource(id = R.string.liked)
+                                    } else {
+                                        stringResource(id = R.string.like)
+                                    },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isLiked) CoralAccent else TextSecondary
                                 )
+                                if (displayedLikeCount >= 0) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = formatCompactCount(displayedLikeCount),
+                                        fontSize = 12.sp,
+                                        color = TextMuted
+                                    )
+                                }
                             }
                         }
                     }

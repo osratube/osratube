@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" class="js">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OsraTube — YouTube. Safe. For Every Child.</title>
+
+<meta name="description" content="OsraTube is a family-safe YouTube experience for Android, Android TV and desktop. Approve channels, set screen-time limits and manage child profiles behind a PIN-protected parent dashboard.">
+<meta name="keywords" content="OsraTube, أسرة تيوب, kids YouTube, safe YouTube for kids, parental controls, screen time, Android TV kids app, open source">
+<meta name="author" content="OsraTube">
+<meta name="theme-color" content="#101820">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="index, follow">
+<link rel="canonical" href="https://loriga.github.io/osratube/">
+
+<!-- Open Graph -->
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OsraTube">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="ar_AR">
+<meta property="og:url" content="https://loriga.github.io/osratube/">
+<meta property="og:title" content="OsraTube — YouTube. Safe. For Every Child.">
+<meta property="og:description" content="A family-safe YouTube experience: approved channels only, daily screen-time limits, unlimited child profiles, all behind a PIN-protected parent dashboard.">
+<meta property="og:image" content="https://loriga.github.io/osratube/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OsraTube — family-safe YouTube for Android, Android TV and desktop">
+
+<!-- Twitter -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OsraTube — YouTube. Safe. For Every Child.">
+<meta name="twitter:description" content="Approved channels only, screen-time limits and PIN-protected profiles. Free and open source.">
+<meta name="twitter:image" content="https://loriga.github.io/osratube/assets/og-image.png">
+
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='32' fill='%23FF6F61'/%3E%3Cpath d='M25 19.5 45.5 32 25 44.5Z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<link rel="mask-icon" href="assets/icon.svg" color="#FF6F61">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<style>
+/* ============================================================
+   OsraTube landing — design tokens
+   ============================================================ */
+:root{
+  --bg:#101820;
+  --surface:#1A2B3D;
+  --surface-2:#162536;
+  --surface-raised:#243B55;
+  --border:#2E4660;
+  --border-soft:rgba(46,70,96,.55);
+  --primary:#1FA3A3;
+  --primary-light:#7FD4D4;
+  --primary-deep:#157878;
+  --coral:#FF6F61;
+  --coral-light:#FF8E83;
+  --text:#FFFFFF;
+  --muted:rgba(255,255,255,.65);
+  --muted-2:rgba(255,255,255,.48);
+  --radius:16px;
+  --radius-lg:24px;
+  --ease:150ms ease;
+  --font-latin:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --font-ar:'Noto Sans Arabic','Inter',sans-serif;
+  --nav-h:68px;
+  --wrap:1160px;
+}
+
+/* ============================================================
+   Base
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--nav-h) + 16px);-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:var(--font-latin);
+  font-size:16px;
+  line-height:1.65;
+  font-feature-settings:"kern" 1;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  overflow-x:hidden;
+}
+body.is-ar{font-family:var(--font-ar);line-height:1.7}
+body.menu-open{overflow:hidden}
+h1,h2,h3{color:var(--text);font-weight:700;letter-spacing:-.02em}
+body.is-ar h1,body.is-ar h2,body.is-ar h3{letter-spacing:0;line-height:1.3;font-weight:700}
+p{line-height:1.7}
+img,svg{display:block;max-width:100%}
+a{color:inherit}
+button{font-family:inherit}
+::selection{background:rgba(31,163,163,.35);color:#fff}
+:focus-visible{outline:2px solid var(--coral);outline-offset:3px;border-radius:8px}
+.wrap{width:100%;max-width:var(--wrap);margin-inline:auto;padding-inline:24px}
+.skip-link{
+  position:fixed;top:10px;inset-inline-start:10px;z-index:200;
+  padding:10px 16px;border-radius:10px;background:var(--coral);color:#14100F;
+  font-weight:700;font-size:.9rem;text-decoration:none;
+  transform:translateY(-160%);transition:transform var(--ease);
+}
+.skip-link:focus{transform:none}
+
+/* ============================================================
+   Buttons
+   ============================================================ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:10px;
+  padding:14px 22px;min-height:46px;
+  border:1px solid transparent;border-radius:999px;
+  font-size:.95rem;font-weight:700;line-height:1;white-space:nowrap;
+  text-decoration:none;cursor:pointer;
+  transition:transform var(--ease),box-shadow var(--ease),background var(--ease),
+             border-color var(--ease),color var(--ease);
+}
+.btn svg{width:18px;height:18px;flex:none}
+.btn-coral{
+  background:linear-gradient(180deg,var(--coral-light),var(--coral));
+  color:#14100F;
+  box-shadow:0 8px 24px -12px rgba(255,111,97,.7);
+}
+.btn-coral:hover{
+  transform:translateY(-2px);
+  box-shadow:0 14px 34px -10px rgba(255,111,97,.75),0 0 0 1px rgba(255,111,97,.35);
+}
+.btn-outline{
+  border-color:rgba(31,163,163,.55);
+  background:rgba(31,163,163,.06);
+  color:var(--primary-light);
+}
+.btn-outline:hover{
+  background:rgba(31,163,163,.14);
+  border-color:var(--primary);
+  color:#fff;
+  transform:translateY(-2px);
+  box-shadow:0 10px 30px -14px rgba(31,163,163,.85);
+}
+.btn-lg{padding:16px 26px;font-size:1rem;min-height:52px}
+.btn-sm{padding:11px 18px;font-size:.875rem;min-height:40px}
+
+/* ============================================================
+   Navbar
+   ============================================================ */
+.nav{
+  position:fixed;top:0;inset-inline:0;z-index:60;
+  background:rgba(16,24,32,.85);
+  -webkit-backdrop-filter:blur(16px) saturate(140%);
+  backdrop-filter:blur(16px) saturate(140%);
+  border-bottom:1px solid transparent;
+  transition:border-color var(--ease),background var(--ease);
+}
+.nav.scrolled{background:rgba(16,24,32,.92);border-bottom-color:var(--border)}
+.nav-inner{height:var(--nav-h);display:flex;align-items:center;gap:20px}
+.brand{
+  display:inline-flex;align-items:center;gap:10px;
+  color:var(--text);text-decoration:none;font-weight:700;font-size:1.05rem;
+  letter-spacing:-.02em;flex:none;
+}
+.brand-mark{width:30px;height:30px;flex:none;filter:drop-shadow(0 4px 12px rgba(255,111,97,.35))}
+.nav-links{display:flex;align-items:center;gap:28px;margin-inline:auto}
+.nav-links a{
+  color:var(--muted);text-decoration:none;font-size:.9rem;font-weight:500;
+  padding:8px 2px;position:relative;transition:color var(--ease);
+}
+.nav-links a::after{
+  content:'';position:absolute;inset-inline:0;bottom:2px;height:2px;border-radius:2px;
+  background:linear-gradient(90deg,var(--primary),var(--coral));
+  transform:scaleX(0);transform-origin:center;transition:transform var(--ease);
+}
+.nav-links a:hover{color:#fff}
+.nav-links a:hover::after{transform:scaleX(1)}
+.nav-actions{display:flex;align-items:center;gap:12px;flex:none}
+
+.lang{
+  display:inline-flex;align-items:center;gap:1px;padding:3px;
+  border:1px solid var(--border);border-radius:999px;
+  background:rgba(26,43,61,.55);
+}
+.lang button{
+  appearance:none;border:0;background:none;color:var(--muted);
+  font:inherit;font-size:.78rem;font-weight:600;line-height:1;
+  padding:6px 10px;min-height:28px;border-radius:999px;cursor:pointer;
+  transition:background var(--ease),color var(--ease);
+}
+.lang button:hover{color:#fff}
+.lang button[aria-pressed="true"]{
+  background:var(--surface-raised);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+}
+.lang-sep{color:rgba(255,255,255,.25);font-size:.72rem}
+
+.burger{
+  display:none;flex-direction:column;justify-content:center;gap:4px;
+  width:42px;height:42px;padding:0;cursor:pointer;
+  border:1px solid var(--border);border-radius:12px;background:rgba(26,43,61,.5);
+}
+.burger span{
+  display:block;width:18px;height:2px;margin-inline:auto;border-radius:2px;
+  background:#fff;transition:transform .2s ease,opacity .2s ease;
+}
+.burger.open span:nth-child(1){transform:translateY(6px) rotate(45deg)}
+.burger.open span:nth-child(2){opacity:0}
+.burger.open span:nth-child(3){transform:translateY(-6px) rotate(-45deg)}
+
+/* Mobile drawer */
+.scrim{
+  position:fixed;inset:0;z-index:50;
+  background:rgba(6,10,14,.65);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  opacity:0;visibility:hidden;
+  transition:opacity .28s ease,visibility .28s ease;
+}
+.scrim.show{opacity:1;visibility:visible}
+.drawer{
+  position:fixed;top:var(--nav-h);bottom:0;inset-inline-end:0;z-index:55;
+  width:min(320px,86vw);padding:22px 20px 28px;
+  display:flex;flex-direction:column;gap:4px;
+  background:linear-gradient(180deg,#16273A,#101B26);
+  border-inline-start:1px solid var(--border);
+  box-shadow:-24px 0 60px -30px #000;
+  transform:translateX(105%);visibility:hidden;overflow-y:auto;
+  transition:transform .28s cubic-bezier(.4,0,.2,1),visibility .28s;
+}
+[dir="rtl"] .drawer{transform:translateX(-105%)}
+.drawer.open{transform:none;visibility:visible}
+.drawer .d-link{
+  padding:13px 12px;border:1px solid transparent;border-radius:12px;
+  color:var(--muted);text-decoration:none;font-size:1rem;font-weight:600;
+  transition:background var(--ease),color var(--ease),border-color var(--ease);
+}
+.drawer .d-link:hover{background:rgba(31,163,163,.08);border-color:rgba(31,163,163,.2);color:#fff}
+.drawer .btn{margin-top:16px;width:100%}
+.drawer-foot{
+  margin-top:auto;padding-top:20px;border-top:1px solid var(--border-soft);
+  font-size:.78rem;color:var(--muted-2);
+}
+
+/* ============================================================
+   Section scaffolding
+   ============================================================ */
+.section{position:relative;padding:clamp(64px,9vw,110px) 0}
+.section.tint{background:radial-gradient(80% 65% at 50% 0%,rgba(26,43,61,.6),transparent 72%)}
+.sec-head{max-width:660px;margin-inline:auto;text-align:center;margin-bottom:clamp(36px,5vw,56px)}
+.sec-head h2{font-size:clamp(1.75rem,3.6vw,2.6rem);line-height:1.15;margin:14px 0 14px;font-weight:800}
+.sec-head p{margin:0;color:var(--muted);font-size:1.02rem}
+.kicker{
+  display:inline-flex;align-items:center;gap:8px;
+  padding:6px 13px;border-radius:999px;
+  border:1px solid rgba(31,163,163,.28);background:rgba(31,163,163,.1);
+  color:var(--primary-light);font-size:.72rem;font-weight:700;
+  letter-spacing:.14em;text-transform:uppercase;
+}
+body.is-ar .kicker{letter-spacing:0;text-transform:none;font-size:.78rem}
+
+/* Scroll reveal (only when JS is available) */
+.reveal{opacity:1;transform:none}
+html.js .reveal{
+  opacity:0;transform:translateY(18px);
+  transition:opacity .6s cubic-bezier(.22,1,.36,1),transform .6s cubic-bezier(.22,1,.36,1);
+  transition-delay:var(--d,0ms);
+  will-change:opacity,transform;
+}
+html.js .reveal.in{opacity:1;transform:none}
+
+/* ============================================================
+   Hero
+   ============================================================ */
+.hero{
+  position:relative;min-height:100vh;min-height:100svh;
+  display:flex;align-items:center;overflow:hidden;
+  padding:calc(var(--nav-h) + 64px) 0 96px;
+}
+.mesh{position:absolute;inset:0;z-index:0;overflow:hidden;pointer-events:none}
+.blob{position:absolute;border-radius:50%;filter:blur(72px);opacity:.6;will-change:transform}
+.b1{width:54vw;height:54vw;min-width:340px;min-height:340px;top:-16%;inset-inline-start:-10%;
+  background:radial-gradient(circle at 35% 35%,rgba(31,163,163,.65),transparent 66%);
+  animation:drift1 26s ease-in-out infinite}
+.b2{width:46vw;height:46vw;min-width:300px;min-height:300px;top:2%;inset-inline-end:-12%;
+  background:radial-gradient(circle at 60% 40%,rgba(255,111,97,.5),transparent 66%);
+  animation:drift2 32s ease-in-out infinite}
+.b3{width:50vw;height:50vw;min-width:320px;min-height:320px;bottom:-24%;inset-inline-start:22%;
+  background:radial-gradient(circle at 50% 50%,rgba(93,173,226,.38),transparent 66%);
+  animation:drift3 38s ease-in-out infinite}
+.grid-overlay{
+  position:absolute;inset:0;
+  background-image:
+    linear-gradient(to right,rgba(255,255,255,.05) 1px,transparent 1px),
+    linear-gradient(to bottom,rgba(255,255,255,.05) 1px,transparent 1px);
+  background-size:72px 72px;
+  -webkit-mask-image:radial-gradient(ellipse 70% 60% at 50% 35%,#000,transparent 76%);
+  mask-image:radial-gradient(ellipse 70% 60% at 50% 35%,#000,transparent 76%);
+}
+.mesh::after{
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(120% 90% at 50% 0%,transparent 32%,rgba(16,24,32,.55) 76%,var(--bg) 100%);
+}
+@keyframes drift1{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(5%,6%,0) scale(1.09)}}
+@keyframes drift2{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-6%,5%,0) scale(1.12)}}
+@keyframes drift3{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(-4%,-6%,0) scale(1.07)}}
+
+.hero-grid{
+  position:relative;z-index:2;
+  display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,.94fr);
+  gap:clamp(32px,5vw,64px);align-items:center;
+}
+.hero-copy{max-width:620px}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:9px;
+  padding:7px 14px;border-radius:999px;
+  border:1px solid var(--border);background:rgba(26,43,61,.55);
+  color:rgba(255,255,255,.82);font-size:.78rem;font-weight:500;
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+}
+.eyebrow .dot{
+  width:7px;height:7px;border-radius:50%;background:var(--coral);flex:none;
+  animation:pulse 2.6s ease-out infinite;
+}
+@keyframes pulse{
+  0%{box-shadow:0 0 0 0 rgba(255,111,97,.55)}
+  70%{box-shadow:0 0 0 8px rgba(255,111,97,0)}
+  100%{box-shadow:0 0 0 0 rgba(255,111,97,0)}
+}
+.hero-title{
+  font-size:clamp(2.35rem,5.2vw,4.15rem);
+  line-height:1.05;letter-spacing:-.035em;font-weight:800;
+  margin:20px 0 20px;
+}
+body.is-ar .hero-title{font-size:clamp(2rem,4.6vw,3.5rem);line-height:1.28;letter-spacing:0}
+.grad,.grad-coral{
+  -webkit-background-clip:text;background-clip:text;
+  color:transparent;-webkit-text-fill-color:transparent;
+}
+.grad{background-image:linear-gradient(100deg,var(--primary-light) 0%,var(--primary) 88%)}
+.grad-coral{background-image:linear-gradient(100deg,#FFB3A9 0%,var(--coral) 78%)}
+.hero-sub{margin:0;max-width:54ch;color:var(--muted);font-size:clamp(1rem,1.5vw,1.12rem);line-height:1.75}
+.hero-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.hero-meta{
+  list-style:none;display:flex;flex-wrap:wrap;gap:10px 20px;
+  margin:26px 0 0;padding:0;font-size:.845rem;color:var(--muted);
+}
+.hero-meta li{display:inline-flex;align-items:center;gap:7px}
+.hero-meta svg{width:15px;height:15px;color:var(--primary-light);flex:none}
+
+.scroll-cue{
+  position:absolute;bottom:26px;left:0;right:0;margin-inline:auto;z-index:3;
+  width:40px;height:40px;border-radius:50%;
+  display:grid;place-items:center;
+  color:var(--muted);text-decoration:none;
+  border:1px solid var(--border);background:rgba(16,24,32,.4);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  animation:bounce 2.4s ease-in-out infinite;
+  transition:color var(--ease),border-color var(--ease);
+}
+.scroll-cue:hover{color:#fff;border-color:var(--primary)}
+.scroll-cue svg{width:18px;height:18px}
+@keyframes bounce{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}
+
+/* ---- Hero device mockups ---- */
+.stage{
+  position:relative;width:100%;max-width:560px;margin-inline:auto;
+  aspect-ratio:1.18 / 1;
+}
+.stage::before{
+  content:'';position:absolute;inset:10% 2% 4%;z-index:0;
+  background:radial-gradient(closest-side,rgba(31,163,163,.3),transparent 72%);
+  filter:blur(34px);
+}
+.tv{
+  position:absolute;top:5%;inset-inline-start:0;width:86%;z-index:1;
+  aspect-ratio:16 / 10;padding:8px;border-radius:16px;
+  background:linear-gradient(180deg,#182430,#0B131B);
+  border:1px solid #31485F;
+  box-shadow:0 40px 80px -30px rgba(0,0,0,.9),inset 0 0 0 1px rgba(255,255,255,.03);
+}
+.tv::after{
+  content:'';position:absolute;top:100%;left:50%;transform:translateX(-50%);
+  width:26%;height:7px;border-radius:0 0 8px 8px;background:#0B131B;
+  box-shadow:0 14px 22px -8px #000;
+}
+.tv-screen{
+  position:absolute;inset:8px;border-radius:10px;overflow:hidden;
+  display:flex;flex-direction:column;
+  background:linear-gradient(160deg,#132233,#0E1A26);
+}
+.phone{
+  position:absolute;bottom:0;inset-inline-end:1%;z-index:2;
+  width:26%;aspect-ratio:9 / 18.5;padding:5px;border-radius:26px;
+  background:#0B131B;border:1px solid #31485F;
+  box-shadow:0 34px 60px -22px rgba(0,0,0,.95),0 0 0 1px rgba(127,212,212,.06);
+}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+.phone::before{
+  content:'';position:absolute;top:7px;left:50%;transform:translateX(-50%);z-index:2;
+  width:34%;height:7px;border-radius:999px;background:#0B131B;
+}
+.phone-screen{
+  position:absolute;inset:5px;border-radius:21px;overflow:hidden;
+  display:flex;flex-direction:column;gap:7px;
+  padding:16px 8px 7px;
+  background:linear-gradient(180deg,#142434,#0F1B27);
+}
+.float-chip{
+  position:absolute;top:0;inset-inline-end:0;z-index:3;
+  display:inline-flex;align-items:center;gap:6px;
+  padding:8px 12px;border-radius:999px;
+  background:rgba(16,24,32,.75);border:1px solid rgba(127,212,212,.35);
+  color:rgba(255,255,255,.9);font-size:.72rem;font-weight:600;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  box-shadow:0 12px 30px -16px #000;
+}
+.float-chip svg{width:14px;height:14px;color:var(--primary-light);flex:none}
+
+/* TV mock content */
+.mk-top{
+  height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;
+  padding:0 10px;border-bottom:1px solid rgba(46,70,96,.45);
+}
+.mk-logo{
+  width:34px;height:8px;border-radius:2px;
+  background:linear-gradient(90deg,var(--coral),rgba(255,111,97,.25));
+}
+.mk-top-right{display:flex;align-items:center;gap:5px}
+.mk-avatar{
+  width:13px;height:13px;border-radius:50%;flex:none;
+  background:linear-gradient(135deg,var(--primary-light),var(--primary));
+  border:1px solid rgba(255,255,255,.25);
+}
+.mk-avatar:nth-child(2){background:linear-gradient(135deg,#FFB3A9,var(--coral))}
+.mk-avatar.lg{width:20px;height:20px}
+.mk-body{flex:1;display:flex;min-height:0}
+.mk-rail{
+  width:38px;flex:none;display:flex;flex-direction:column;align-items:center;gap:9px;
+  padding:10px 0;border-inline-end:1px solid rgba(46,70,96,.45);
+}
+.mk-rail i{width:15px;height:15px;border-radius:5px;background:rgba(255,255,255,.1)}
+.mk-rail i.on{background:var(--primary);box-shadow:0 0 12px rgba(31,163,163,.7)}
+.mk-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding:10px}
+.mk-chips{display:flex;gap:6px;flex:none}
+.mk-chips i{height:8px;width:34px;border-radius:999px;background:rgba(255,255,255,.1)}
+.mk-chips i:nth-child(1){width:44px;background:rgba(31,163,163,.45)}
+.mk-chips i:nth-child(2){background:rgba(255,111,97,.4)}
+.mk-grid{
+  flex:1;min-height:0;display:grid;gap:7px;
+  grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:1fr;
+}
+.mk-tile{position:relative;border-radius:7px;overflow:hidden;background:var(--g,#243B55);min-height:0}
+.mk-tile::after{
+  content:'';position:absolute;inset:0;margin:auto;width:0;height:0;
+  border-left:9px solid rgba(255,255,255,.85);
+  border-top:6px solid transparent;border-bottom:6px solid transparent;
+  transform:translateX(1px);filter:drop-shadow(0 2px 4px rgba(0,0,0,.5));
+}
+.g1{--g:linear-gradient(135deg,#1FA3A3,#0E5763)}
+.g2{--g:linear-gradient(135deg,#FF6F61,#A63E36)}
+.g3{--g:linear-gradient(135deg,#5DADE2,#255072)}
+.g4{--g:linear-gradient(135deg,#7FD4D4,#2A7C82)}
+.g5{--g:linear-gradient(135deg,#2E4660,#1A2B3D)}
+.g6{--g:linear-gradient(135deg,#F2B25C,#B5692E)}
+.g7{--g:linear-gradient(135deg,#8F7BEA,#483C86)}
+.g8{--g:linear-gradient(135deg,#48B37A,#1E6B48)}
+
+/* Phone mock content */
+.mk-p-head{display:flex;align-items:center;gap:6px;flex:none}
+.mk-lines{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.mk-lines i{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.2)}
+.mk-lines i:first-child{width:64%}
+.mk-lines i:last-child{width:40%;background:rgba(255,255,255,.1)}
+.mk-p-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1;min-height:0}
+.mk-p-grid .mk-tile{aspect-ratio:1 / 1;border-radius:6px}
+.mk-p-grid .mk-tile::after{
+  border-left-width:7px;border-top-width:5px;border-bottom-width:5px;
+}
+.mk-tabbar{
+  margin-top:auto;display:flex;justify-content:space-around;align-items:center;
+  padding-top:6px;border-top:1px solid rgba(255,255,255,.08);
+}
+.mk-tabbar i{width:13px;height:5px;border-radius:3px;background:rgba(255,255,255,.14)}
+.mk-tabbar i.on{background:var(--primary)}
+
+/* ============================================================
+   Features
+   ============================================================ */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.card{
+  position:relative;overflow:hidden;
+  padding:26px 24px;border:1px solid var(--border);border-radius:var(--radius);
+  background:linear-gradient(180deg,rgba(36,59,85,.5),rgba(26,43,61,.9));
+  transition:transform var(--ease),border-color var(--ease),box-shadow var(--ease),background var(--ease);
+}
+.card::before{
+  content:'';position:absolute;inset:0 0 auto;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(127,212,212,.55),transparent);
+  opacity:0;transition:opacity var(--ease);
+}
+.card:hover{
+  transform:translateY(-4px);
+  border-color:rgba(31,163,163,.55);
+  background:linear-gradient(180deg,rgba(36,59,85,.75),rgba(26,43,61,.95));
+  box-shadow:0 24px 44px -28px rgba(0,0,0,.95),0 0 0 1px rgba(31,163,163,.12);
+}
+.card:hover::before{opacity:1}
+.card-icon{
+  width:46px;height:46px;margin-bottom:16px;border-radius:14px;
+  display:grid;place-items:center;
+  color:var(--primary-light);background:rgba(31,163,163,.12);
+  border:1px solid rgba(31,163,163,.28);
+}
+.card:nth-child(even) .card-icon{
+  color:var(--coral);background:rgba(255,111,97,.1);border-color:rgba(255,111,97,.28);
+}
+.card-icon svg{width:22px;height:22px}
+.card h3{margin:0 0 8px;font-size:1.04rem;font-weight:600}
+.card p{margin:0;color:var(--muted);font-size:.92rem;line-height:1.6}
+body.is-ar .card p{line-height:1.75}
+
+/* ============================================================
+   Screenshots
+   ============================================================ */
+.shots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.shot{
+  margin:0;overflow:hidden;border:1px solid var(--border);border-radius:20px;
+  background:linear-gradient(180deg,#16273A,#121E2B);
+  transition:transform var(--ease),border-color var(--ease),box-shadow var(--ease);
+}
+.shot:hover{
+  transform:translateY(-4px);border-color:rgba(31,163,163,.45);
+  box-shadow:0 26px 50px -34px rgba(0,0,0,.95);
+}
+.shot-ui{
+  position:relative;height:266px;overflow:hidden;
+  display:flex;flex-direction:column;gap:10px;padding:16px;
+}
+.shot figcaption{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:13px 16px;border-top:1px solid var(--border-soft);
+  font-size:.85rem;font-weight:600;
+}
+.cap-tag{
+  padding:3px 9px;border-radius:999px;
+  font-size:.68rem;font-weight:600;color:var(--primary-light);
+  background:rgba(31,163,163,.12);border:1px solid rgba(31,163,163,.25);
+  white-space:nowrap;
+}
+.mini-avatar{
+  width:22px;height:22px;border-radius:50%;flex:none;
+  background:linear-gradient(135deg,var(--primary-light),var(--primary));
+  border:1px solid rgba(255,255,255,.18);
+}
+.mini-avatar.sm{width:18px;height:18px}
+.mini-avatar.warm{background:linear-gradient(135deg,#FFB3A9,var(--coral))}
+.mini-top{display:flex;align-items:center;gap:8px;flex:none}
+.mini-stack{display:flex;flex-direction:column;gap:5px;flex:1;min-width:0}
+.l{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.16)}
+.w30{width:30%}.w35{width:35%}.w40{width:40%}.w45{width:45%}.w50{width:50%}.w55{width:55%}.w60{width:60%}
+.mini-chips{display:flex;gap:6px;flex:none}
+.mini-chips i{height:9px;width:36px;border-radius:999px;background:rgba(255,255,255,.1)}
+.mini-chips i:first-child{width:42px;background:rgba(255,111,97,.4)}
+.mini-chips i:nth-child(2){background:rgba(31,163,163,.35)}
+.mini-grid{display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr);gap:7px;flex:1;min-height:0}
+.mini-tile{position:relative;border-radius:7px;overflow:hidden;background:var(--g,#243B55);min-height:0}
+.mini-lock{
+  width:16px;height:16px;flex:none;border-radius:50%;
+  border:1px solid rgba(31,163,163,.35);background:rgba(31,163,163,.16);
+  box-shadow:inset 0 0 0 3px rgba(16,24,32,.35);
+}
+.mini-tile::after{
+  content:'';position:absolute;inset:0;margin:auto;width:0;height:0;
+  border-left:7px solid rgba(255,255,255,.8);
+  border-top:5px solid transparent;border-bottom:5px solid transparent;
+  transform:translateX(1px);
+}
+.mini-tabbar{
+  display:flex;justify-content:space-around;align-items:center;
+  padding-top:8px;border-top:1px solid rgba(255,255,255,.07);flex:none;
+}
+.mini-tabbar i{width:22px;height:6px;border-radius:3px;background:rgba(255,255,255,.12)}
+.mini-tabbar i.on{background:var(--primary)}
+.mini-badge{
+  width:26px;height:26px;flex:none;border-radius:9px;display:grid;place-items:center;
+  color:var(--coral);background:rgba(255,111,97,.14);border:1px solid rgba(255,111,97,.3);
+}
+.mini-badge svg{width:13px;height:13px}
+.mini-pill{
+  width:48px;height:18px;flex:none;border-radius:999px;
+  background:rgba(31,163,163,.18);border:1px solid rgba(31,163,163,.3);
+}
+.pin-dots{display:flex;justify-content:center;gap:8px;padding:2px 0;flex:none}
+.pin-dots i{
+  width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+}
+.pin-dots i::after{content:'';width:6px;height:6px;border-radius:50%;background:var(--primary-light)}
+.mini-row{
+  display:flex;align-items:center;gap:9px;padding:8px;flex:none;
+  border-radius:10px;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.05);
+}
+.mini-row .mini-stack{gap:4px}
+.mini-progress{height:5px;margin-top:2px;border-radius:3px;overflow:hidden;background:rgba(255,255,255,.12)}
+.mini-progress i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--primary),var(--primary-light))}
+.mini-progress.coral i{background:linear-gradient(90deg,var(--coral),#FFB3A9)}
+.mini-toggle{
+  position:relative;width:24px;height:14px;flex:none;border-radius:999px;
+  background:rgba(255,255,255,.15);transition:background var(--ease);
+}
+.mini-toggle::after{
+  content:'';position:absolute;top:2px;inset-inline-start:2px;
+  width:10px;height:10px;border-radius:50%;background:#fff;
+  transition:inset-inline-start var(--ease);
+}
+.mini-toggle.on{background:var(--primary)}
+.mini-toggle.on::after{inset-inline-start:12px}
+.mini-row.server{padding:10px;background:rgba(31,163,163,.06);border-color:rgba(31,163,163,.16)}
+.mini-row.server .mini-badge{width:24px;height:24px}
+
+.shot-ui.tvshot{padding:0;gap:0}
+.tvshot .mk-top{height:30px;padding:0 12px}
+.tvshot .mk-rail{width:42px;gap:10px;padding:12px 0}
+.tvshot .mk-main{padding:12px;gap:9px}
+.tvshot .mk-chips i{height:9px}
+.tvshot .mk-tile{border-radius:8px}
+.tvshot .mk-tile::after{border-left-width:10px;border-top-width:7px;border-bottom-width:7px}
+
+/* ============================================================
+   How it works
+   ============================================================ */
+.steps{
+  position:relative;list-style:none;margin:0;padding:0;
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:30px;
+}
+.steps::before{
+  content:'';position:absolute;top:21px;inset-inline:6%;height:2px;
+  background:linear-gradient(90deg,rgba(31,163,163,0),rgba(31,163,163,.4) 18%,rgba(46,70,96,.9) 50%,rgba(31,163,163,.4) 82%,rgba(31,163,163,0));
+}
+.step{position:relative;z-index:1}
+.step-num{
+  width:44px;height:44px;margin-bottom:18px;border-radius:50%;
+  display:grid;place-items:center;
+  font-size:1rem;font-weight:700;color:var(--primary-light);
+  background:var(--surface);border:1px solid rgba(31,163,163,.5);
+  box-shadow:0 0 0 6px var(--bg),0 0 26px -6px rgba(31,163,163,.6);
+}
+.step-label{
+  display:block;margin-bottom:6px;
+  font-size:.72rem;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+  color:var(--coral);
+}
+body.is-ar .step-label{letter-spacing:0;text-transform:none;font-size:.8rem}
+.step h3{margin:0 0 8px;font-size:1.1rem;font-weight:600}
+.step p{margin:0;max-width:34ch;color:var(--muted);font-size:.93rem}
+body.is-ar .step p{max-width:38ch;line-height:1.75}
+
+/* ============================================================
+   Platforms
+   ============================================================ */
+.platforms{
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);
+  background:linear-gradient(180deg,rgba(26,43,61,.95),rgba(22,37,54,.95));
+  box-shadow:0 34px 70px -46px #000;
+}
+.platform{
+  display:flex;flex-direction:column;align-items:center;gap:12px;
+  padding:38px 26px 34px;text-align:center;
+  border-inline-end:1px solid var(--border-soft);
+  transition:background var(--ease);
+}
+.platform:last-child{border-inline-end:0}
+.platform:hover{background:rgba(36,59,85,.35)}
+.plat-icon{
+  width:56px;height:56px;margin-bottom:2px;border-radius:16px;
+  display:grid;place-items:center;
+  color:var(--primary-light);background:rgba(31,163,163,.1);
+  border:1px solid rgba(31,163,163,.25);
+}
+.plat-icon svg{width:28px;height:28px}
+.platform:nth-child(2) .plat-icon{
+  color:var(--coral);background:rgba(255,111,97,.1);border-color:rgba(255,111,97,.25);
+}
+.platform h3{margin:0;font-size:1.08rem;font-weight:600}
+.platform p{margin:0 0 6px;max-width:26ch;color:var(--muted);font-size:.9rem;line-height:1.6}
+body.is-ar .platform p{line-height:1.75;max-width:30ch}
+.plat-btn{width:100%;max-width:200px;margin-top:auto}
+.badge-soon{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  margin-top:auto;padding:12px 18px;min-height:46px;border-radius:999px;
+  font-size:.875rem;font-weight:600;color:var(--muted);
+  background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+}
+.badge-soon::before{
+  content:'';width:7px;height:7px;border-radius:50%;
+  background:rgba(255,255,255,.45);
+}
+.plat-note{font-size:.74rem;color:var(--muted-2);letter-spacing:.02em}
+
+/* ============================================================
+   FAQ
+   ============================================================ */
+.faq-wrap{max-width:860px;margin-inline:auto}
+.faq-list{display:flex;flex-direction:column;gap:12px}
+.faq-item{
+  overflow:hidden;border:1px solid var(--border);border-radius:var(--radius);
+  background:var(--surface);
+  transition:border-color var(--ease),background var(--ease);
+}
+.faq-item.open{
+  border-color:rgba(31,163,163,.45);
+  background:linear-gradient(180deg,rgba(36,59,85,.6),rgba(26,43,61,.92));
+}
+.faq-q{margin:0;font-size:1rem;font-weight:600;letter-spacing:0}
+.faq-btn{
+  width:100%;min-height:62px;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:18px 20px;border:0;background:none;cursor:pointer;
+  color:var(--text);font-family:inherit;font-size:1rem;font-weight:600;text-align:start;
+}
+.faq-btn:focus-visible{outline-offset:-3px;border-radius:12px}
+.faq-btn svg{width:20px;height:20px;flex:none;color:var(--primary-light);transition:transform .25s ease}
+.faq-item.open .faq-btn svg{transform:rotate(180deg)}
+.faq-body{
+  display:grid;grid-template-rows:0fr;
+  transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1);
+}
+.faq-item.open .faq-body{grid-template-rows:1fr}
+.faq-body-inner{overflow:hidden}
+.faq-answer{margin:0;padding:0 20px 20px;max-width:70ch;color:var(--muted);font-size:.95rem;line-height:1.7}
+body.is-ar .faq-answer{line-height:1.8}
+
+/* ============================================================
+   Footer
+   ============================================================ */
+.footer{padding:56px 0 26px;background:var(--bg);border-top:1px solid var(--border)}
+.footer-grid{
+  display:grid;grid-template-columns:1.4fr 1fr auto;gap:36px;align-items:start;
+  padding-bottom:34px;
+}
+.f-brand .brand{margin-bottom:12px}
+.f-brand p{margin:0;max-width:36ch;color:var(--muted);font-size:.92rem}
+.f-nav{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 24px;font-size:.9rem}
+.f-nav a{color:var(--muted);text-decoration:none;transition:color var(--ease)}
+.f-nav a:hover{color:#fff}
+.f-end{display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+.gh{
+  width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
+  color:var(--muted);border:1px solid var(--border);text-decoration:none;
+  transition:color var(--ease),border-color var(--ease),background var(--ease),transform var(--ease);
+}
+.gh:hover{color:#fff;border-color:var(--primary);background:rgba(31,163,163,.1);transform:translateY(-2px)}
+.gh svg{width:20px;height:20px}
+.mit{
+  padding:5px 10px;border-radius:999px;white-space:nowrap;
+  font-size:.72rem;color:var(--muted);border:1px solid var(--border);
+}
+.f-bottom{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding-top:22px;border-top:1px solid rgba(46,70,96,.5);
+  font-size:.82rem;color:var(--muted-2);
+}
+
+/* ============================================================
+   Responsive
+   ============================================================ */
+@media (max-width:1040px){
+  .nav-links{display:none}
+  .burger{display:flex}
+}
+@media (max-width:980px){
+  .hero{min-height:auto;padding-top:calc(var(--nav-h) + 56px);padding-bottom:72px}
+  .hero-grid{grid-template-columns:1fr;gap:44px;text-align:center}
+  .hero-copy{max-width:640px;margin-inline:auto}
+  .hero-cta,.hero-meta{justify-content:center}
+  .stage{max-width:480px}
+  .platforms{grid-template-columns:1fr}
+  .platform{border-inline-end:0;border-bottom:1px solid var(--border-soft);padding:30px 22px}
+  .platform:last-child{border-bottom:0}
+  .footer-grid{grid-template-columns:1fr;gap:26px;text-align:center}
+  .f-brand .brand{justify-content:center}
+  .f-brand p{margin-inline:auto}
+  .f-end{align-items:center}
+  .f-bottom{justify-content:center;text-align:center;flex-wrap:wrap}
+}
+@media (max-width:900px){
+  .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shots{grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+  .steps{grid-template-columns:1fr;gap:34px}
+  .steps::before{
+    top:10px;bottom:10px;height:auto;width:2px;
+    inset-inline-start:21px;inset-inline-end:auto;
+    background:linear-gradient(180deg,rgba(31,163,163,0),rgba(46,70,96,.9) 12%,rgba(46,70,96,.9) 88%,rgba(31,163,163,0));
+  }
+  .step{display:grid;grid-template-columns:44px 1fr;column-gap:18px;align-items:start}
+  .step-num{grid-column:1;grid-row:1 / span 3;margin-bottom:0}
+  .step-label,.step h3,.step p{grid-column:2}
+  .step p{max-width:none}
+}
+@media (max-width:600px){
+  .wrap{padding-inline:18px}
+  .nav-cta{display:none}
+  .cards{grid-template-columns:1fr}
+  .hero-title{font-size:clamp(2rem,8.6vw,2.6rem)}
+  body.is-ar .hero-title{font-size:clamp(1.85rem,8vw,2.35rem)}
+  .hero-cta{gap:10px}
+  .hero-cta .btn{flex:1 1 100%}
+  .stage{max-width:390px}
+  .float-chip{font-size:.65rem;padding:6px 9px}
+  .shot-ui{height:236px}
+  .faq-btn{padding:16px;font-size:.95rem}
+  .faq-answer{padding:0 16px 18px}
+  .platform{padding:28px 20px}
+  .footer{padding-top:44px}
+}
+@media (max-width:390px){
+  .brand{font-size:.98rem;gap:8px}
+  .brand-mark{width:26px;height:26px}
+  .nav-inner{gap:12px}
+  .nav-actions{gap:8px}
+  .lang button{padding:6px 8px;font-size:.74rem}
+  .lang-sep{display:none}
+  .eyebrow{font-size:.72rem;padding:6px 11px}
+  .scroll-cue{display:none}
+}
+@media (max-height:640px) and (min-width:981px){
+  .hero{min-height:auto;padding-top:calc(var(--nav-h) + 48px)}
+  .scroll-cue{display:none}
+}
+
+/* ============================================================
+   Reduced motion
+   ============================================================ */
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{
+    animation-duration:.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.001ms !important;
+  }
+  html.js .reveal{opacity:1;transform:none}
+  .phone,.float-chip{animation:none}
+}
+</style>
+
+<noscript><style>.reveal{opacity:1 !important;transform:none !important}</style></noscript>
+</head>
+
+<body id="top">
+<a class="skip-link" href="#main" data-en="Skip to content" data-ar="تخطَّ إلى المحتوى">Skip to content</a>
+
+<!-- ══════════════ NAVBAR ══════════════ -->
+<header class="nav" id="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="OsraTube">
+      <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <rect x="2.5" y="7" width="27" height="19" rx="5.5" fill="#FF6F61" fill-opacity=".14" stroke="#FF6F61" stroke-width="1.8"/>
+        <path d="M13.4 12.4 20.6 16.5l-7.2 4.1V12.4Z" fill="#FF6F61"/>
+        <path d="m12 3.2 4 3.6 4-3.6" stroke="#FF6F61" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span class="brand-name">OsraTube</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary" data-en-aria="Primary" data-ar-aria="التنقل الرئيسي">
+      <a href="#features" data-en="Features" data-ar="المميزات">Features</a>
+      <a href="#screenshots" data-en="Screenshots" data-ar="لقطات الشاشة">Screenshots</a>
+      <a href="#download" data-en="Download" data-ar="التحميل">Download</a>
+      <a href="#faq" data-en="FAQ" data-ar="الأسئلة">FAQ</a>
+    </nav>
+
+    <div class="nav-actions">
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-set-lang="en" aria-pressed="true">EN</button>
+        <span class="lang-sep" aria-hidden="true">|</span>
+        <button type="button" data-set-lang="ar" aria-pressed="false">عربي</button>
+      </div>
+      <a class="btn btn-coral btn-sm nav-cta" href="#download" data-en="Download" data-ar="تحميل">Download</a>
+      <button class="burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="drawer">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="scrim" id="scrim" aria-hidden="true"></div>
+
+<aside class="drawer" id="drawer" aria-label="Mobile navigation" aria-hidden="true" data-en-aria="Mobile navigation" data-ar-aria="قائمة التنقل">
+  <a class="d-link" href="#features" data-en="Features" data-ar="المميزات">Features</a>
+  <a class="d-link" href="#screenshots" data-en="Screenshots" data-ar="لقطات الشاشة">Screenshots</a>
+  <a class="d-link" href="#download" data-en="Download" data-ar="التحميل">Download</a>
+  <a class="d-link" href="#faq" data-en="FAQ" data-ar="الأسئلة">FAQ</a>
+  <a class="btn btn-coral" href="#download" data-en="Download OsraTube" data-ar="حمّل أسرة تيوب">Download OsraTube</a>
+  <div class="drawer-foot" data-en="Free · Open source · MIT License" data-ar="مجاني · مفتوح المصدر · رخصة MIT">Free · Open source · MIT License</div>
+</aside>
+
+<main id="main">
+
+  <!-- ══════════════ HERO ══════════════ -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="mesh" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="blob b3"></span>
+      <span class="grid-overlay"></span>
+    </div>
+
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <span class="eyebrow reveal">
+          <span class="dot" aria-hidden="true"></span>
+          <span data-en="Family-safe YouTube · Android · TV · Desktop" data-ar="يوتيوب آمن للعائلة · أندرويد · تلفاز · حاسوب">Family-safe YouTube · Android · TV · Desktop</span>
+        </span>
+
+        <h1 class="hero-title reveal" id="hero-title" style="--d:60ms"
+            data-en-html="YouTube — <span class='grad'>Curated,</span> <span class='grad-coral'>Safe,</span> and Yours."
+            data-ar-html="يوتيوب — <span class='grad'>منتقى،</span> <span class='grad-coral'>آمن،</span> ومصمَّم لعائلتك.">YouTube — <span class="grad">Curated,</span> <span class="grad-coral">Safe,</span> and Yours.</h1>
+
+        <p class="hero-sub reveal" style="--d:120ms"
+           data-en="OsraTube turns YouTube into a calm, child-safe space that you control. Approve the channels, set daily screen time, and let your kids explore — with a PIN-protected dashboard for everything else."
+           data-ar="يحوّل OsraTube يوتيوب إلى مساحة هادئة وآمنة لأطفالك، وأنت من يتحكّم بها. اعتمد القنوات، وحدّد وقت المشاهدة اليومي، ودع أطفالك يستكشفون — مع لوحة تحكّم محميّة برمز PIN لكل ما يتعلق بالإدارة.">OsraTube turns YouTube into a calm, child-safe space that you control. Approve the channels, set daily screen time, and let your kids explore — with a PIN-protected dashboard for everything else.</p>
+
+        <div class="hero-cta reveal" style="--d:180ms">
+          <a class="btn btn-coral btn-lg" href="#download-android">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/>
+              <path d="m7 11 5 5 5-5"/>
+              <path d="M4 20h16"/>
+            </svg>
+            <span data-en="Download for Android" data-ar="تحميل لأندرويد">Download for Android</span>
+          </a>
+          <a class="btn btn-outline btn-lg" href="#download-tv">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="13" rx="2.6"/>
+              <path d="M8 21h8M12 17.5V21"/>
+            </svg>
+            <span data-en="Download for TV" data-ar="تحميل للتلفاز">Download for TV</span>
+          </a>
+        </div>
+
+        <ul class="hero-meta reveal" style="--d:240ms">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>
+            <span data-en="No account needed" data-ar="بلا حساب">No account needed</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>
+            <span data-en="PIN-locked" data-ar="محمي برمز PIN">PIN-locked</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>
+            <span data-en="Open source" data-ar="مفتوح المصدر">Open source</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- Decorative app previews (replace with assets/screenshots/*.png when available) -->
+      <div class="stage reveal" style="--d:160ms" aria-hidden="true">
+        <div class="tv">
+          <div class="tv-screen">
+            <div class="mk-top">
+              <span class="mk-logo"></span>
+              <span class="mk-top-right"><i class="mk-avatar"></i><i class="mk-avatar"></i></span>
+            </div>
+            <div class="mk-body">
+              <div class="mk-rail"><i class="on"></i><i></i><i></i><i></i></div>
+              <div class="mk-main">
+                <div class="mk-chips"><i></i><i></i><i></i><i></i></div>
+                <div class="mk-grid">
+                  <span class="mk-tile g1"></span>
+                  <span class="mk-tile g2"></span>
+                  <span class="mk-tile g3"></span>
+                  <span class="mk-tile g4"></span>
+                  <span class="mk-tile g5"></span>
+                  <span class="mk-tile g6"></span>
+                  <span class="mk-tile g7"></span>
+                  <span class="mk-tile g8"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="mk-p-head">
+              <i class="mk-avatar lg"></i>
+              <span class="mk-lines"><i></i><i></i></span>
+            </div>
+            <div class="mk-chips"><i></i><i></i></div>
+            <div class="mk-p-grid">
+              <span class="mk-tile g3"></span>
+              <span class="mk-tile g1"></span>
+              <span class="mk-tile g6"></span>
+              <span class="mk-tile g4"></span>
+            </div>
+            <div class="mk-tabbar"><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+        </div>
+
+        <span class="float-chip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3 5 6v5.5c0 4.3 2.9 7.6 7 9.5 4.1-1.9 7-5.2 7-9.5V6l-7-3Z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span data-en="PIN protected" data-ar="محمي برمز PIN">PIN protected</span>
+        </span>
+      </div>
+    </div>
+
+    <a class="scroll-cue" href="#features" aria-label="Scroll to features" data-en-aria="Scroll to features" data-ar-aria="انتقل إلى المميزات">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+    </a>
+  </section>
+
+  <!-- ══════════════ FEATURES ══════════════ -->
+  <section class="section" id="features">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="Features" data-ar="المميزات">Features</span>
+        <h2 data-en="Everything a parent needs" data-ar="كل ما يحتاجه الوالد">Everything a parent needs</h2>
+        <p data-en="Six guardrails, one calm experience — built around how families actually watch."
+           data-ar="ستّ أدوات للحماية، وتجربة هادئة واحدة — مبنية على طريقة مشاهدة العائلات فعلياً.">Six guardrails, one calm experience — built around how families actually watch.</p>
+      </div>
+
+      <div class="cards">
+        <article class="card reveal" style="--d:0ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4.5" y="10.5" width="15" height="10" rx="2.6"/>
+              <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>
+              <circle cx="12" cy="15.5" r="1.2" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <h3 data-en="PIN Protection" data-ar="حماية برمز PIN">PIN Protection</h3>
+          <p data-en="Secure parent dashboard with a 4-digit PIN and a separate PIN for every child profile."
+             data-ar="لوحة تحكّم للوالدين محميّة برمز PIN من 4 أرقام، ورمز PIN مستقل لكل طفل.">Secure parent dashboard with a 4-digit PIN and a separate PIN for every child profile.</p>
+        </article>
+
+        <article class="card reveal" style="--d:70ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="13" rx="2.6"/>
+              <path d="M8 21h8M12 17.5V21"/>
+              <path d="m9 9 5 2.5L9 14V9Z"/>
+            </svg>
+          </div>
+          <h3 data-en="Android TV" data-ar="أندرويد تلفاز">Android TV</h3>
+          <p data-en="Leanback-ready and remote-friendly, with smooth D-pad navigation built for the living room."
+             data-ar="جاهز لـ Leanback ومريح لجهاز التحكّم، مع تنقّل سلس بأزرار D-pad مصمّم لغرفة المعيشة.">Leanback-ready and remote-friendly, with smooth D-pad navigation built for the living room.</p>
+        </article>
+
+        <article class="card reveal" style="--d:140ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5"/>
+              <path d="M12 7.5V12l3 2"/>
+            </svg>
+          </div>
+          <h3 data-en="Screen Time Limits" data-ar="حدود وقت المشاهدة">Screen Time Limits</h3>
+          <p data-en="Daily limits per child profile, with custom or preset time chips and a gentle end-of-time screen."
+             data-ar="حدود يومية لكل طفل، بفترات جاهزة أو مخصّصة، وشاشة نهاية وقت لطيفة.">Daily limits per child profile, with custom or preset time chips and a gentle end-of-time screen.</p>
+        </article>
+
+        <article class="card reveal" style="--d:0ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="6.5"/>
+              <path d="m20 20-4.2-4.2"/>
+            </svg>
+          </div>
+          <h3 data-en="Smart Search" data-ar="بحث ذكي">Smart Search</h3>
+          <p data-en="A local indexed search that only returns results from the channels you have approved."
+             data-ar="بحث محلي مفهرس لا يعرض إلا النتائج من القنوات التي اعتمدتها.">A local indexed search that only returns results from the channels you have approved.</p>
+        </article>
+
+        <article class="card reveal" style="--d:70ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="8" r="3.3"/>
+              <path d="M3.2 19.5a5.8 5.8 0 0 1 11.6 0"/>
+              <path d="M16.2 5.3a3.3 3.3 0 0 1 0 6"/>
+              <path d="M17.6 13.9a5.8 5.8 0 0 1 3.2 5.1"/>
+            </svg>
+          </div>
+          <h3 data-en="Multi-Profile" data-ar="ملفات متعددة">Multi-Profile</h3>
+          <p data-en="Unlimited child profiles, each with its own avatar, color, content set and unique PIN."
+             data-ar="ملفات أطفال غير محدودة، ولكل ملف صورته الرمزية ولونه ومحتواه ورمز PIN الخاص به.">Unlimited child profiles, each with its own avatar, color, content set and unique PIN.</p>
+        </article>
+
+        <article class="card reveal" style="--d:140ms">
+          <div class="card-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m3 3 18 18"/>
+              <path d="M8.6 15.4a5 5 0 0 1 6.8 0"/>
+              <path d="M5 12.2a10 10 0 0 1 3.4-2.1"/>
+              <path d="M2 8.8a15 15 0 0 1 4.4-2.7"/>
+              <path d="M22 8.8a15 15 0 0 0-9.5-3.3c-.7 0-1.4.1-2.1.2"/>
+              <circle cx="12" cy="19" r="1" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <h3 data-en="Offline Search" data-ar="بحث دون إنترنت">Offline Search</h3>
+          <p data-en="Channels are indexed locally, so children can search the approved library without internet."
+             data-ar="تُفهرس القنوات محلياً، فيستطيع الأطفال البحث في المكتبة المعتمدة دون إنترنت.">Channels are indexed locally, so children can search the approved library without internet.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ SCREENSHOTS ══════════════ -->
+  <section class="section tint" id="screenshots">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="Screenshots" data-ar="لقطات الشاشة">Screenshots</span>
+        <h2 data-en="Designed for small hands and big screens" data-ar="مصمَّم للأيدي الصغيرة والشاشات الكبيرة">Designed for small hands and big screens</h2>
+        <p data-en="A child home that shows only what you approved, a dashboard that stays behind a PIN, and a TV layout built for the remote."
+           data-ar="واجهة طفل لا تُظهر إلا ما وافقتم عليه، ولوحة والدين تبقى خلف رمز PIN، وتصميم تلفاز مصمّم لجهاز التحكّم.">A child home that shows only what you approved, a dashboard that stays behind a PIN, and a TV layout built for the remote.</p>
+      </div>
+
+      <div class="shots">
+        <!-- Replace each .shot-ui block with: <img src="assets/screenshots/child-home.png" alt=""> -->
+        <figure class="shot reveal" style="--d:0ms">
+          <div class="shot-ui" aria-hidden="true">
+            <div class="mini-top">
+              <i class="mini-avatar"></i>
+              <div class="mini-stack"><i class="l w50"></i><i class="l w35"></i></div>
+              <span class="mini-lock"></span>
+            </div>
+            <div class="mini-chips"><i></i><i></i><i></i></div>
+            <div class="mini-grid">
+              <span class="mini-tile g1"></span>
+              <span class="mini-tile g2"></span>
+              <span class="mini-tile g3"></span>
+              <span class="mini-tile g5"></span>
+              <span class="mini-tile g6"></span>
+              <span class="mini-tile g4"></span>
+            </div>
+            <div class="mini-tabbar"><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+          <figcaption>
+            <span data-en="Child home" data-ar="واجهة الطفل">Child home</span>
+            <span class="cap-tag" data-en="Approved only" data-ar="المعتمد فقط">Approved only</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot reveal" style="--d:80ms">
+          <div class="shot-ui" aria-hidden="true">
+            <div class="mini-top">
+              <span class="mini-badge">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2.2"/><path d="M8.2 10.5V8.4a3.8 3.8 0 0 1 7.6 0v2.1"/></svg>
+              </span>
+              <div class="mini-stack"><i class="l w45"></i></div>
+              <span class="mini-pill"></span>
+            </div>
+            <div class="pin-dots"><i></i><i></i><i></i><i></i></div>
+            <div class="mini-row">
+              <i class="mini-avatar sm"></i>
+              <div class="mini-stack"><i class="l w45"></i><span class="mini-progress"><i style="width:64%"></i></span></div>
+              <span class="mini-toggle on"></span>
+            </div>
+            <div class="mini-row">
+              <i class="mini-avatar sm warm"></i>
+              <div class="mini-stack"><i class="l w35"></i><span class="mini-progress coral"><i style="width:38%"></i></span></div>
+              <span class="mini-toggle on"></span>
+            </div>
+            <div class="mini-row server">
+              <span class="mini-badge">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4.5 12.5 4.5 4.5L19.5 6.5"/></svg>
+              </span>
+              <div class="mini-stack"><i class="l w40"></i><i class="l w60"></i></div>
+            </div>
+          </div>
+          <figcaption>
+            <span data-en="Parent dashboard" data-ar="لوحة الوالدين">Parent dashboard</span>
+            <span class="cap-tag" data-en="PIN-locked" data-ar="محميّة بـ PIN">PIN-locked</span>
+          </figcaption>
+        </figure>
+
+        <figure class="shot reveal" style="--d:160ms">
+          <div class="shot-ui tvshot" aria-hidden="true">
+            <div class="mk-top">
+              <span class="mk-logo"></span>
+              <span class="mk-top-right"><i class="mk-avatar"></i><i class="mk-avatar"></i></span>
+            </div>
+            <div class="mk-body">
+              <div class="mk-rail"><i class="on"></i><i></i><i></i><i></i></div>
+              <div class="mk-main">
+                <div class="mk-chips"><i></i><i></i><i></i></div>
+                <div class="mk-grid">
+                  <span class="mk-tile g2"></span>
+                  <span class="mk-tile g1"></span>
+                  <span class="mk-tile g7"></span>
+                  <span class="mk-tile g3"></span>
+                  <span class="mk-tile g8"></span>
+                  <span class="mk-tile g6"></span>
+                  <span class="mk-tile g4"></span>
+                  <span class="mk-tile g5"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <figcaption>
+            <span data-en="Android TV" data-ar="أندرويد تلفاز">Android TV</span>
+            <span class="cap-tag" data-en="D-pad ready" data-ar="جاهز لـ D-pad">D-pad ready</span>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ HOW IT WORKS ══════════════ -->
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="How it works" data-ar="كيف يعمل">How it works</span>
+        <h2 data-en="Three steps to a safer screen" data-ar="ثلاث خطوات لشاشة أكثر أماناً">Three steps to a safer screen</h2>
+        <p data-en="From install to the first video in minutes. Everything stays on your device."
+           data-ar="من التثبيت إلى أول فيديو في دقائق. وكل شيء يبقى على جهازك.">From install to the first video in minutes. Everything stays on your device.</p>
+      </div>
+
+      <ol class="steps">
+        <li class="step reveal" style="--d:0ms">
+          <span class="step-num" aria-hidden="true">1</span>
+          <span class="step-label" data-en="Step 1" data-ar="الخطوة 1">Step 1</span>
+          <h3 data-en="Set up your parent profile" data-ar="أنشئ ملف الوالدين">Set up your parent profile</h3>
+          <p data-en="Choose a 4-digit PIN and your language. This profile unlocks every management screen."
+             data-ar="اختر رمز PIN من 4 أرقام ولغة التطبيق. هذا الملف يفتح كل شاشات الإدارة.">Choose a 4-digit PIN and your language. This profile unlocks every management screen.</p>
+        </li>
+        <li class="step reveal" style="--d:90ms">
+          <span class="step-num" aria-hidden="true">2</span>
+          <span class="step-label" data-en="Step 2" data-ar="الخطوة 2">Step 2</span>
+          <h3 data-en="Add your children" data-ar="أضف أطفالك">Add your children</h3>
+          <p data-en="Give each child a name, an avatar and a daily screen-time limit — protected by their own PIN."
+             data-ar="امنح كل طفل اسماً وصورة رمزية وحدّاً يومياً لوقت المشاهدة — محمياً برمز PIN خاص به.">Give each child a name, an avatar and a daily screen-time limit — protected by their own PIN.</p>
+        </li>
+        <li class="step reveal" style="--d:180ms">
+          <span class="step-num" aria-hidden="true">3</span>
+          <span class="step-label" data-en="Step 3" data-ar="الخطوة 3">Step 3</span>
+          <h3 data-en="Approve channels" data-ar="اعتمد القنوات">Approve channels</h3>
+          <p data-en="Pick the channels you trust. Only those appear in the child view, and search stays inside them."
+             data-ar="اختر القنوات التي تثق بها. لا يظهر في واجهة الطفل سواها، ويبقى البحث داخلها فقط.">Pick the channels you trust. Only those appear in the child view, and search stays inside them.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- ══════════════ PLATFORMS / DOWNLOAD ══════════════ -->
+  <section class="section" id="download">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="Download" data-ar="التحميل">Download</span>
+        <h2 data-en="Get OsraTube" data-ar="احصل على أسرة تيوب">Get OsraTube</h2>
+        <p data-en="Free, open source, and yours to install — no store account required."
+           data-ar="مجاني ومفتوح المصدر وجاهز للتثبيت — دون حاجة إلى حساب في متجر.">Free, open source, and yours to install — no store account required.</p>
+      </div>
+
+      <div class="platforms">
+        <article class="platform reveal" id="download-android" style="--d:0ms">
+          <div class="plat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 9.5h10V17a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2V9.5Z"/>
+              <path d="M9 9.5a3 3 0 0 1 6 0"/>
+              <path d="m9.2 6.1-1-1.7M14.8 6.1l1-1.7"/>
+              <path d="M7 11.5H5a1 1 0 0 0-1 1V16M17 11.5h2a1 1 0 0 1 1 1V16"/>
+              <path d="M10 22v-3M14 22v-3"/>
+              <circle cx="10" cy="12.6" r=".8" fill="currentColor" stroke="none"/>
+              <circle cx="14" cy="12.6" r=".8" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <h3 data-en="Android Phone" data-ar="هاتف أندرويد">Android Phone</h3>
+          <p data-en="Sideload the APK directly — no Play Store account required."
+             data-ar="ثبّت ملف APK مباشرة — دون حاجة إلى حساب متجر Play.">Sideload the APK directly — no Play Store account required.</p>
+          <!-- TODO: replace with the direct APK asset once a release is published -->
+          <a class="btn btn-coral plat-btn" href="https://github.com/loriga/osratube/releases" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+            <span data-en="APK Download" data-ar="تحميل APK">APK Download</span>
+          </a>
+        </article>
+
+        <article class="platform reveal" id="download-tv" style="--d:90ms">
+          <div class="plat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="4.5" width="19" height="13" rx="2.6"/>
+              <path d="M8 21h8M12 17.5V21"/>
+              <path d="m9.5 9 5 2.5-5 2.5V9Z"/>
+            </svg>
+          </div>
+          <h3 data-en="Android TV" data-ar="أندرويد تلفاز">Android TV</h3>
+          <p data-en="A separate TV build with Leanback support and D-pad remote navigation."
+             data-ar="إصدار مخصّص للتلفاز بدعم Leanback وتنقّل بجهاز التحكّم D-pad.">A separate TV build with Leanback support and D-pad remote navigation.</p>
+          <!-- TODO: replace with the TV APK asset once a release is published -->
+          <a class="btn btn-coral plat-btn" href="https://github.com/loriga/osratube/releases" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+            <span data-en="APK Download" data-ar="تحميل APK">APK Download</span>
+          </a>
+        </article>
+
+        <article class="platform reveal" id="download-desktop" style="--d:180ms">
+          <div class="plat-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="3.5" width="19" height="13" rx="2.6"/>
+              <path d="M8 21h8M12 16.5V21"/>
+            </svg>
+          </div>
+          <h3 data-en="Desktop" data-ar="الحاسوب">Desktop</h3>
+          <p data-en="Windows, Linux and macOS builds with the same parent controls and profiles."
+             data-ar="إصدارات ويندوز ولينكس وماك مع أدوات التحكّم وملفات الأطفال نفسها.">Windows, Linux and macOS builds with the same parent controls and profiles.</p>
+          <span class="badge-soon" data-en="Coming Soon" data-ar="قريباً">Coming Soon</span>
+        </article>
+      </div>
+
+      <p class="dl-note reveal" style="text-align:center;margin:24px 0 0;color:var(--muted-2);font-size:.8rem"
+         data-en="Free · Open source · MIT License · No ads, no analytics"
+         data-ar="مجاني · مفتوح المصدر · رخصة MIT · بلا إعلانات أو تتبّع">Free · Open source · MIT License · No ads, no analytics</p>
+    </div>
+  </section>
+
+  <!-- ══════════════ FAQ ══════════════ -->
+  <section class="section" id="faq">
+    <div class="wrap faq-wrap">
+      <div class="sec-head reveal">
+        <span class="kicker" data-en="FAQ" data-ar="الأسئلة الشائعة">FAQ</span>
+        <h2 data-en="Questions parents ask" data-ar="أسئلة يطرحها الوالدون">Questions parents ask</h2>
+        <p data-en="Everything you need to know before you install."
+           data-ar="كل ما تحتاج معرفته قبل التثبيت.">Everything you need to know before you install.</p>
+      </div>
+
+      <div class="faq-list reveal">
+        <div class="faq-item open">
+          <h3 class="faq-q">
+            <button class="faq-btn" type="button" aria-expanded="true" aria-controls="faq-1">
+              <span data-en="Is OsraTube free?" data-ar="هل OsraTube مجاني؟">Is OsraTube free?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </h3>
+          <div class="faq-body" id="faq-1" role="region">
+            <div class="faq-body-inner">
+              <p class="faq-answer" data-en="Yes — completely free and open source under the MIT license. No subscriptions, no in-app purchases, no locked features."
+                 data-ar="نعم — مجاني تماماً ومفتوح المصدر برخصة MIT. بلا اشتراكات ولا مشتريات داخل التطبيق ولا ميزات مقفلة.">Yes — completely free and open source under the MIT license. No subscriptions, no in-app purchases, no locked features.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <h3 class="faq-q">
+            <button class="faq-btn" type="button" aria-expanded="false" aria-controls="faq-2">
+              <span data-en="Does it require a Google account?" data-ar="هل يحتاج إلى حساب Google؟">Does it require a Google account?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </h3>
+          <div class="faq-body" id="faq-2" role="region">
+            <div class="faq-body-inner">
+              <p class="faq-answer" data-en="No sign-in is required. OsraTube works with YouTube's public content, so there is no Google account linked to your child."
+                 data-ar="لا حاجة لتسجيل الدخول. يعمل OsraTube مع محتوى YouTube العام، فلا يوجد حساب Google مرتبط بطفلك.">No sign-in is required. OsraTube works with YouTube's public content, so there is no Google account linked to your child.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <h3 class="faq-q">
+            <button class="faq-btn" type="button" aria-expanded="false" aria-controls="faq-3">
+              <span data-en="Can children bypass the PIN?" data-ar="هل يمكن للأطفال تجاوز رمز PIN؟">Can children bypass the PIN?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </h3>
+          <div class="faq-body" id="faq-3" role="region">
+            <div class="faq-body-inner">
+              <p class="faq-answer" data-en="No. The parent PIN is required to open any management screen, and every child profile has its own PIN as well."
+                 data-ar="لا. رمز PIN الخاص بالوالدين مطلوب لفتح أي شاشة إدارة، ولكل ملف طفل رمز PIN خاص به أيضاً.">No. The parent PIN is required to open any management screen, and every child profile has its own PIN as well.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <h3 class="faq-q">
+            <button class="faq-btn" type="button" aria-expanded="false" aria-controls="faq-4">
+              <span data-en="Does it work offline?" data-ar="هل يعمل بدون إنترنت؟">Does it work offline?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </h3>
+          <div class="faq-body" id="faq-4" role="region">
+            <div class="faq-body-inner">
+              <p class="faq-answer" data-en="Channels are indexed locally, so children can search the approved library without a connection. Video playback still needs internet."
+                 data-ar="تُفهرس القنوات محلياً، فيمكن للأطفال البحث في المكتبة المعتمدة دون اتصال. أما تشغيل الفيديو فيحتاج إلى إنترنت.">Channels are indexed locally, so children can search the approved library without a connection. Video playback still needs internet.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="faq-item">
+          <h3 class="faq-q">
+            <button class="faq-btn" type="button" aria-expanded="false" aria-controls="faq-5">
+              <span data-en="Is Android TV supported?" data-ar="هل يدعم أندرويد تلفاز؟">Is Android TV supported?</span>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+          </h3>
+          <div class="faq-body" id="faq-5" role="region">
+            <div class="faq-body-inner">
+              <p class="faq-answer" data-en="Yes. A separate TV app is available with a remote-friendly interface, D-pad navigation and the same approved channels."
+                 data-ar="نعم. يتوفّر تطبيق تلفاز منفصل بواجهة مريحة لجهاز التحكّم وتنقّل D-pad ونفس القنوات المعتمدة.">Yes. A separate TV app is available with a remote-friendly interface, D-pad navigation and the same approved channels.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ══════════════ FOOTER ══════════════ -->
+<footer class="footer">
+  <div class="wrap footer-grid">
+    <div class="f-brand">
+      <a class="brand" href="#top" aria-label="OsraTube">
+        <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <rect x="2.5" y="7" width="27" height="19" rx="5.5" fill="#FF6F61" fill-opacity=".14" stroke="#FF6F61" stroke-width="1.8"/>
+          <path d="M13.4 12.4 20.6 16.5l-7.2 4.1V12.4Z" fill="#FF6F61"/>
+          <path d="m12 3.2 4 3.6 4-3.6" stroke="#FF6F61" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span class="brand-name">OsraTube</span>
+      </a>
+      <p data-en="YouTube. Safe. For Every Child." data-ar="يوتيوب. آمن. لكل طفل.">YouTube. Safe. For Every Child.</p>
+    </div>
+
+    <nav class="f-nav" aria-label="Footer" data-en-aria="Footer" data-ar-aria="تذييل الصفحة">
+      <a href="#features" data-en="Features" data-ar="المميزات">Features</a>
+      <a href="#screenshots" data-en="Screenshots" data-ar="لقطات الشاشة">Screenshots</a>
+      <a href="#download" data-en="Download" data-ar="التحميل">Download</a>
+      <a href="#faq" data-en="FAQ" data-ar="الأسئلة">FAQ</a>
+    </nav>
+
+    <div class="f-end">
+      <a class="gh" href="https://github.com/loriga/osratube" target="_blank" rel="noopener" aria-label="OsraTube on GitHub" data-en-aria="OsraTube on GitHub" data-ar-aria="OsraTube على GitHub">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.73.5.5 5.73.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.11.79-.25.79-.55v-2.1c-3.2.7-3.88-1.36-3.88-1.36-.53-1.34-1.3-1.7-1.3-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.79 2.73 1.27 3.4.97.1-.76.41-1.27.74-1.56-2.55-.29-5.23-1.28-5.23-5.7 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.59.23 2.76.12 3.05.74.81 1.18 1.84 1.18 3.1 0 4.43-2.69 5.4-5.25 5.69.42.36.79 1.08.79 2.18v3.23c0 .3.21.66.8.55A11.5 11.5 0 0 0 23.5 12C23.5 5.73 18.27.5 12 .5Z"/></svg>
+      </a>
+      <span class="mit" data-en="Open Source — MIT License" data-ar="مفتوح المصدر — رخصة MIT">Open Source — MIT License</span>
+    </div>
+  </div>
+
+  <div class="wrap f-bottom">
+    <span data-en="© 2026 OsraTube" data-ar="© 2026 أسرة تيوب">© 2026 OsraTube</span>
+    <span data-en="Built for families, with care." data-ar="صُنع للعائلات، بعناية.">Built for families, with care.</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var root = document.documentElement;
+  var body = document.body;
+  var nav = document.getElementById('nav');
+  var burger = document.getElementById('burger');
+  var drawer = document.getElementById('drawer');
+  var scrim = document.getElementById('scrim');
+  var langButtons = Array.prototype.slice.call(document.querySelectorAll('[data-set-lang]'));
+  var faqItems = Array.prototype.slice.call(document.querySelectorAll('.faq-item'));
+  var reveals = Array.prototype.slice.call(document.querySelectorAll('.reveal'));
+
+  var META = {
+    en: {
+      title: 'OsraTube — YouTube. Safe. For Every Child.',
+      desc: 'OsraTube is a family-safe YouTube experience for Android, Android TV and desktop. Approve channels, set screen-time limits and manage child profiles behind a PIN-protected parent dashboard.'
+    },
+    ar: {
+      title: 'أسرة تيوب — يوتيوب. آمن. لكل طفل.',
+      desc: 'أسرة تيوب تجربة يوتيوب آمنة للعائلة على أندرويد وأندرويد تلفاز والحاسوب. اعتمد القنوات، وحدّد وقت المشاهدة، وأدر ملفات الأطفال خلف لوحة تحكّم محميّة برمز PIN.'
+    }
+  };
+
+  var current = 'en';
+  var store = null;
+  try { store = window.localStorage; } catch (e) { store = null; }
+
+  function menuIsOpen() {
+    return drawer.classList.contains('open');
+  }
+
+  function updateMenuLabel() {
+    var ar = current === 'ar';
+    burger.setAttribute('aria-label', menuIsOpen()
+      ? (ar ? 'إغلاق القائمة' : 'Close menu')
+      : (ar ? 'فتح القائمة' : 'Open menu'));
+  }
+
+  function setMenu(open) {
+    drawer.classList.toggle('open', open);
+    scrim.classList.toggle('show', open);
+    burger.classList.toggle('open', open);
+    burger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    drawer.setAttribute('aria-hidden', open ? 'false' : 'true');
+    body.classList.toggle('menu-open', open);
+    updateMenuLabel();
+  }
+
+  function applyLang(lang) {
+    current = (lang === 'ar') ? 'ar' : 'en';
+    var ar = current === 'ar';
+
+    root.lang = current;
+    root.dir = ar ? 'rtl' : 'ltr';
+    body.classList.toggle('is-ar', ar);
+
+    // Text nodes
+    Array.prototype.forEach.call(document.querySelectorAll('[data-en]'), function (el) {
+      var value = ar ? el.getAttribute('data-ar') : el.getAttribute('data-en');
+      if (value !== null) el.textContent = value;
+    });
+
+    // Nodes that need inline markup
+    Array.prototype.forEach.call(document.querySelectorAll('[data-en-html]'), function (el) {
+      var value = ar ? el.getAttribute('data-ar-html') : el.getAttribute('data-en-html');
+      if (value !== null) el.innerHTML = value;
+    });
+
+    // Accessible labels
+    Array.prototype.forEach.call(document.querySelectorAll('[data-en-aria]'), function (el) {
+      var value = ar ? el.getAttribute('data-ar-aria') : el.getAttribute('data-en-aria');
+      if (value !== null) el.setAttribute('aria-label', value);
+    });
+
+    var group = document.querySelector('.lang');
+    if (group) group.setAttribute('aria-label', ar ? 'اللغة' : 'Language');
+
+    langButtons.forEach(function (btn) {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-lang') === current));
+    });
+
+    var meta = META[current];
+    document.title = meta.title;
+    [
+      ['meta[name="description"]', meta.desc],
+      ['meta[property="og:title"]', meta.title],
+      ['meta[property="og:description"]', meta.desc],
+      ['meta[name="twitter:title"]', meta.title],
+      ['meta[name="twitter:description"]', meta.desc]
+    ].forEach(function (pair) {
+      var el = document.querySelector(pair[0]);
+      if (el) el.setAttribute('content', pair[1]);
+    });
+
+    if (store) {
+      try { store.setItem('osratube-lang', current); } catch (e) {}
+    }
+
+    updateMenuLabel();
+  }
+
+  /* ---- Language ---- */
+  var saved = null;
+  try { saved = store && store.getItem('osratube-lang'); } catch (e) { saved = null; }
+  var browserLang = (navigator.language || 'en').toLowerCase();
+  var initial = saved || (browserLang.indexOf('ar') === 0 ? 'ar' : 'en');
+  applyLang(initial);
+
+  langButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyLang(btn.getAttribute('data-set-lang'));
+    });
+  });
+
+  /* ---- Mobile drawer ---- */
+  burger.addEventListener('click', function () {
+    setMenu(!menuIsOpen());
+  });
+  scrim.addEventListener('click', function () {
+    setMenu(false);
+  });
+  Array.prototype.forEach.call(drawer.querySelectorAll('a'), function (link) {
+    link.addEventListener('click', function () { setMenu(false); });
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && menuIsOpen()) {
+      setMenu(false);
+      burger.focus();
+    }
+  });
+  window.addEventListener('resize', function () {
+    if (window.innerWidth > 1040 && menuIsOpen()) setMenu(false);
+  });
+
+  /* ---- Navbar state ---- */
+  function onScroll() {
+    nav.classList.toggle('scrolled', window.scrollY > 10);
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  /* ---- FAQ accordion ---- */
+  faqItems.forEach(function (item) {
+    var btn = item.querySelector('.faq-btn');
+    btn.addEventListener('click', function () {
+      var wasOpen = item.classList.contains('open');
+      faqItems.forEach(function (other) {
+        other.classList.remove('open');
+        var b = other.querySelector('.faq-btn');
+        if (b) b.setAttribute('aria-expanded', 'false');
+      });
+      if (!wasOpen) {
+        item.classList.add('open');
+        btn.setAttribute('aria-expanded', 'true');
+      }
+    });
+  });
+
+  /* ---- Scroll reveal ---- */
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  if ('IntersectionObserver' in window && !reduceMotion) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+
+    reveals.forEach(function (el) { io.observe(el); });
+  } else {
+    reveals.forEach(function (el) { el.classList.add('in'); });
+  }
+})();
+</script>
+</body>
+</html>

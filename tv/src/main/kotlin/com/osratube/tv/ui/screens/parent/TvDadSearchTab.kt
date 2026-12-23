@@ -43,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -237,6 +238,15 @@ fun TvDadSearchTab(
                             DadVideoRowItem(
                                 video = video,
                                 onPlay = { onPlayVideo(video.toTvVideo()) },
+                                onApproveChannel = {
+                                    channelToApprove = SearchChannel(
+                                        name = video.channelName,
+                                        channelUrl = video.channelUrl,
+                                        thumbnailUrl = "",
+                                        subscriberCount = 0L,
+                                        videoCount = 0L,
+                                    )
+                                },
                                 onBlock = { videoToBlock = video },
                             )
                         }
@@ -479,6 +489,7 @@ private fun DadChannelCard(
 private fun DadVideoRowItem(
     video: SearchVideo,
     onPlay: () -> Unit,
+    onApproveChannel: () -> Unit,
     onBlock: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -529,14 +540,38 @@ private fun DadVideoRowItem(
                 )
             }
 
-            TvPrimaryButton(onClick = onPlay) {
-                Text(stringResource(R.string.parent_play_video))
+            TvPrimaryButton(
+                onClick = onPlay,
+                modifier = Modifier.height(36.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_play),
+                    contentDescription = stringResource(R.string.parent_play_video),
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
-            TvSecondaryButton(onClick = onBlock) {
+            TvSecondaryButton(
+                onClick = onApproveChannel,
+                modifier = Modifier.height(36.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.btn_approve_channel),
+                    color = TvPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+
+            TvSecondaryButton(
+                onClick = onBlock,
+                modifier = Modifier.height(36.dp),
+            ) {
                 Text(
                     text = stringResource(R.string.parent_block_video),
                     color = TvFocusCoral,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                 )
             }
         }

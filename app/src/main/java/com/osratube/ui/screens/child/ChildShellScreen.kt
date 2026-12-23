@@ -51,6 +51,7 @@ fun ChildShellScreen(
 
                 ChildTab.SEARCH -> ChildSearchScreen(
                     channelDao = channelDao,
+                    videoLibraryDao = videoLibraryDao,
                     activeProfile = activeProfile,
                     onVideoClick = onVideoClick,
                     onOpenChannel = onOpenChannel

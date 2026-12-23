@@ -286,6 +286,7 @@ private fun DesktopRoot(services: DesktopServices) {
                         feedStore = feedStore,
                         feedCoordinator = feedCoordinator,
                         channelRepository = channelRepository,
+                        videoLibraryDao = services.database.videoLibraryDao(),
                         onPlayVideo = { playingVideo = it },
                         onSwitchProfile = {
                             activeProfile = null

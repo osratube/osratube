@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -25,6 +28,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +55,7 @@ import com.osratube.ui.screens.parent.childdetails.dialogs.CustomTimeLimitDialog
 import com.osratube.ui.screens.parent.childdetails.dialogs.SetProfilePasswordDialog
 import com.osratube.ui.theme.BgWhite
 import com.osratube.ui.theme.DividerNeutral
+import com.osratube.ui.theme.ErrorRed
 import com.osratube.ui.theme.TealPrimary
 import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
@@ -70,6 +75,7 @@ fun TimeSafetyTab(
 
     var showCustomLimitDialog by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
+    var showRemovePasswordDialog by remember { mutableStateOf(false) }
 
     val limitActive = child.timeLimitEnabled && child.dailyLimitMinutes > 0
     val presetMinutes = listOf(30, 60, 120)
@@ -348,16 +354,7 @@ fun TimeSafetyTab(
                             if (enabled) {
                                 showPasswordDialog = true
                             } else {
-                                scope.launch(Dispatchers.IO) {
-                                    channelDao.updateProfilePassword(child.id, false, null, null)
-                                    withContext(Dispatchers.Main) {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.password_removed),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
-                                }
+                                showRemovePasswordDialog = true
                             }
                         },
                         colors = tealSwitchColors()
@@ -425,6 +422,39 @@ fun TimeSafetyTab(
                             Toast.LENGTH_SHORT
                         ).show()
                     }
+                }
+            }
+        )
+    }
+
+    if (showRemovePasswordDialog) {
+        AlertDialog(
+            onDismissRequest = { showRemovePasswordDialog = false },
+            title = { Text(stringResource(id = R.string.dialog_remove_password_title)) },
+            text = { Text(stringResource(id = R.string.dialog_remove_password_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRemovePasswordDialog = false
+                        scope.launch(Dispatchers.IO) {
+                            channelDao.updateProfilePassword(child.id, false, null, null)
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.password_removed),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) {
+                    Text(stringResource(id = R.string.btn_remove))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRemovePasswordDialog = false }) {
+                    Text(stringResource(id = R.string.cancel))
                 }
             }
         )

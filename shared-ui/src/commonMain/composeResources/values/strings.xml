@@ -127,6 +127,8 @@
     <string name="search_action">Search</string>
     <string name="search_no_results">No results.</string>
     <string name="search_failed">Search failed. Try again.</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_searching_online">Searching online…</string>
     <string name="select_child">Approve for</string>
     <string name="approve_channel">Approve</string>
     <string name="approved_channel">Approved</string>

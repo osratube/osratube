@@ -385,6 +385,51 @@ fun ApproveChannelsScreen(
                                             text = {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                                     Icon(
+                                                        painter = painterResource(id = R.drawable.ic_child),
+                                                        contentDescription = null,
+                                                        tint = TealPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = stringResource(id = R.string.btn_approve_channel),
+                                                        color = TealPrimary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                val target = currentTargetChild ?: return@DropdownMenuItem
+                                                scope.launch(Dispatchers.IO) {
+                                                    val channelKey = resolveChannelKey(
+                                                        channelId = item.channelUrl,
+                                                        channelUrl = item.channelUrl
+                                                    )
+                                                    channelDao.insertChannel(
+                                                        AllowedChannel(
+                                                            profileId = target.id,
+                                                            channelId = item.channelUrl,
+                                                            channelName = item.channelName,
+                                                            channelUrl = item.channelUrl,
+                                                            thumbnailUrl = item.channelAvatarUrl.ifBlank { item.thumbnailUrl },
+                                                            channelKey = channelKey
+                                                        )
+                                                    )
+                                                    ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
+                                                    withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            context.getString(R.string.toast_channel_approved, item.channelName, target.name),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
                                                         painter = painterResource(id = R.drawable.ic_close),
                                                         contentDescription = null,
                                                         tint = ErrorRed,

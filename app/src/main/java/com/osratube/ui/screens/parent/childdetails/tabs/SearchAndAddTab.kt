@@ -268,10 +268,27 @@ fun SearchAndAddTab(
                             )
                         }
                         items(videoResults, key = { "vid_${it.videoUrl}" }) { video ->
+                            val isApproved = approvedChannels.any { ch ->
+                                ch.channelUrl.contains(video.channelUrl) || ch.channelName == video.channelName
+                            }
+                            val isPending = video.channelUrl in pendingApprovals
                             VideoResultRow(
                                 item = video,
                                 isBlocked = blockedVideos.any { it.videoId == video.videoId },
-                                onBlock = { title -> blockVideo(video, title) }
+                                isChannelApproved = isApproved,
+                                isChannelPending = isPending,
+                                onBlock = { title -> blockVideo(video, title) },
+                                onApproveChannel = {
+                                    approveChannel(
+                                        SearchChannel(
+                                            channelUrl = video.channelUrl,
+                                            name = video.channelName,
+                                            thumbnailUrl = video.channelAvatarUrl.ifBlank { video.thumbnailUrl },
+                                            subscriberCount = 0L,
+                                            videoCount = 0L
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
@@ -348,7 +365,10 @@ private fun ChannelResultRow(
 private fun VideoResultRow(
     item: SearchVideo,
     isBlocked: Boolean,
-    onBlock: (String) -> Unit
+    isChannelApproved: Boolean,
+    isChannelPending: Boolean,
+    onBlock: (String) -> Unit,
+    onApproveChannel: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -399,6 +419,23 @@ private fun VideoResultRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        if (isChannelApproved) {
+            PillButton(
+                text = stringResource(id = R.string.btn_approved),
+                onClick = {},
+                style = PillButtonStyle.Soft,
+                enabled = false
+            )
+        } else {
+            PillButton(
+                text = stringResource(id = R.string.btn_approve_channel),
+                onClick = onApproveChannel,
+                enabled = !isChannelPending
+            )
         }
 
         Box {

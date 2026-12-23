@@ -5,8 +5,11 @@ import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.ChannelVideo
+import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.local.WatchHistoryDao
+import com.osratube.data.model.FeedCardItem
 import kotlinx.coroutines.flow.Flow
 
 data class FeedChannel(
@@ -19,10 +22,20 @@ data class FeedChannel(
     val cachedVideoCount: Long
 )
 
+data class ChildHomeSnapshot(
+    val continueWatching: List<WatchHistory>,
+    val channels: List<FeedChannel>,
+    val newVideosPage: FeedPage,
+    val channelShelves: List<Pair<FeedChannel, List<FeedCardItem>>>,
+    val discoverVideos: List<FeedCardItem>
+)
+
 interface ChildFeedStore {
     suspend fun backfillChannelKeys(profileId: String)
     suspend fun getChannels(profileId: String): List<FeedChannel>
     fun observeFeed(profileId: String): Flow<List<ChannelVideo>>
+    suspend fun loadHomeSnapshot(profileId: String): ChildHomeSnapshot
+    suspend fun loadMoreNewVideos(profileId: String, cursor: FeedCursor?): FeedPage
     suspend fun refreshChannel(channel: FeedChannel): PageToken?
     suspend fun loadMore(channel: FeedChannel, source: PageToken): PageToken?
 }
@@ -30,7 +43,8 @@ interface ChildFeedStore {
 class RoomChildFeedStore(
     private val channelDao: ChannelDao,
     private val videoLibraryDao: VideoLibraryDao,
-    private val channelRepository: ChannelScreenRepository
+    private val channelRepository: ChannelScreenRepository,
+    private val watchHistoryDao: WatchHistoryDao? = null
 ) : ChildFeedStore {
 
     override suspend fun backfillChannelKeys(profileId: String) {
@@ -62,6 +76,43 @@ class RoomChildFeedStore(
 
     override fun observeFeed(profileId: String): Flow<List<ChannelVideo>> {
         return videoLibraryDao.observeFeed(profileId)
+    }
+
+    override suspend fun loadHomeSnapshot(profileId: String): ChildHomeSnapshot {
+        val channels = getChannels(profileId)
+        val continueWatching = watchHistoryDao?.getContinueWatching(profileId, limit = 10).orEmpty()
+        val firstBatchCandidates = videoLibraryDao.getFeedCandidates(
+            profileId = profileId,
+            cursorPublishedAt = null,
+            cursorCachedAt = null,
+            cursorVideoId = null,
+            limit = 40
+        )
+        val newVideosPage = FeedInterleaver.interleave(firstBatchCandidates, targetCount = 20, maxPerChannel = 2)
+        val channelShelves = channels.take(2).mapNotNull { channel ->
+            val shelfVideos = videoLibraryDao.getChannelVideosShelf(profileId, channel.channelKey, limit = 10)
+            if (shelfVideos.isNotEmpty()) channel to shelfVideos else null
+        }
+        val discoverVideos = videoLibraryDao.getDiscoverVideos(profileId, limit = 15)
+
+        return ChildHomeSnapshot(
+            continueWatching = continueWatching,
+            channels = channels,
+            newVideosPage = newVideosPage,
+            channelShelves = channelShelves,
+            discoverVideos = discoverVideos
+        )
+    }
+
+    override suspend fun loadMoreNewVideos(profileId: String, cursor: FeedCursor?): FeedPage {
+        val candidates = videoLibraryDao.getFeedCandidates(
+            profileId = profileId,
+            cursorPublishedAt = cursor?.publishedAtEpochMs,
+            cursorCachedAt = cursor?.cachedAt,
+            cursorVideoId = cursor?.videoId,
+            limit = 40
+        )
+        return FeedInterleaver.interleave(candidates, targetCount = 20, maxPerChannel = 2)
     }
 
     override suspend fun refreshChannel(channel: FeedChannel): PageToken? {

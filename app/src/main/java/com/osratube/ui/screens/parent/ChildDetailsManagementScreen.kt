@@ -107,6 +107,7 @@ fun ChildDetailsManagementScreen(
             when (selectedTab) {
                 0 -> ApprovedChannelsTab(
                     channels = approvedChannels,
+                    videoLibraryDao = AppDatabase.getDatabase(context).videoLibraryDao(),
                     onRemove = { channel ->
                         scope.launch(Dispatchers.IO) {
                             val database = AppDatabase.getDatabase(context)

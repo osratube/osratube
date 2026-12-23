@@ -50,6 +50,9 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.AllowedChannel
+import com.osratube.data.entity.ChannelVideo
+import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.repository.LocalSearchEngine
 import com.osratube.sharedui.components.NetworkImage
 import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
 import com.osratube.sharedui.layout.OsraWindowSizeClass
@@ -71,19 +74,51 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ChildSearchScreen(
+    profileId: String = "",
     approvedChannels: List<AllowedChannel>,
     blockedVideoIds: Set<String>,
     extractor: VideoExtractor,
+    videoLibraryDao: VideoLibraryDao? = null,
     onOpenChannel: (ChannelTarget) -> Unit,
     onPlayVideo: (PlayableVideo) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val compact = LocalOsraWindowSizeClass.current == OsraWindowSizeClass.Compact
+    val localSearchEngine = remember(videoLibraryDao) { videoLibraryDao?.let { LocalSearchEngine(it) } }
+
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<SearchVideo>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
+    var onlineSearchPerformed by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
+
+    fun searchOnline() {
+        val clean = query.trim()
+        if (clean.isBlank() || isSearchingOnline) return
+        isSearchingOnline = true
+        onlineSearchPerformed = true
+        scope.launch {
+            try {
+                val info = withContext(Dispatchers.Default) {
+                    extractor.search(clean)
+                }
+                val onlineVideos = info.videos
+                    .filterNot { it.isShort || it.videoUrl.contains("/shorts/") }
+                    .filterNot { it.videoId in blockedVideoIds }
+                    .filter { video ->
+                        approvedChannels.any { it.matches(video.channelUrl) }
+                    }
+                    .distinctBy { it.videoUrl }
+                val currentIds = results.map { it.videoId }.toSet()
+                results = results + onlineVideos.filterNot { it.videoId in currentIds }
+            } catch (_: Exception) {
+            } finally {
+                isSearchingOnline = false
+            }
+        }
+    }
 
     fun search() {
         val clean = query.trim()
@@ -91,18 +126,30 @@ fun ChildSearchScreen(
         isSearching = true
         hasSearched = true
         failed = false
+        onlineSearchPerformed = false
         scope.launch {
             try {
-                val info = withContext(Dispatchers.Default) {
-                    extractor.search(clean)
-                }
-                results = info.videos
-                    .filterNot { it.isShort }
-                    .filterNot { it.videoId in blockedVideoIds }
-                    .filter { video ->
-                        approvedChannels.any { it.matches(video.channelUrl) }
+                if (localSearchEngine != null && profileId.isNotBlank()) {
+                    val localMatches = withContext(Dispatchers.Default) {
+                        localSearchEngine.search(profileId = profileId, rawQuery = clean)
                     }
-                    .distinctBy { it.videoUrl }
+                    val avatars = approvedChannels.associate { it.channelKey to it.thumbnailUrl }
+                    results = localMatches.map { cv ->
+                        cv.toSearchVideo(avatars[cv.channelKey].orEmpty())
+                    }
+                } else {
+                    val info = withContext(Dispatchers.Default) {
+                        extractor.search(clean)
+                    }
+                    results = info.videos
+                        .filterNot { it.isShort || it.videoUrl.contains("/shorts/") }
+                        .filterNot { it.videoId in blockedVideoIds }
+                        .filter { video ->
+                            approvedChannels.any { it.matches(video.channelUrl) }
+                        }
+                        .distinctBy { it.videoUrl }
+                    onlineSearchPerformed = true
+                }
             } catch (_: Exception) {
                 results = emptyList()
                 failed = true
@@ -159,15 +206,35 @@ fun ChildSearchScreen(
                     }
                 }
 
-                hasSearched && results.isEmpty() -> Box(
+                hasSearched && results.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
                         text = stringResource(Res.string.search_no_results),
                         fontSize = 13.sp,
                         color = TextMuted
                     )
+                    if (!onlineSearchPerformed) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Button(
+                            onClick = ::searchOnline,
+                            enabled = !isSearchingOnline
+                        ) {
+                            if (isSearchingOnline) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = BgWhite
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(stringResource(Res.string.search_searching_online))
+                            } else {
+                                Text(stringResource(Res.string.search_online))
+                            }
+                        }
+                    }
                 }
 
                 results.isEmpty() -> Box(
@@ -181,25 +248,52 @@ fun ChildSearchScreen(
                     )
                 }
 
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 300.dp),
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    items(results, key = { it.videoUrl }) { video ->
-                        ChildSearchVideoCard(
-                            video = video,
-                            onClick = { onPlayVideo(video.toPlayableVideo()) },
-                            onChannelClick = {
-                                onOpenChannel(
-                                    ChannelTarget(
-                                        channelUrl = video.channelUrl,
-                                        channelName = video.channelName
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 300.dp),
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        items(results, key = { it.videoUrl }) { video ->
+                            ChildSearchVideoCard(
+                                video = video,
+                                onClick = { onPlayVideo(video.toPlayableVideo()) },
+                                onChannelClick = {
+                                    onOpenChannel(
+                                        ChannelTarget(
+                                            channelUrl = video.channelUrl,
+                                            channelName = video.channelName
+                                        )
                                     )
-                                )
+                                }
+                            )
+                        }
+                    }
+
+                    if (!onlineSearchPerformed) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Button(
+                                onClick = ::searchOnline,
+                                enabled = !isSearchingOnline
+                            ) {
+                                if (isSearchingOnline) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = BgWhite
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(stringResource(Res.string.search_searching_online))
+                                } else {
+                                    Text(stringResource(Res.string.search_online))
+                                }
                             }
-                        )
+                        }
                     }
                 }
             }
@@ -341,3 +435,18 @@ private fun AllowedChannel.matches(channelUrl: String): Boolean {
     }
     return normalizeChannelUrl(channelUrl) == normalizeChannelUrl(this.channelUrl)
 }
+
+private fun ChannelVideo.toSearchVideo(avatarUrl: String = ""): SearchVideo = SearchVideo(
+    videoId = videoId,
+    videoUrl = videoUrl,
+    title = title,
+    channelName = channelName,
+    channelUrl = channelUrl,
+    channelAvatarUrl = avatarUrl,
+    thumbnailUrl = thumbnailUrl.ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" },
+    durationSeconds = durationSeconds,
+    uploadDateText = uploadDateText,
+    viewCount = viewCount,
+    publishedAtEpochMs = publishedAtEpochMs,
+    isShort = false
+)

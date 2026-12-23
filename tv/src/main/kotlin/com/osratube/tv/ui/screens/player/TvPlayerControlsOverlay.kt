@@ -110,7 +110,7 @@ fun TvPlayerControlsOverlay(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onToggleRepeat: () -> Unit,
-    onToggleLike: () -> Unit,
+    onToggleLike: (() -> Unit)? = null,
     onOpenQuality: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDescription: () -> Unit,
@@ -465,15 +465,17 @@ fun TvPlayerControlsOverlay(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TvPlayerIconButton(
-                            iconRes = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
-                            contentDescription = stringResource(R.string.player_like),
-                            isActive = isLiked,
-                            modifier = Modifier
-                                .focusRequester(likeFr)
-                                .onFocusChanged { if (it.isFocused) lastFocusedFr = likeFr },
-                            onClick = { onUserInteraction(); onToggleLike() },
-                        )
+                        if (onToggleLike != null) {
+                            TvPlayerIconButton(
+                                iconRes = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+                                contentDescription = stringResource(R.string.player_like),
+                                isActive = isLiked,
+                                modifier = Modifier
+                                    .focusRequester(likeFr)
+                                    .onFocusChanged { if (it.isFocused) lastFocusedFr = likeFr },
+                                onClick = { onUserInteraction(); onToggleLike() },
+                            )
+                        }
                         TvPlayerAvatarButton(
                             preset = channelAvatarPreset,
                             fallback = channelName.take(1),

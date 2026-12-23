@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#101820"/>
+      <stop offset="1" stop-color="#0B131A"/>
+    </linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF8E83"/>
+      <stop offset="1" stop-color="#FF6F61"/>
+    </linearGradient>
+    <linearGradient id="headline" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7FD4D4"/>
+      <stop offset=".55" stop-color="#1FA3A3"/>
+      <stop offset="1" stop-color="#FF6F61"/>
+    </linearGradient>
+    <linearGradient id="teal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1FA3A3"/>
+      <stop offset="1" stop-color="#0E5763"/>
+    </linearGradient>
+    <linearGradient id="teal2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7FD4D4"/>
+      <stop offset="1" stop-color="#2A7C82"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5DADE2"/>
+      <stop offset="1" stop-color="#255072"/>
+    </linearGradient>
+    <linearGradient id="coralTile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF6F61"/>
+      <stop offset="1" stop-color="#A63E36"/>
+    </linearGradient>
+    <radialGradient id="glowTeal" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#1FA3A3" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#1FA3A3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowCoral" cx=".5" cy=".5" r=".5">
+      <stop offset="0" stop-color="#FF6F61" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#FF6F61" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="64" height="64" patternUnits="userSpaceOnUse">
+      <path d="M64 0H0v64" fill="none" stroke="#ffffff" stroke-opacity=".045" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <circle cx="150" cy="40" r="420" fill="url(#glowTeal)"/>
+  <circle cx="1090" cy="120" r="360" fill="url(#glowCoral)"/>
+  <circle cx="700" cy="640" r="420" fill="url(#glowTeal)" opacity=".55"/>
+
+  <!-- Brand -->
+  <circle cx="100" cy="84" r="27" fill="url(#coral)"/>
+  <path d="M94 72.5 115 84l-21 11.5Z" fill="#ffffff"/>
+  <text x="146" y="96" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="30" font-weight="700" fill="#FFFFFF" letter-spacing="-0.5">OsraTube</text>
+
+  <!-- Eyebrow -->
+  <rect x="72" y="140" width="316" height="38" rx="19" fill="#1A2B3D" fill-opacity=".7" stroke="#2E4660"/>
+  <circle cx="96" cy="159" r="5" fill="#FF6F61"/>
+  <text x="112" y="165" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="17" fill="#C9D6E2">Family-safe YouTube for kids</text>
+
+  <!-- Headline -->
+  <text x="70" y="252" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="62" font-weight="700" fill="#FFFFFF" letter-spacing="-1.8">YouTube. Safe.</text>
+  <text x="70" y="324" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="62" font-weight="700" fill="url(#headline)" letter-spacing="-1.8">For Every Child.</text>
+
+  <!-- Subtitle -->
+  <text x="72" y="382" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="21" fill="#A9B8C7">Approve channels, set daily screen time and manage child</text>
+  <text x="72" y="412" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="21" fill="#A9B8C7">profiles — all behind a PIN-protected parent dashboard.</text>
+
+  <!-- Platform chips -->
+  <g font-family="Cantarell, DejaVu Sans, sans-serif" font-size="16" font-weight="600">
+    <rect x="72" y="450" width="122" height="38" rx="19" fill="#1A2B3D" stroke="#2E4660"/>
+    <text x="95" y="475" fill="#E6EEF5">Android</text>
+    <rect x="206" y="450" width="148" height="38" rx="19" fill="#1A2B3D" stroke="#2E4660"/>
+    <text x="229" y="475" fill="#E6EEF5">Android TV</text>
+    <rect x="366" y="450" width="118" height="38" rx="19" fill="#1A2B3D" stroke="#2E4660"/>
+    <text x="389" y="475" fill="#E6EEF5">Desktop</text>
+    <rect x="496" y="450" width="158" height="38" rx="19" fill="#FF6F61" fill-opacity=".12" stroke="#FF6F61" stroke-opacity=".45"/>
+    <text x="519" y="475" fill="#FFB3A9">Open source</text>
+  </g>
+
+  <!-- Bottom URL -->
+  <text x="72" y="568" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="18" fill="#7F93A6">loriga.github.io/osratube</text>
+  <text x="1128" y="568" text-anchor="end" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="17" fill="#7F93A6">Android · TV · Desktop</text>
+
+  <!-- Device card -->
+  <g>
+    <rect x="778" y="132" width="350" height="366" rx="26" fill="#000000" opacity=".35"/>
+    <rect x="766" y="120" width="350" height="366" rx="26" fill="#1A2B3D" stroke="#2E4660" stroke-width="1.5"/>
+    <!-- screen -->
+    <rect x="788" y="142" width="306" height="196" rx="14" fill="#0E1A26"/>
+    <rect x="788" y="142" width="306" height="196" rx="14" fill="none" stroke="#31485F"/>
+    <!-- top bar -->
+    <rect x="802" y="156" width="54" height="8" rx="4" fill="#FF6F61"/>
+    <circle cx="1055" cy="160" r="8" fill="#7FD4D4"/>
+    <circle cx="1076" cy="160" r="8" fill="#FF9E93"/>
+    <!-- chips -->
+    <rect x="802" y="180" width="58" height="10" rx="5" fill="#1FA3A3" fill-opacity=".45"/>
+    <rect x="868" y="180" width="40" height="10" rx="5" fill="#FF6F61" fill-opacity=".4"/>
+    <rect x="916" y="180" width="52" height="10" rx="5" fill="#ffffff" fill-opacity=".1"/>
+    <!-- tiles -->
+    <rect x="802" y="202" width="66" height="58" rx="8" fill="url(#teal)"/>
+    <rect x="876" y="202" width="66" height="58" rx="8" fill="url(#coralTile)"/>
+    <rect x="950" y="202" width="66" height="58" rx="8" fill="url(#blue)"/>
+    <rect x="1024" y="202" width="56" height="58" rx="8" fill="url(#teal2)"/>
+    <rect x="802" y="268" width="66" height="58" rx="8" fill="#2E4660"/>
+    <rect x="876" y="268" width="66" height="58" rx="8" fill="url(#teal2)"/>
+    <rect x="950" y="268" width="66" height="58" rx="8" fill="#F2B25C" opacity=".85"/>
+    <rect x="1024" y="268" width="56" height="58" rx="8" fill="url(#teal)"/>
+    <!-- play triangles -->
+    <g fill="#ffffff" fill-opacity=".9">
+      <path d="M830 217.5 848 232l-18 14.5Z"/>
+      <path d="M904 217.5 922 232l-18 14.5Z"/>
+      <path d="M978 217.5 996 232l-18 14.5Z"/>
+      <path d="M830 283.5 848 298l-18 14.5Z"/>
+      <path d="M904 283.5 922 298l-18 14.5Z"/>
+    </g>
+    <!-- PIN chip under screen -->
+    <g transform="translate(788 362)">
+      <rect width="306" height="96" rx="14" fill="#101B26" stroke="#2E4660"/>
+      <circle cx="34" cy="48" r="18" fill="#1FA3A3" fill-opacity=".16" stroke="#1FA3A3" stroke-opacity=".4"/>
+      <rect x="28" y="44" width="12" height="10" rx="2.5" fill="none" stroke="#7FD4D4" stroke-width="2"/>
+      <path d="M30.5 44v-2.5a3.5 3.5 0 0 1 7 0V44" fill="none" stroke="#7FD4D4" stroke-width="2"/>
+      <text x="66" y="43" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="16" font-weight="700" fill="#FFFFFF">Parent dashboard</text>
+      <text x="66" y="66" font-family="Cantarell, DejaVu Sans, sans-serif" font-size="14" fill="#A9B8C7">Locked behind a 4-digit PIN</text>
+      <g fill="#7FD4D4" fill-opacity=".85">
+        <circle cx="270" cy="48" r="5"/><circle cx="284" cy="48" r="5"/>
+        <circle cx="298" cy="48" r="5"/><circle cx="312" cy="48" r="5"/>
+      </g>
+    </g>
+  </g>
+</svg>

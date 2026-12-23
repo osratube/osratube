@@ -132,6 +132,7 @@ interface ChannelDao {
                 SELECT COUNT(*)
                 FROM channel_videos cv
                 WHERE cv.channelKey = ac.channelKey
+                AND cv.deletedAt IS NULL
             ) AS cachedVideoCount
         FROM allowed_channels ac
         LEFT JOIN channel_sync_state css ON css.channelKey = ac.channelKey
@@ -167,5 +168,12 @@ interface ChannelDao {
 
     @Query("SELECT COUNT(*) FROM allowed_channels WHERE channelKey = :channelKey")
     suspend fun countChannelUsages(channelKey: String): Int
+
+    @Query("""
+        SELECT * FROM allowed_channels
+        WHERE channelKey != ''
+        GROUP BY channelKey
+    """)
+    suspend fun getAllUniqueAllowedChannels(): List<AllowedChannel>
 }
 

@@ -13,6 +13,18 @@ interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId ORDER BY lastWatchedAt DESC LIMIT :limit")
     fun observeRecent(profileId: String, limit: Int): Flow<List<WatchHistory>>
 
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE profileId = :profileId
+          AND lastPositionMs > 5000
+          AND (durationSeconds <= 0 OR lastPositionMs < (durationSeconds * 1000 - 5000))
+        ORDER BY lastWatchedAt DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getContinueWatching(profileId: String, limit: Int = 10): List<WatchHistory>
+
     @Query("SELECT * FROM watch_history WHERE lastWatchedAt >= :since ORDER BY lastWatchedAt DESC LIMIT :limit")
     fun observeRecentSince(since: Long, limit: Int): Flow<List<WatchHistory>>
 

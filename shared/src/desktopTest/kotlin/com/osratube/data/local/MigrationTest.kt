@@ -269,4 +269,197 @@ class MigrationTest {
         assertEquals(1, channelDao.countChannelUsages(channelKey))
         assertEquals(0, channelDao.countChannelUsages("NON_EXISTENT_KEY"))
     }
+
+    @Test
+    fun testMigration11To12() {
+        val driver = BundledSQLiteDriver()
+        val connection = driver.open(":memory:")
+
+        try {
+            // Setup V11 schema tables
+            connection.execSQL(
+                """
+                CREATE TABLE channel_videos (
+                    channelKey TEXT NOT NULL,
+                    videoId TEXT NOT NULL,
+                    videoUrl TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    channelName TEXT NOT NULL,
+                    channelUrl TEXT NOT NULL,
+                    thumbnailUrl TEXT NOT NULL,
+                    durationSeconds INTEGER NOT NULL,
+                    publishedAtEpochMs INTEGER NOT NULL,
+                    uploadDateText TEXT,
+                    viewCount INTEGER NOT NULL,
+                    cachedAt INTEGER NOT NULL,
+                    normalizedTitle TEXT NOT NULL DEFAULT '',
+                    normalizationVersion INTEGER NOT NULL DEFAULT 1,
+                    videoType TEXT NOT NULL DEFAULT 'VIDEO',
+                    PRIMARY KEY(channelKey, videoId)
+                )
+                """.trimIndent()
+            )
+
+            connection.execSQL(
+                """
+                CREATE TABLE channel_index_state (
+                    channelKey TEXT NOT NULL,
+                    channelId TEXT NOT NULL,
+                    channelUrl TEXT NOT NULL,
+                    channelName TEXT NOT NULL,
+                    avatarUrl TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    indexedVideosCount INTEGER NOT NULL DEFAULT 0,
+                    totalVideosEstimate INTEGER NOT NULL DEFAULT 0,
+                    lastSyncedAt INTEGER NOT NULL DEFAULT 0,
+                    indexVersion INTEGER NOT NULL DEFAULT 1,
+                    nextPageToken TEXT,
+                    newestVideoId TEXT,
+                    newestVideoPublishedAt INTEGER NOT NULL DEFAULT 0,
+                    lastError TEXT,
+                    updatedAt INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(channelKey)
+                )
+                """.trimIndent()
+            )
+
+            // Insert sample v11 data
+            connection.execSQL(
+                """
+                INSERT INTO channel_videos (
+                    channelKey, videoId, videoUrl, title, channelName, channelUrl,
+                    thumbnailUrl, durationSeconds, publishedAtEpochMs, uploadDateText,
+                    viewCount, cachedAt, normalizedTitle, normalizationVersion, videoType
+                ) VALUES (
+                    'UC_TEST', 'vid_1', 'https://youtube.com/watch?v=1', 'Alphabet Song', 'Kids TV', 'https://youtube.com/@c',
+                    '', 120, 1000, 'Yesterday', 500, 1000, 'alphabet song', 1, 'VIDEO'
+                )
+                """.trimIndent()
+            )
+
+            connection.execSQL(
+                """
+                INSERT INTO channel_index_state (
+                    channelKey, channelId, channelUrl, channelName, avatarUrl, status,
+                    indexedVideosCount, totalVideosEstimate, lastSyncedAt, indexVersion,
+                    nextPageToken, newestVideoId, newestVideoPublishedAt, lastError, updatedAt
+                ) VALUES (
+                    'UC_TEST', 'UC_TEST', 'https://youtube.com/@c', 'Kids TV', '', 'COMPLETED',
+                    1, 1, 1000, 1, NULL, 'vid_1', 1000, NULL, 1000
+                )
+                """.trimIndent()
+            )
+
+            // Execute MIGRATION_11_12
+            val migration = AppDatabase.MIGRATIONS.first { it.startVersion == 11 && it.endVersion == 12 }
+            migration.migrate(connection)
+
+            // Verify channel_videos has new columns with default values
+            val videoStmt = connection.prepare("SELECT missCount, missingSince, lastMissAt, lastSeenAt, deletedAt FROM channel_videos WHERE videoId = 'vid_1'")
+            try {
+                assertTrue(videoStmt.step())
+                assertEquals(0L, videoStmt.getLong(0)) // missCount
+                assertTrue(videoStmt.isNull(1)) // missingSince
+                assertTrue(videoStmt.isNull(2)) // lastMissAt
+                assertEquals(0L, videoStmt.getLong(3)) // lastSeenAt
+                assertTrue(videoStmt.isNull(4)) // deletedAt
+            } finally {
+                videoStmt.close()
+            }
+
+            // Verify channel_index_state has lastSuccessfulSyncAt
+            val stateStmt = connection.prepare("SELECT lastSuccessfulSyncAt FROM channel_index_state WHERE channelKey = 'UC_TEST'")
+            try {
+                assertTrue(stateStmt.step())
+                assertEquals(0L, stateStmt.getLong(0))
+            } finally {
+                stateStmt.close()
+            }
+
+            // Verify sync_log table exists and works
+            connection.execSQL(
+                """
+                INSERT INTO sync_log (
+                    channelKey, startedAt, completedAt, mode, videosVisible, videosNew,
+                    videosMarkedMissing, videosSoftDeleted, videosRestored, success, errorMessage
+                ) VALUES (
+                    'UC_TEST', 1000, 2000, 'SYNC', 1, 0, 0, 0, 0, 1, NULL
+                )
+                """.trimIndent()
+            )
+
+            val logStmt = connection.prepare("SELECT channelKey, mode, success FROM sync_log WHERE channelKey = 'UC_TEST'")
+            try {
+                assertTrue(logStmt.step())
+                assertEquals("UC_TEST", logStmt.getText(0))
+                assertEquals("SYNC", logStmt.getText(1))
+                assertEquals(1L, logStmt.getLong(2))
+            } finally {
+                logStmt.close()
+            }
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun testMigration12To13CreatesFeedOrderIndex() {
+        val driver = BundledSQLiteDriver()
+        val connection = driver.open(":memory:")
+
+        try {
+            connection.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS channel_videos (
+                    channelKey TEXT NOT NULL,
+                    videoId TEXT NOT NULL,
+                    videoUrl TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    channelName TEXT NOT NULL,
+                    channelUrl TEXT NOT NULL,
+                    thumbnailUrl TEXT NOT NULL,
+                    durationSeconds INTEGER NOT NULL,
+                    publishedAtEpochMs INTEGER NOT NULL,
+                    uploadDateText TEXT,
+                    viewCount INTEGER NOT NULL,
+                    cachedAt INTEGER NOT NULL,
+                    normalizedTitle TEXT NOT NULL DEFAULT '',
+                    normalizationVersion INTEGER NOT NULL DEFAULT 1,
+                    videoType TEXT NOT NULL DEFAULT 'VIDEO',
+                    missCount INTEGER NOT NULL DEFAULT 0,
+                    missingSince INTEGER,
+                    lastMissAt INTEGER,
+                    lastSeenAt INTEGER NOT NULL DEFAULT 0,
+                    deletedAt INTEGER,
+                    PRIMARY KEY(channelKey, videoId)
+                )
+                """.trimIndent()
+            )
+
+            val migration = AppDatabase.MIGRATIONS.first { it.startVersion == 12 && it.endVersion == 13 }
+            migration.migrate(connection)
+
+            val stmt = connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'index_channel_videos_feed_order'"
+            )
+            try {
+                assertTrue(stmt.step())
+                assertEquals("index_channel_videos_feed_order", stmt.getText(0))
+            } finally {
+                stmt.close()
+            }
+        } finally {
+            connection.close()
+        }
+    }
+
+    @Test
+    fun testRoomSchemaValidationForVersion13() = runBlocking {
+        // Ensure Room can initialize, validate its schema, and query all new fields
+        val libraryDao = database.videoLibraryDao()
+        assertEquals(0, libraryDao.getVideoCount("NON_EXISTENT_KEY"))
+        assertEquals(0, libraryDao.getActiveVideoIds("NON_EXISTENT_KEY").size)
+        assertEquals(0, libraryDao.getRecentSyncLogs("NON_EXISTENT_KEY").size)
+        assertEquals(0, libraryDao.getFeedCandidates("p1", null, null, null, 10).size)
+    }
 }
