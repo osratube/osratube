@@ -45,6 +45,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,8 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import coil.compose.AsyncImage
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
@@ -63,6 +66,7 @@ import com.osratube.data.security.ProfilePinHasher
 import com.osratube.data.manager.DailyWatchSeconds
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
+import com.osratube.tv.data.TvAppUpdateManager
 import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvVideoItem
@@ -154,7 +158,7 @@ fun TvParentDashboardScreen(
     // Video Preview Mode
     val videoToPlay = previewVideo
     if (videoToPlay != null) {
-        val previewProfile = profiles.firstOrNull() ?: ChildProfile(
+        val previewProfile = ChildProfile(
             id = "parent_preview",
             name = "Parent",
             dailyLimitMinutes = 0,
@@ -166,6 +170,7 @@ fun TvParentDashboardScreen(
             services = services,
             onBack = { previewVideo = null },
             modifier = Modifier.fillMaxSize(),
+            isParentMode = true,
         )
         return
     }
@@ -449,6 +454,22 @@ private fun ParentHomeContent(
     onUnblockVideo: (profileId: String, videoId: String) -> Unit,
 ) {
     var statsTab by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updateManager = remember(context) { TvAppUpdateManager.get(context) }
+    val hasExtractionFailure by ExtractionHealthTracker.hasExtractionFailure.collectAsState()
+    var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(hasExtractionFailure) {
+        val result = updateManager.checkForUpdate(force = hasExtractionFailure)
+        if (result !is AppUpdateStatus.Idle) {
+            updateStatus = result
+        }
+    }
+
     val blockedKeys = remember(blockedVideos) {
         blockedVideos.map { "${it.profileId}:${it.videoId}" }.toSet()
     }
@@ -459,6 +480,141 @@ private fun ParentHomeContent(
         verticalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
+        val availableUpdate = updateStatus as? AppUpdateStatus.Available
+        if (availableUpdate != null) {
+            item(key = "tv_app_update_banner") {
+                val isArabic = Locale.getDefault().language == "ar"
+                val notes = if (isArabic) {
+                    availableUpdate.info.notesAr.ifBlank { availableUpdate.info.notesEn }
+                } else {
+                    availableUpdate.info.notesEn.ifBlank { availableUpdate.info.notesAr }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TvSurfaceRaised)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (availableUpdate.isUrgent) TvFocusCoral else TvPrimary,
+                            shape = RoundedCornerShape(16.dp)
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = if (availableUpdate.isUrgent) {
+                                stringResource(R.string.update_urgent_title, availableUpdate.info.latestVersionName)
+                            } else {
+                                stringResource(R.string.update_available_title, availableUpdate.info.latestVersionName)
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (availableUpdate.isUrgent) TvFocusCoral else TvPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (notes.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = notes,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TvTextSecondary,
+                            )
+                        }
+                        if (updateMessage != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = updateMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TvFocusCoral,
+                            )
+                        }
+                    }
+                    if (isDownloadingUpdate) {
+                        Text(
+                            text = stringResource(R.string.update_downloading_pct, downloadProgress),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TvTextPrimary,
+                        )
+                    } else {
+                        TvPrimaryButton(
+                            onClick = {
+                                isDownloadingUpdate = true
+                                downloadProgress = 0
+                                updateMessage = null
+                                scope.launch {
+                                    val res = updateManager.downloadAndInstall(availableUpdate.info) { pct ->
+                                        downloadProgress = pct
+                                    }
+                                    isDownloadingUpdate = false
+                                    res.onFailure { err ->
+                                        updateMessage = context.getString(
+                                            R.string.update_failed,
+                                            err.localizedMessage ?: "Error"
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(text = stringResource(R.string.update_now_btn))
+                        }
+                    }
+                }
+            }
+        } else if (hasExtractionFailure) {
+            item(key = "tv_extraction_warning_banner") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(TvSurfaceRaised)
+                        .border(1.5.dp, TvFocusCoral, RoundedCornerShape(16.dp))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                        Text(
+                            text = stringResource(R.string.update_extraction_warning_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = TvFocusCoral,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.update_extraction_warning_desc),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TvTextSecondary,
+                        )
+                        if (updateMessage != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = updateMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TvTextPrimary,
+                            )
+                        }
+                    }
+                    TvSecondaryButton(
+                        onClick = {
+                            scope.launch {
+                                val result = updateManager.checkForUpdate(force = true)
+                                updateStatus = result
+                                updateMessage = when (result) {
+                                    is AppUpdateStatus.UpToDate -> context.getString(R.string.update_up_to_date)
+                                    is AppUpdateStatus.Error -> context.getString(R.string.update_failed, result.message)
+                                    else -> null
+                                }
+                            }
+                        }
+                    ) {
+                        Text(text = stringResource(R.string.update_check_btn))
+                    }
+                }
+            }
+        }
+
         // Summary Cards Row
         item(key = "summary_row") {
             Row(
@@ -993,7 +1149,11 @@ private fun RecentWatchRowItem(
             }
 
             TvPrimaryButton(onClick = onPlay) {
-                Text(stringResource(R.string.parent_play_video))
+                Icon(
+                    painter = painterResource(R.drawable.ic_play),
+                    contentDescription = stringResource(R.string.parent_play_video),
+                    modifier = Modifier.size(20.dp),
+                )
             }
 
             TvSecondaryButton(onClick = onToggleBlock) {

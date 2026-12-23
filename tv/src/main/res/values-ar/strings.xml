@@ -126,6 +126,8 @@
     <string name="search_empty_subtitle">ابحث عن مقاطع فيديو من القنوات التي وافق عليها الوالدان.</string>
     <string name="search_no_results">لم يتم العثور على فيديوهات</string>
     <string name="search_disabled">البحث معطل لهذا الملف</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_online_hint">البحث في يوتيوب ضمن القنوات المعتمدة</string>
     <string name="favorites_empty">لا توجد فيديوهات في المفضلة بعد</string>
     <string name="favorites_empty_subtitle">اضغط على أيقونة الإعجاب أثناء تشغيل الفيديو لإضافته هنا.</string>
     <string name="switch_profile">تبديل الملف الشخصي</string>
@@ -181,6 +183,12 @@
     <string name="time_limit_title">الحد اليومي للمشاهدة</string>
     <string name="time_unlimited">غير محدود</string>
     <string name="btn_remove_channel">إزالة القناة</string>
+    <string name="tv_btn_refresh">تحديث</string>
+    <string name="tv_btn_full_sync">مطابقة</string>
+    <string name="tv_index_status_pending">في انتظار الفهرسة</string>
+    <string name="tv_index_status_indexing">جارٍ الفهرسة… %1$d مقطع</string>
+    <string name="tv_index_status_complete">✓ %1$d مقطع مفهرس</string>
+    <string name="tv_index_status_failed">فشلت الفهرسة — اضغط تحديث للمحاولة</string>
     <string name="parent_play_video">تشغيل الفيديو</string>
     <string name="dialog_add_child_title">إضافة ملف طفل</string>
     <string name="default_quality_title">الجودة الافتراضية</string>
@@ -203,4 +211,22 @@
     <string name="dialog_discard_title">تجاهل التغييرات؟</string>
     <string name="dialog_discard_message">لديك تغييرات غير محفوظة. هل تريد المغادرة دون حفظ؟</string>
     <string name="dialog_discard_confirm">تجاهل</string>
+    <string name="dialog_remove_channel_title">إزالة القناة</string>
+    <string name="dialog_remove_channel_message">هل أنت متأكد من إزالة قناة \"%s\" من قائمة هذا الطفل؟</string>
+    <string name="dialog_unblock_video_title">إلغاء حظر الفيديو</string>
+    <string name="dialog_unblock_video_message">هل أنت متأكد من إلغاء حظر هذا الفيديو؟</string>
+    <string name="btn_approve_channel">اعتماد القناة</string>
+    <string name="section_continue_watching">تابع المشاهدة</string>
+    <string name="section_new_videos">جديد الفيديوهات</string>
+    <string name="section_discover">اكتشف</string>
+    <string name="new_videos_available_badge">فيديوهات جديدة متوفرة · اضغط للتحديث</string>
+    <string name="update_available_title">يتوفر تحديث جديد (v%1$s)</string>
+    <string name="update_urgent_title">تحديث مهم لإصلاح يوتيوب (v%1$s)</string>
+    <string name="update_extraction_warning_title">تم رصد تعطل في استخراج يوتيوب</string>
+    <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
+    <string name="update_now_btn">تحديث الآن</string>
+    <string name="update_check_btn">التحقق من التحديث</string>
+    <string name="update_downloading_pct">جارٍ تحميل التحديث… %1$d%%</string>
+    <string name="update_up_to_date">التطبيق على أحدث إصدار</string>
+    <string name="update_failed">فشل التحديث: %1$s</string>
 </resources>

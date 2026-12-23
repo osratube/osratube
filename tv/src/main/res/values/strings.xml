@@ -126,6 +126,8 @@
     <string name="search_empty_subtitle">Search for videos from channels approved by your parents.</string>
     <string name="search_no_results">No videos found</string>
     <string name="search_disabled">Search is disabled for this profile</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_online_hint">Search YouTube within approved channels</string>
     <string name="favorites_empty">No favorite videos yet</string>
     <string name="favorites_empty_subtitle">Tap the heart icon while playing a video to add it here.</string>
     <string name="switch_profile">Switch profile</string>
@@ -181,6 +183,12 @@
     <string name="time_limit_title">Daily Watch Limit</string>
     <string name="time_unlimited">Unlimited</string>
     <string name="btn_remove_channel">Remove Channel</string>
+    <string name="tv_btn_refresh">Refresh</string>
+    <string name="tv_btn_full_sync">Sync</string>
+    <string name="tv_index_status_pending">Pending index</string>
+    <string name="tv_index_status_indexing">Indexing… %1$d videos</string>
+    <string name="tv_index_status_complete">✓ %1$d videos indexed</string>
+    <string name="tv_index_status_failed">Index failed — press Refresh to retry</string>
     <string name="parent_play_video">Play Video</string>
     <string name="dialog_add_child_title">Add Child Profile</string>
     <string name="default_quality_title">Default Quality</string>
@@ -203,4 +211,22 @@
     <string name="dialog_discard_title">Discard Changes?</string>
     <string name="dialog_discard_message">You have unsaved changes. Do you want to leave without saving?</string>
     <string name="dialog_discard_confirm">Discard</string>
+    <string name="dialog_remove_channel_title">Remove Channel</string>
+    <string name="dialog_remove_channel_message">Are you sure you want to remove \"%s\" from this child\'s approved channels?</string>
+    <string name="dialog_unblock_video_title">Unblock Video</string>
+    <string name="dialog_unblock_video_message">Are you sure you want to unblock this video?</string>
+    <string name="btn_approve_channel">Approve Channel</string>
+    <string name="section_continue_watching">Continue Watching</string>
+    <string name="section_new_videos">New Videos</string>
+    <string name="section_discover">Discover</string>
+    <string name="new_videos_available_badge">New videos available · Click to refresh</string>
+    <string name="update_available_title">Update available (v%1$s)</string>
+    <string name="update_urgent_title">Urgent YouTube fix available (v%1$s)</string>
+    <string name="update_extraction_warning_title">YouTube extraction issue detected</string>
+    <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
+    <string name="update_now_btn">Update now</string>
+    <string name="update_check_btn">Check for update</string>
+    <string name="update_downloading_pct">Downloading update… %1$d%%</string>
+    <string name="update_up_to_date">You are on the latest version</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>
