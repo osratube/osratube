@@ -35,7 +35,7 @@ android {
 signingConfigs {
     create("release") {
         val storePath = providers.gradleProperty("OSRA_STORE_FILE").orNull
-        if (storePath != null) {
+        if (!storePath.isNullOrBlank()) {
             storeFile = file(storePath)
             storePassword = providers.gradleProperty("OSRA_STORE_PASSWORD").get()
             keyAlias = providers.gradleProperty("OSRA_KEY_ALIAS").get()

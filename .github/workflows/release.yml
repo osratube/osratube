@@ -68,14 +68,13 @@ jobs:
           fi
 
       - name: Build Mobile & TV APKs
-        env:
-          ORG_GRADLE_PROJECT_OSRA_STORE_FILE: ${{ steps.keystore.outputs.has_keystore == 'true' && format('{0}/release.keystore', runner.temp) || '' }}
-          ORG_GRADLE_PROJECT_OSRA_STORE_PASSWORD: ${{ secrets.OSRA_STORE_PASSWORD }}
-          ORG_GRADLE_PROJECT_OSRA_KEY_ALIAS: ${{ secrets.OSRA_KEY_ALIAS }}
-          ORG_GRADLE_PROJECT_OSRA_KEY_PASSWORD: ${{ secrets.OSRA_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
+            ORG_GRADLE_PROJECT_OSRA_STORE_FILE="${{ runner.temp }}/release.keystore" \
+            ORG_GRADLE_PROJECT_OSRA_STORE_PASSWORD="${{ secrets.OSRA_STORE_PASSWORD }}" \
+            ORG_GRADLE_PROJECT_OSRA_KEY_ALIAS="${{ secrets.OSRA_KEY_ALIAS }}" \
+            ORG_GRADLE_PROJECT_OSRA_KEY_PASSWORD="${{ secrets.OSRA_KEY_PASSWORD }}" \
             ./gradlew :app:assembleRelease :tv:assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
           else
             ./gradlew :app:assembleDebug :tv:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
