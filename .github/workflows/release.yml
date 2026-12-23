@@ -76,9 +76,9 @@ jobs:
         run: |
           chmod +x gradlew
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
-            ./gradlew :app:assembleRelease :tv:assembleRelease --no-daemon
+            ./gradlew :app:assembleRelease :tv:assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
           else
-            ./gradlew :app:assembleDebug :tv:assembleDebug --no-daemon
+            ./gradlew :app:assembleDebug :tv:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
           fi
 
       - name: Package APKs and generate version.json
