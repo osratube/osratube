@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="OsraTube icon">
-  <defs>
-    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#FF8E83"/>
-      <stop offset="1" stop-color="#FF6F61"/>
-    </linearGradient>
-    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
-  </defs>
-  <circle cx="256" cy="256" r="256" fill="url(#coral)"/>
-  <circle cx="256" cy="256" r="256" fill="url(#shine)"/>
-  <path d="M201 159.5 368.5 256 201 352.5Z" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <rect width="108" height="108" rx="24" fill="#007D82"/>
+  <circle cx="54" cy="54" r="31" fill="#F7EFE1"/>
+  <circle cx="54" cy="54" r="29" fill="#EA5348"/>
+  <path d="M45 39.5L70 54L45 68.5Z" fill="#F7EFE1"/>
 </svg>
