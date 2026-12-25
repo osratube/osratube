@@ -22,16 +22,13 @@ docs/
 1. Push this folder to `main`.
 2. Repository → **Settings → Pages**.
 3. **Source:** *Deploy from a branch* → **Branch:** `main` → **Folder:** `/docs`.
-4. Save. The site appears at `https://loriga.github.io/osratube/`.
+4. Save. The site appears at `https://osratube.github.io/`.
 
 It also works by double-clicking `index.html` — no server or build step needed.
 
 ## Before the first release
 
-- Download buttons point to `https://github.com/loriga/osratube/releases`.
-  Replace them with direct asset URLs (for example
-  `releases/latest/download/osratube-android.apk`). Both spots are marked with
-  `TODO` in `index.html`.
+- Download buttons point directly to `https://github.com/osratube/osratube/releases/latest/download/osratube-mobile.apk` and `osratube-tv.apk`.
 - Replace the CSS-drawn screenshots with real images from
   `assets/screenshots/` (see `assets/screenshots/README.md`).
 - Update `og-image.png` if the tagline changes.

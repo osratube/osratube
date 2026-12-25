@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://loriga.github.io/osratube/sitemap.xml
+Sitemap: https://osratube.github.io/sitemap.xml
