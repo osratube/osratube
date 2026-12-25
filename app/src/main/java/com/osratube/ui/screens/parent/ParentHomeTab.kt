@@ -52,6 +52,7 @@ import coil.compose.AsyncImage
 import com.osratube.R
 import com.osratube.core.update.AppUpdateStatus
 import com.osratube.core.update.ExtractionHealthTracker
+import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
@@ -228,6 +229,9 @@ fun ParentHomeTab(
                                         color = TextMuted
                                     )
                                 } else {
+                                    val isCached = remember(availableUpdate.info, isDownloadingUpdate) {
+                                        updateManager.isApkCached(availableUpdate.info)
+                                    }
                                     Button(
                                         onClick = {
                                             isDownloadingUpdate = true
@@ -237,7 +241,13 @@ fun ParentHomeTab(
                                                     downloadProgress = pct
                                                 }
                                                 isDownloadingUpdate = false
-                                                res.onFailure { err ->
+                                                res.onSuccess { outcome ->
+                                                    if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                                        snackbarHostState.showSnackbar(
+                                                            context.getString(R.string.update_permission_required)
+                                                        )
+                                                    }
+                                                }.onFailure { err ->
                                                     snackbarHostState.showSnackbar(
                                                         context.getString(
                                                             R.string.update_failed,
@@ -251,7 +261,11 @@ fun ParentHomeTab(
                                             containerColor = if (availableUpdate.isUrgent) ErrorRed else BlueButton
                                         )
                                     ) {
-                                        Text(text = stringResource(id = R.string.update_now_btn))
+                                        Text(
+                                            text = stringResource(
+                                                id = if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                                            )
+                                        )
                                     }
                                 }
                             }

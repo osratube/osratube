@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -31,8 +32,12 @@ import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.core.config.ChildFeedConfig
 import com.osratube.core.model.ChannelTarget
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.ExtractionHealthTracker
+import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.model.FeedCardItem
+import com.osratube.data.update.AppUpdateManager
 import com.osratube.ui.components.AutoLoadMoreEffect
 import com.osratube.ui.components.ChildAvatar
 import com.osratube.ui.components.LoadMoreButton
@@ -57,6 +62,20 @@ fun ChildHomeScreen(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val updateManager = remember(context) { AppUpdateManager.get(context) }
+    val hasExtractionFailure by ExtractionHealthTracker.hasExtractionFailure.collectAsState()
+    var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableIntStateOf(0) }
+    var updateNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(hasExtractionFailure) {
+        val result = updateManager.checkForUpdate(force = hasExtractionFailure)
+        if (result !is AppUpdateStatus.Idle) {
+            updateStatus = result
+        }
+    }
 
     LaunchedEffect(activeProfile?.id) {
         searchQuery = ""
@@ -149,6 +168,95 @@ fun ChildHomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            val availableUpdate = updateStatus as? AppUpdateStatus.Available
+            if (availableUpdate != null) {
+                val isCached = remember(availableUpdate.info, isDownloadingUpdate) {
+                    updateManager.isApkCached(availableUpdate.info)
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (availableUpdate.isUrgent) Color(0xFFFFEDE8) else TealLight,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    id = if (availableUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
+                                    availableUpdate.info.latestVersionName
+                                ),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (availableUpdate.isUrgent) CoralAccent else TealPrimary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            if (!isDownloadingUpdate) {
+                                Button(
+                                    onClick = {
+                                        isDownloadingUpdate = true
+                                        downloadProgress = 0
+                                        updateNotice = null
+                                        coroutineScope.launch {
+                                            val res = updateManager.downloadAndInstall(availableUpdate.info) { pct ->
+                                                downloadProgress = pct
+                                            }
+                                            isDownloadingUpdate = false
+                                            res.onSuccess { outcome ->
+                                                if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                                    updateNotice = context.getString(R.string.update_permission_required)
+                                                }
+                                            }.onFailure { err ->
+                                                updateNotice = context.getString(
+                                                    R.string.update_failed,
+                                                    err.localizedMessage ?: "Error"
+                                                )
+                                            }
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (availableUpdate.isUrgent) CoralAccent else BlueButton
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            id = if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                                        ),
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+                        if (isDownloadingUpdate) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { downloadProgress / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = stringResource(id = R.string.update_downloading_pct, downloadProgress),
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        } else if (updateNotice != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = updateNotice.orEmpty(),
+                                fontSize = 12.sp,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
             if (activeProfile?.searchEnabled == true && channels.isNotEmpty()) {
                 OutlinedTextField(
                     value = searchQuery,

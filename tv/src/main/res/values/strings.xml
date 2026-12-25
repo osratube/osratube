@@ -225,6 +225,8 @@
     <string name="update_extraction_warning_title">YouTube extraction issue detected</string>
     <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
     <string name="update_now_btn">Update now</string>
+    <string name="update_install_ready_btn">Install update</string>
+    <string name="update_permission_required">Allow installing apps from this source, then tap Install update.</string>
     <string name="update_check_btn">Check for update</string>
     <string name="update_downloading_pct">Downloading update… %1$d%%</string>
     <string name="update_up_to_date">You are on the latest version</string>

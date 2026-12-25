@@ -314,6 +314,8 @@
     <string name="update_extraction_warning_title">تم رصد تعطل في استخراج يوتيوب</string>
     <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
     <string name="update_now_btn">تحديث الآن</string>
+    <string name="update_install_ready_btn">تثبيت التحديث</string>
+    <string name="update_permission_required">فعّل السماح بالتثبيت من هذا المصدر، ثم اضغط تثبيت التحديث.</string>
     <string name="update_check_btn">التحقق من التحديث</string>
     <string name="update_downloading_pct">جارٍ تحميل التحديث… %1$d%%</string>
     <string name="update_up_to_date">التطبيق على أحدث إصدار</string>

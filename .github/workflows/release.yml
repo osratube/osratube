@@ -70,14 +70,24 @@ jobs:
       - name: Build Mobile & TV APKs
         run: |
           chmod +x gradlew
+          TAG_NAME="${GITHUB_REF_NAME}"
+          VERSION_NAME="${{ github.event.inputs.version_name }}"
+          if [ -z "$VERSION_NAME" ]; then
+            VERSION_NAME="${TAG_NAME#v}"
+          fi
+          VERSION_CODE="${{ github.event.inputs.version_code }}"
+          if [ -z "$VERSION_CODE" ]; then
+            VERSION_CODE="1"
+          fi
+
           if [ "${{ steps.keystore.outputs.has_keystore }}" = "true" ]; then
             ORG_GRADLE_PROJECT_OSRA_STORE_FILE="${{ runner.temp }}/release.keystore" \
             ORG_GRADLE_PROJECT_OSRA_STORE_PASSWORD="${{ secrets.OSRA_STORE_PASSWORD }}" \
             ORG_GRADLE_PROJECT_OSRA_KEY_ALIAS="${{ secrets.OSRA_KEY_ALIAS }}" \
             ORG_GRADLE_PROJECT_OSRA_KEY_PASSWORD="${{ secrets.OSRA_KEY_PASSWORD }}" \
-            ./gradlew :app:assembleRelease :tv:assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+            ./gradlew :app:assembleRelease :tv:assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -POSRA_VERSION_CODE="$VERSION_CODE" -POSRA_VERSION_NAME="$VERSION_NAME"
           else
-            ./gradlew :app:assembleDebug :tv:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+            ./gradlew :app:assembleDebug :tv:assembleDebug --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -POSRA_VERSION_CODE="$VERSION_CODE" -POSRA_VERSION_NAME="$VERSION_NAME"
           fi
 
       - name: Package APKs and generate version.json

@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.screens.child
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,24 +14,35 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.ExtractionHealthTracker
+import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.repository.FeedChannel
 import com.osratube.tv.R
+import com.osratube.tv.data.TvAppUpdateManager
 import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvChildHomeState
@@ -44,8 +56,12 @@ import com.osratube.tv.ui.components.TvLoadingView
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvVideoRow
 import com.osratube.tv.ui.components.openRailOnStartKey
+import com.osratube.tv.ui.theme.TvFocusCoral
+import com.osratube.tv.ui.theme.TvPrimary
+import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun TvChildHomeScreen(
@@ -211,6 +227,98 @@ private fun HomeRows(
                     Spacer(Modifier.weight(1f))
                     TvPrimaryButton(onClick = onRefresh) {
                         Text(text = stringResource(R.string.new_videos_available_badge))
+                    }
+                }
+            }
+        }
+
+        item(key = "tv_child_app_update") {
+            val context = LocalContext.current
+            val scope = rememberCoroutineScope()
+            val updateManager = remember(context) { TvAppUpdateManager.get(context) }
+            val hasExtractionFailure by ExtractionHealthTracker.hasExtractionFailure.collectAsState()
+            var updateStatus by remember { mutableStateOf<AppUpdateStatus>(AppUpdateStatus.Idle) }
+            var isDownloading by remember { mutableStateOf(false) }
+            var downloadPct by remember { mutableIntStateOf(0) }
+            var notice by remember { mutableStateOf<String?>(null) }
+
+            LaunchedEffect(hasExtractionFailure) {
+                val res = updateManager.checkForUpdate(force = hasExtractionFailure)
+                if (res !is AppUpdateStatus.Idle) {
+                    updateStatus = res
+                }
+            }
+
+            val availableUpdate = updateStatus as? AppUpdateStatus.Available
+            if (availableUpdate != null) {
+                val isCached = remember(availableUpdate.info, isDownloading) {
+                    updateManager.isApkCached(availableUpdate.info)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TvSurfaceRaised)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = stringResource(
+                                if (availableUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
+                                availableUpdate.info.latestVersionName
+                            ),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (availableUpdate.isUrgent) TvFocusCoral else TvPrimary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        if (notice != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = notice.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TvTextSecondary,
+                            )
+                        }
+                    }
+                    if (isDownloading) {
+                        Text(
+                            text = stringResource(R.string.update_downloading_pct, downloadPct),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TvTextPrimary,
+                        )
+                    } else {
+                        TvPrimaryButton(
+                            onClick = {
+                                isDownloading = true
+                                downloadPct = 0
+                                notice = null
+                                scope.launch {
+                                    val res = updateManager.downloadAndInstall(availableUpdate.info) { pct ->
+                                        downloadPct = pct
+                                    }
+                                    isDownloading = false
+                                    res.onSuccess { outcome ->
+                                        if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                            notice = context.getString(R.string.update_permission_required)
+                                        }
+                                    }.onFailure { err ->
+                                        notice = context.getString(
+                                            R.string.update_failed,
+                                            err.localizedMessage ?: "Error"
+                                        )
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                                )
+                            )
+                        }
                     }
                 }
             }

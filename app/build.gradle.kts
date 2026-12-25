@@ -13,10 +13,22 @@ android {
         applicationId = "com.osratube"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = providers.gradleProperty("OSRA_VERSION_CODE").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("OSRA_VERSION_NAME").orNull?.takeIf { it.isNotBlank() } ?: "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = providers.gradleProperty("OSRA_STORE_FILE").orNull
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = providers.gradleProperty("OSRA_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("OSRA_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("OSRA_KEY_PASSWORD").get()
+            }
+        }
     }
 
     buildTypes {
@@ -25,6 +37,7 @@ android {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

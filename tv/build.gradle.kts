@@ -15,8 +15,8 @@ android {
         applicationId = "com.osratube.tv"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("OSRA_VERSION_CODE").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("OSRA_VERSION_NAME").orNull?.takeIf { it.isNotBlank() } ?: "0.1.0"
     }
 
     compileOptions {

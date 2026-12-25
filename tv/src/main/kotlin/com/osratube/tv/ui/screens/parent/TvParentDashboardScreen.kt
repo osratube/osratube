@@ -57,6 +57,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.osratube.core.update.AppUpdateStatus
 import com.osratube.core.update.ExtractionHealthTracker
+import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
@@ -538,6 +539,9 @@ private fun ParentHomeContent(
                             color = TvTextPrimary,
                         )
                     } else {
+                        val isCached = remember(availableUpdate.info, isDownloadingUpdate) {
+                            updateManager.isApkCached(availableUpdate.info)
+                        }
                         TvPrimaryButton(
                             onClick = {
                                 isDownloadingUpdate = true
@@ -548,7 +552,11 @@ private fun ParentHomeContent(
                                         downloadProgress = pct
                                     }
                                     isDownloadingUpdate = false
-                                    res.onFailure { err ->
+                                    res.onSuccess { outcome ->
+                                        if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                            updateMessage = context.getString(R.string.update_permission_required)
+                                        }
+                                    }.onFailure { err ->
                                         updateMessage = context.getString(
                                             R.string.update_failed,
                                             err.localizedMessage ?: "Error"
@@ -557,7 +565,11 @@ private fun ParentHomeContent(
                                 }
                             }
                         ) {
-                            Text(text = stringResource(R.string.update_now_btn))
+                            Text(
+                                text = stringResource(
+                                    if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                                )
+                            )
                         }
                     }
                 }

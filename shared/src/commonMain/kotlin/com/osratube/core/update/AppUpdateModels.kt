@@ -24,6 +24,11 @@ sealed interface AppUpdateStatus {
     data class Error(val message: String) : AppUpdateStatus
 }
 
+enum class InstallOutcome {
+    STARTED_INSTALL,
+    PERMISSION_REQUIRED
+}
+
 /**
  * Tracks whether NewPipeExtractor encountered a parsing/extraction failure
  * (typically caused by YouTube upstream changes requiring an app update).
