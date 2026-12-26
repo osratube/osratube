@@ -7,21 +7,35 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.navigation.AppScreenState
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.InstallOutcome
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
@@ -39,6 +53,7 @@ import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
+import com.osratube.data.update.AppUpdateManager
 import com.osratube.extractor.AppDownloader
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.screens.channel.ChannelScreen
@@ -56,7 +71,10 @@ import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
 import com.osratube.ui.screens.timeover.TimeOverScreen
 import com.osratube.ui.theme.BgCream
+import com.osratube.ui.theme.BlueButton
+import com.osratube.ui.theme.ErrorRed
 import com.osratube.ui.theme.OsraTubeTheme
+import com.osratube.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -125,6 +143,21 @@ fun AppRoot(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
+
+    val updateManager = remember(context) { AppUpdateManager.get(context) }
+    var startupUpdateStatus by remember { mutableStateOf<AppUpdateStatus.Available?>(null) }
+    var showStartupUpdateDialog by remember { mutableStateOf(false) }
+    var isStartupDownloading by remember { mutableStateOf(false) }
+    var startupDownloadPct by remember { mutableIntStateOf(0) }
+    var startupUpdateNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val result = updateManager.checkForUpdate(force = true)
+        if (result is AppUpdateStatus.Available) {
+            startupUpdateStatus = result
+            showStartupUpdateDialog = true
+        }
+    }
 
     val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
     var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -713,6 +746,97 @@ fun AppRoot(
                 )
             }
         }
+    }
+
+    val pendingUpdate = startupUpdateStatus
+    if (showStartupUpdateDialog && pendingUpdate != null) {
+        val isArabic = java.util.Locale.getDefault().language == "ar"
+        val notes = if (isArabic) {
+            pendingUpdate.info.notesAr.ifBlank { pendingUpdate.info.notesEn }
+        } else {
+            pendingUpdate.info.notesEn.ifBlank { pendingUpdate.info.notesAr }
+        }
+        val isCached = remember(pendingUpdate.info, isStartupDownloading) {
+            updateManager.isApkCached(pendingUpdate.info)
+        }
+        AlertDialog(
+            onDismissRequest = {
+                if (!isStartupDownloading) showStartupUpdateDialog = false
+            },
+            title = {
+                Text(
+                    text = stringResource(
+                        id = if (pendingUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
+                        pendingUpdate.info.latestVersionName
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = if (pendingUpdate.isUrgent) ErrorRed else BlueButton
+                )
+            },
+            text = {
+                Column {
+                    if (notes.isNotBlank()) {
+                        Text(text = notes, color = TextSecondary)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    if (isStartupDownloading) {
+                        LinearProgressIndicator(
+                            progress = { startupDownloadPct / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(id = R.string.update_downloading_pct, startupDownloadPct),
+                            color = TextSecondary
+                        )
+                    } else if (startupUpdateNotice != null) {
+                        Text(text = startupUpdateNotice.orEmpty(), color = ErrorRed)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isStartupDownloading,
+                    onClick = {
+                        isStartupDownloading = true
+                        startupDownloadPct = 0
+                        startupUpdateNotice = null
+                        scope.launch {
+                            val res = updateManager.downloadAndInstall(pendingUpdate.info) { pct ->
+                                startupDownloadPct = pct
+                            }
+                            isStartupDownloading = false
+                            res.onSuccess { outcome ->
+                                if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                    startupUpdateNotice = context.getString(R.string.update_permission_required)
+                                }
+                            }.onFailure { err ->
+                                startupUpdateNotice = context.getString(
+                                    R.string.update_failed,
+                                    err.localizedMessage ?: "Error"
+                                )
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (pendingUpdate.isUrgent) ErrorRed else BlueButton
+                    )
+                ) {
+                    Text(
+                        text = stringResource(
+                            id = if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                if (!isStartupDownloading) {
+                    TextButton(onClick = { showStartupUpdateDialog = false }) {
+                        Text(text = stringResource(id = R.string.update_later_btn))
+                    }
+                }
+            }
+        )
     }
     }
 }
