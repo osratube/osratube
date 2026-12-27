@@ -851,7 +851,7 @@ fun VideoPlayerScreen(
             triedInnerTubeFallback = true
             isLoading = true
             scope.launch {
-                val fb = withContext(Dispatchers.IO) {
+                val fb = withContext<VideoDetails?>(Dispatchers.IO) {
                     NewPipeVideoExtractor.fetchVideoDetailsFallback(video.url)
                 }
                 if (fb != null) {
