@@ -30,20 +30,16 @@ object TvPresetChannels {
             url = "https://www.youtube.com/@Mobdeoon",
         ),
         TvPresetChannel(
-            name = "مسك",
-            url = "https://www.youtube.com/@MuskChannel",
-        ),
-        TvPresetChannel(
             name = "المعتصم بالله همام فخر الدين",
             url = "https://www.youtube.com/@Almoatsm.Fakhreddin",
         ),
         TvPresetChannel(
-            name = "أنس حافظ القرآن",
-            url = "https://www.youtube.com/@AnasforQuran",
+            name = "قناة سراج",
+            url = "https://www.youtube.com/@sirajshowofficial",
         ),
         TvPresetChannel(
-            name = "المسلم الصغير",
-            url = "https://www.youtube.com/@themuslimkid7608",
+            name = "قناة زاد الحروف",
+            url = "https://www.youtube.com/@zadalhorof",
         ),
     )
 }

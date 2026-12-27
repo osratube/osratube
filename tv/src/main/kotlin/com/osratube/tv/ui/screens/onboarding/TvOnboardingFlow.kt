@@ -57,16 +57,12 @@ fun TvOnboardingFlow(
     var step by rememberSaveable { mutableIntStateOf(0) }
     var childName by rememberSaveable { mutableStateOf("") }
     var genderName by rememberSaveable { mutableStateOf(ChildGender.BOY.name) }
-    var childPinHash by rememberSaveable { mutableStateOf<String?>(null) }
-    var childPinSalt by rememberSaveable { mutableStateOf<String?>(null) }
-    var avatarToken by rememberSaveable { mutableStateOf(TvAvatarPresets.defaultToken) }
     var selectedUrls by rememberSaveable(stateSaver = SelectedUrlsSaver) {
         mutableStateOf<Set<String>>(emptySet())
     }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingLanguageRecreate by remember { mutableStateOf(false) }
-    var isSettingChildPin by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(pendingLanguageRecreate) {
         if (pendingLanguageRecreate) {
@@ -79,7 +75,7 @@ fun TvOnboardingFlow(
     val gender = runCatching { ChildGender.valueOf(genderName) }
         .getOrDefault(ChildGender.BOY)
 
-    BackHandler(enabled = step > 0 && !(step == 2 && isSettingChildPin)) {
+    BackHandler(enabled = step > 0) {
         if (!isSaving) {
             step -= 1
         }
@@ -95,10 +91,10 @@ fun TvOnboardingFlow(
             val draft = TvChildDraft(
                 name = childName.trim(),
                 gender = gender,
-                avatarToken = avatarToken,
-                passwordEnabled = childPinHash != null && childPinSalt != null,
-                pinHash = childPinHash,
-                pinSalt = childPinSalt,
+                avatarToken = TvAvatarPresets.defaultToken,
+                passwordEnabled = false,
+                pinHash = null,
+                pinSalt = null,
             )
             val selectedPresets = TvPresetChannels.list.filter { it.url in selectedUrls }
 
@@ -121,11 +117,7 @@ fun TvOnboardingFlow(
                 TvSecondaryButton(
                     onClick = {
                         if (!isSaving) {
-                            if (step == 2 && isSettingChildPin) {
-                                isSettingChildPin = false
-                            } else {
-                                step -= 1
-                            }
+                            step -= 1
                         }
                     },
                     modifier = Modifier.align(Alignment.CenterStart),
@@ -174,19 +166,9 @@ fun TvOnboardingFlow(
                 2 -> TvChildStep(
                     name = childName,
                     gender = gender,
-                    avatarToken = avatarToken,
-                    childPinHash = childPinHash,
-                    childPinSalt = childPinSalt,
                     onNameChange = { childName = it },
                     onGenderChange = { genderName = it.name },
-                    onAvatarTokenChange = { avatarToken = it },
-                    onChildPinChanged = { hash, salt ->
-                        childPinHash = hash
-                        childPinSalt = salt
-                    },
                     onContinue = { step = 3 },
-                    isSettingPin = isSettingChildPin,
-                    onSettingPinChange = { isSettingChildPin = it },
                 )
 
                 else -> TvChannelsStep(

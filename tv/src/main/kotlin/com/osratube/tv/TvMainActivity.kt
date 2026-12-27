@@ -13,6 +13,7 @@ import com.osratube.data.security.ProfilePinManager
 import com.osratube.extractor.NewPipeInitializer
 import com.osratube.tv.core.TvLocaleManager
 import com.osratube.tv.data.TvSharedPreferencesStore
+import com.osratube.tv.player.TvPlayerDiagnostics
 import com.osratube.tv.player.TvSponsorBlockManager
 import com.osratube.tv.ui.theme.OsraTubeTvTheme
 
@@ -29,6 +30,7 @@ class TvMainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         NewPipeInitializer.initialize(TvLocaleManager.currentLanguage(this))
+        TvPlayerDiagnostics.installExtractionPathLogger(this)
 
         val database = AppDatabase.getDatabase(this)
         val settingsStore = TvSharedPreferencesStore(this, "osratube_tv_settings")

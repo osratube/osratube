@@ -56,6 +56,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
@@ -76,6 +77,7 @@ import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
 import com.osratube.core.model.toStreamInfoItem
+import com.osratube.core.player.PlaybackQualityPolicy
 import com.osratube.core.player.PlayerCodecSupport
 import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.resolveChannelKey
@@ -87,6 +89,7 @@ import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.extractor.AppDownloader
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.AutoLoadMoreEffect
@@ -138,6 +141,19 @@ fun VideoPlayerScreen(
     val database = remember(context) { AppDatabase.getDatabase(context) }
     val videoLibraryDao = remember(database) { database.videoLibraryDao() }
     val watchHistoryDao = remember(database) { database.watchHistoryDao() }
+    val settingsStore = remember(context) {
+        SharedPreferencesKeyValueStore(context.applicationContext, "osratube_settings")
+    }
+    val qualitySetting = remember(settingsStore) {
+        settingsStore.getString("default_quality", "720") ?: "720"
+    }
+    val qualityCapHeight = remember(qualitySetting) {
+        PlaybackQualityPolicy.parseCapHeight(qualitySetting)
+    }
+    val networkEstimateKbps = remember(video.url) {
+        NetworkSpeedEstimator.estimateDownstreamKbps(context)
+    }
+    val diagnostics = remember(context) { PlayerDiagnostics(context, "phone") }
 
     var isFullscreen by rememberSaveable { mutableStateOf(false) }
     var areControlsVisible by remember { mutableStateOf(true) }
@@ -173,6 +189,8 @@ fun VideoPlayerScreen(
     var currentQuality by remember { mutableStateOf<QualityTrack?>(null) }
     var hlsFallbackUrl by remember(video.url) { mutableStateOf<String?>(null) }
     var triedHlsFallback by remember(video.url) { mutableStateOf(false) }
+    var usingHls by remember(video.url) { mutableStateOf(false) }
+    var extractionPath by remember(video.url) { mutableStateOf("UNKNOWN") }
     var triedInnerTubeFallback by remember(video.url) { mutableStateOf(false) }
     var availableAudioTracks by remember { mutableStateOf<List<PlayerAudioTrack>>(emptyList()) }
     var selectedAudioTrack by remember { mutableStateOf<PlayerAudioTrack?>(null) }
@@ -257,18 +275,18 @@ fun VideoPlayerScreen(
         }
     }
 
-    val dataSourceFactory = remember {
-        DefaultHttpDataSource.Factory()
-            .setUserAgent(AppDownloader.USER_AGENT)
-            .setAllowCrossProtocolRedirects(true)
-    }
-    val mediaSourceFactory = remember(context, dataSourceFactory) {
-        DefaultMediaSourceFactory(dataSourceFactory)
-    }
-
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            addListener(object : Player.Listener {
+    val exoPlayer = remember(context, qualityCapHeight) {
+        ExoPlayer.Builder(context)
+            .setLoadControl(createPlayerLoadControl())
+            .build()
+            .apply {
+                if (qualityCapHeight != null) {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(Int.MAX_VALUE, qualityCapHeight)
+                        .build()
+                }
+                addAnalyticsListener(diagnostics.analyticsListener)
+                addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (isCasting) return
                     isBuffering = (playbackState == Player.STATE_BUFFERING)
@@ -730,6 +748,7 @@ fun VideoPlayerScreen(
                 // End session before exoPlayer is released (order guaranteed by LIFO)
                 Cast.getSingletonInstance(context).endCurrentSession(true)
             }
+            diagnostics.finish()
             exoPlayer.release()
         }
     }
@@ -751,6 +770,9 @@ fun VideoPlayerScreen(
         val builder = TrackSelectionParameters.Builder(context)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, languageTag == null)
             .setSelectUndeterminedTextLanguage(false)
+        if (qualityCapHeight != null) {
+            builder.setMaxVideoSize(Int.MAX_VALUE, qualityCapHeight)
+        }
         if (languageTag != null) {
             builder.setPreferredTextLanguage(languageTag)
         }
@@ -759,6 +781,58 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(selectedCaptionLanguage, availableCaptionTracks) {
         applyCaptionSelection(selectedCaptionLanguage)
+    }
+
+    fun createHlsSource(
+        hlsUrl: String,
+        userAgent: String,
+        captionTracks: List<PlayerCaptionTrack>
+    ): MediaSource? {
+        return runCatching {
+            val hlsFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgent)
+                .setAllowCrossProtocolRedirects(true)
+            val hlsItem = MediaItem.Builder()
+                .setUri(Uri.parse(hlsUrl))
+                .setMimeType(MimeTypes.APPLICATION_M3U8)
+                .setSubtitleConfigurations(buildCaptionConfigurations(captionTracks))
+                .build()
+            DefaultMediaSourceFactory(hlsFactory).createMediaSource(hlsItem)
+        }.getOrNull()
+    }
+
+    fun playHls(
+        hlsUrl: String,
+        fallbackTrack: QualityTrack?,
+        seekPos: Long,
+        shouldPlay: Boolean,
+        captionTracks: List<PlayerCaptionTrack>,
+        captionLanguage: String?
+    ): Boolean {
+        val userAgent = userAgentForStream(fallbackTrack?.videoUrl ?: hlsUrl)
+        val hlsSource = createHlsSource(hlsUrl, userAgent, captionTracks) ?: return false
+        isEnded = false
+        endedVideoUrl = null
+        errorMessage = null
+        usingHls = true
+        triedHlsFallback = true
+        applyCaptionSelection(captionLanguage)
+        diagnostics.start(
+            videoId = videoId,
+            quality = "${fallbackTrack?.label ?: "auto"}-HLS",
+            client = PlayerDiagnostics.clientParam(fallbackTrack?.videoUrl ?: hlsUrl) ?: "HLS",
+            extractionPath = extractionPath,
+            isHls = true,
+            networkKbps = networkEstimateKbps,
+            seekMs = seekPos
+        )
+        exoPlayer.setMediaSource(hlsSource, seekPos.coerceAtLeast(0L))
+        exoPlayer.setPlaybackSpeed(playbackSpeed)
+        if (!isCasting) {
+            exoPlayer.prepare()
+        }
+        exoPlayer.playWhenReady = shouldPlay && currentIsPlayerActive && !isCasting
+        return true
     }
 
     fun playMedia(
@@ -772,6 +846,7 @@ fun VideoPlayerScreen(
         isEnded = false
         endedVideoUrl = null
         errorMessage = null
+        usingHls = false
 
         val trackFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgentForStream(track.videoUrl))
@@ -796,6 +871,15 @@ fun VideoPlayerScreen(
         }
 
         applyCaptionSelection(captionLanguage)
+        diagnostics.start(
+            videoId = videoId,
+            quality = track.label,
+            client = PlayerDiagnostics.clientParam(track.videoUrl) ?: "unknown",
+            extractionPath = extractionPath,
+            isHls = false,
+            networkKbps = networkEstimateKbps,
+            seekMs = seekPos
+        )
         exoPlayer.setMediaSource(mediaSource, seekPos.coerceAtLeast(0L))
         exoPlayer.setPlaybackSpeed(playbackSpeed)
         if (!isCasting) {
@@ -807,12 +891,10 @@ fun VideoPlayerScreen(
 
     onPlayerErrorCallback = { error ->
         val activeTrack = currentQuality
-        val clientParam = runCatching {
-            Uri.parse(activeTrack?.videoUrl.orEmpty()).getQueryParameter("c")
-        }.getOrNull()
+        val clientParam = PlayerDiagnostics.clientParam(activeTrack?.videoUrl)
         Log.e(
             "OsraPlayer",
-            "onPlayerError code=${error.errorCode} name=${error.errorCodeName} client=$clientParam hls=${!hlsFallbackUrl.isNullOrBlank()} msg=${error.message}",
+            "onPlayerError code=${error.errorCode} name=${error.errorCodeName} client=$clientParam path=$extractionPath hls=${!hlsFallbackUrl.isNullOrBlank()} msg=${error.message}",
             error
         )
         val resume = isPlayerActive
@@ -821,17 +903,18 @@ fun VideoPlayerScreen(
             muxedQualities.firstOrNull { it.height <= activeTrack.height } ?: muxedQualities.firstOrNull()
         } else null
         val hls = hlsFallbackUrl?.takeIf { it.isNotBlank() }
-        val hlsSource = if (hls != null && !triedHlsFallback) {
-            runCatching {
-                val hlsItem = MediaItem.Builder()
-                    .setUri(Uri.parse(hls))
-                    .setSubtitleConfigurations(buildCaptionConfigurations(availableCaptionTracks))
-                    .build()
-                mediaSourceFactory.createMediaSource(hlsItem)
-            }.getOrNull()
-        } else null
 
-        if (muxedFallback != null) {
+        if (usingHls && activeTrack != null) {
+            triedHlsFallback = true
+            playMedia(
+                track = activeTrack,
+                audio = if (activeTrack.isVideoOnly) selectedAudioTrack else null,
+                seekPos = seekPos,
+                shouldPlay = resume,
+                captionTracks = availableCaptionTracks,
+                captionLanguage = selectedCaptionLanguage
+            )
+        } else if (muxedFallback != null) {
             currentQuality = muxedFallback
             playMedia(
                 track = muxedFallback,
@@ -841,12 +924,17 @@ fun VideoPlayerScreen(
                 captionTracks = availableCaptionTracks,
                 captionLanguage = selectedCaptionLanguage
             )
-        } else if (hlsSource != null) {
-            triedHlsFallback = true
-            exoPlayer.setMediaSource(hlsSource, seekPos)
-            exoPlayer.setPlaybackSpeed(playbackSpeed)
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = resume
+        } else if (hls != null && !triedHlsFallback &&
+            playHls(
+                hlsUrl = hls,
+                fallbackTrack = activeTrack,
+                seekPos = seekPos,
+                shouldPlay = resume,
+                captionTracks = availableCaptionTracks,
+                captionLanguage = selectedCaptionLanguage
+            )
+        ) {
+            // HLS fallback started in playHls
         } else if (!triedInnerTubeFallback) {
             triedInnerTubeFallback = true
             isLoading = true
@@ -857,35 +945,57 @@ fun VideoPlayerScreen(
                 if (fb != null) {
                     val fbAudio = buildAudioTracks(fb.audioStreams)
                     val fbDefaultAudio = fbAudio.firstOrNull { it.isOriginal } ?: fbAudio.firstOrNull()
-                    val fbQualities = buildQualityTracks(
-                        context = context,
-                        details = fb,
-                        includeVideoOnly = fbDefaultAudio != null
+                    val fbQualities = PlaybackQualityPolicy.filterByCap(
+                        buildQualityTracks(
+                            context = context,
+                            details = fb,
+                            includeVideoOnly = fbDefaultAudio != null
+                        ),
+                        qualityCapHeight
                     )
-                    val fbMuxed = buildQualityTracks(context = context, details = fb, includeVideoOnly = false)
-                    val fbPreferred = fbQualities.firstOrNull { it.isVideoOnly && it.height == 720 }
-                        ?: fbQualities.firstOrNull { it.height == 720 }
-                        ?: fbQualities.firstOrNull { it.isVideoOnly }
-                        ?: fbQualities.firstOrNull()
+                    val fbMuxed = PlaybackQualityPolicy.filterByCap(
+                        buildQualityTracks(context = context, details = fb, includeVideoOnly = false),
+                        qualityCapHeight
+                    )
+                    val fbPreferred = PlaybackQualityPolicy.chooseStartTrack(
+                        tracks = fbQualities,
+                        capHeight = qualityCapHeight,
+                        networkEstimateKbps = networkEstimateKbps
+                    )
                     val fbCaptions = buildCaptionTracks(fb.captions)
-                    if (fbPreferred != null) {
+                    val fbHls = fb.hlsUrl?.takeIf { it.isNotBlank() }
+                    extractionPath = NewPipeVideoExtractor.extractionPathFor(video.url)
+                        ?: "IOS_PRODUCER_FALLBACK"
+                    if (fbPreferred != null || fbHls != null) {
                         availableQualities = fbQualities
                         muxedQualities = fbMuxed
                         currentQuality = fbPreferred
-                        hlsFallbackUrl = fb.hlsUrl?.takeIf { it.isNotBlank() }
+                        hlsFallbackUrl = fbHls
                         availableAudioTracks = fbAudio
                         selectedAudioTrack = fbDefaultAudio
                         availableCaptionTracks = fbCaptions
-                        playMedia(
-                            track = fbPreferred,
-                            audio = fbDefaultAudio,
+                        val startedHls = fbHls != null && playHls(
+                            hlsUrl = fbHls,
+                            fallbackTrack = fbPreferred,
                             seekPos = seekPos,
                             shouldPlay = resume,
                             captionTracks = fbCaptions,
                             captionLanguage = selectedCaptionLanguage
                         )
-                        isLoading = false
-                        return@launch
+                        if (!startedHls && fbPreferred != null) {
+                            playMedia(
+                                track = fbPreferred,
+                                audio = fbDefaultAudio,
+                                seekPos = seekPos,
+                                shouldPlay = resume,
+                                captionTracks = fbCaptions,
+                                captionLanguage = selectedCaptionLanguage
+                            )
+                        }
+                        if (startedHls || fbPreferred != null) {
+                            isLoading = false
+                            return@launch
+                        }
                     }
                 }
                 isLoading = false
@@ -1044,6 +1154,8 @@ fun VideoPlayerScreen(
         currentQuality = null
         hlsFallbackUrl = null
         triedHlsFallback = false
+        usingHls = false
+        extractionPath = "UNKNOWN"
         triedInnerTubeFallback = false
         errorMessage = null
         availableAudioTracks = emptyList()
@@ -1150,22 +1262,28 @@ fun VideoPlayerScreen(
                 val audioTracks = buildAudioTracks(details.audioStreams)
                 val defaultAudio = audioTracks.firstOrNull { it.isOriginal }
                     ?: audioTracks.firstOrNull()
-                val qualityTracks = buildQualityTracks(
-                    context = context,
-                    details = details,
-                    includeVideoOnly = defaultAudio != null
+                val qualityTracks = PlaybackQualityPolicy.filterByCap(
+                    buildQualityTracks(
+                        context = context,
+                        details = details,
+                        includeVideoOnly = defaultAudio != null
+                    ),
+                    qualityCapHeight
                 )
-                val muxedOnlyTracks = buildQualityTracks(
-                    context = context,
-                    details = details,
-                    includeVideoOnly = false
+                val muxedOnlyTracks = PlaybackQualityPolicy.filterByCap(
+                    buildQualityTracks(
+                        context = context,
+                        details = details,
+                        includeVideoOnly = false
+                    ),
+                    qualityCapHeight
                 )
                 val captionTracks = buildCaptionTracks(details.captions)
-                val preferred = qualityTracks.firstOrNull {
-                    it.isVideoOnly && it.height == 720
-                } ?: qualityTracks.firstOrNull { it.height == 720 }
-                    ?: qualityTracks.firstOrNull { it.isVideoOnly }
-                    ?: qualityTracks.firstOrNull()
+                val preferred = PlaybackQualityPolicy.chooseStartTrack(
+                    tracks = qualityTracks,
+                    capHeight = qualityCapHeight,
+                    networkEstimateKbps = networkEstimateKbps
+                )
                 val resolvedCaptionLanguage = previousCaptionLanguage?.takeIf { language ->
                     captionTracks.any { it.languageTag == language }
                 }
@@ -1251,6 +1369,7 @@ fun VideoPlayerScreen(
                     descriptionText = loadedDescription
                     isDescriptionLoading = false
                     descriptionLoadFailed = false
+                    extractionPath = NewPipeVideoExtractor.extractionPathFor(video.url) ?: "UNKNOWN"
                     val builtCastItem = buildCastMediaItem(
                         video = video,
                         displayTitle = displayTitle,
@@ -1262,7 +1381,18 @@ fun VideoPlayerScreen(
                         Toast.makeText(context, castUnavailableText, Toast.LENGTH_SHORT).show()
                         Cast.getSingletonInstance(context).endCurrentSession(true)
                     }
-                    if (preferred != null) {
+                    val hlsUrl = details.hlsUrl?.takeIf { it.isNotBlank() }
+                    val startedHls = hlsUrl != null && playHls(
+                        hlsUrl = hlsUrl,
+                        fallbackTrack = preferred,
+                        seekPos = initialSeekPosition,
+                        shouldPlay = isPlayerActive,
+                        captionTracks = captionTracks,
+                        captionLanguage = resolvedCaptionLanguage
+                    )
+                    if (startedHls) {
+                        isLoading = false
+                    } else if (preferred != null) {
                         playMedia(
                             track = preferred,
                             audio = defaultAudio,
@@ -1272,29 +1402,6 @@ fun VideoPlayerScreen(
                             captionLanguage = resolvedCaptionLanguage
                         )
                         isLoading = false
-                    } else if (!details.hlsUrl.isNullOrBlank()) {
-                        triedHlsFallback = true
-                        val hlsSource = runCatching {
-                            val hlsItem = MediaItem.Builder()
-                                .setUri(Uri.parse(details.hlsUrl))
-                                .setSubtitleConfigurations(buildCaptionConfigurations(captionTracks))
-                                .build()
-                            mediaSourceFactory.createMediaSource(hlsItem)
-                        }.getOrNull()
-                        if (hlsSource != null) {
-                            exoPlayer.setMediaSource(
-                                hlsSource,
-                                initialSeekPosition.coerceAtLeast(0L)
-                            )
-                            exoPlayer.setPlaybackSpeed(playbackSpeed)
-                            exoPlayer.prepare()
-                            exoPlayer.playWhenReady = isPlayerActive
-                            isLoading = false
-                        } else {
-                            Log.e("OsraPlayer", "HLS fallback unavailable (missing media3-exoplayer-hls?) for ${video.url}")
-                            errorMessage = playbackFailedText
-                            isLoading = false
-                        }
                     } else {
                         Log.e("OsraPlayer", "No playable stream found for ${video.url} (videoStreams=${details.videoStreams.size}, videoOnly=${details.videoOnlyStreams.size}, audio=${details.audioStreams.size}, hls=${details.hlsUrl})")
                         errorMessage = noStreamText
@@ -2049,7 +2156,8 @@ private fun buildQualityTracks(
                     width = best.width,
                     height = best.height,
                     codec = best.codec,
-                    isVideoOnly = true
+                    isVideoOnly = true,
+                    bitrateKbps = best.bitrate / 1000
                 )
             }
     } else {
@@ -2078,7 +2186,8 @@ private fun buildQualityTracks(
                 width = best.width,
                 height = best.height,
                 codec = best.codec,
-                isVideoOnly = false
+                isVideoOnly = false,
+                bitrateKbps = best.bitrate / 1000
             )
         }
 

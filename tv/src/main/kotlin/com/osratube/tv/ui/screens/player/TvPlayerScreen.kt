@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,12 +47,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
@@ -64,6 +67,7 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
+import com.osratube.core.player.PlaybackQualityPolicy
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
@@ -75,7 +79,10 @@ import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.formatDuration
 import com.osratube.tv.data.toTvVideo
+import com.osratube.tv.player.TvNetworkSpeedEstimator
+import com.osratube.tv.player.TvPlayerDiagnostics
 import com.osratube.tv.player.TvStreamHelper
+import com.osratube.tv.player.createTvPlayerLoadControl
 import com.osratube.tv.ui.components.TvLoadingView
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
@@ -111,6 +118,34 @@ private fun streamDataSourceFactory(url: String): DefaultHttpDataSource.Factory 
         .setReadTimeoutMs(15_000)
 }
 
+private fun buildProgressiveMediaSource(videoUrl: String, audioUrl: String?): MediaSource {
+    val videoSource = ProgressiveMediaSource.Factory(streamDataSourceFactory(videoUrl))
+        .createMediaSource(MediaItem.fromUri(Uri.parse(videoUrl)))
+    return if (audioUrl != null) {
+        val audioSource = ProgressiveMediaSource.Factory(streamDataSourceFactory(audioUrl))
+            .createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
+        MergingMediaSource(videoSource, audioSource)
+    } else {
+        videoSource
+    }
+}
+
+private fun buildHlsMediaSource(hlsUrl: String, userAgent: String): MediaSource? {
+    return runCatching {
+        val factory = DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(15_000)
+        DefaultMediaSourceFactory(factory).createMediaSource(
+            MediaItem.Builder()
+                .setUri(Uri.parse(hlsUrl))
+                .setMimeType(MimeTypes.APPLICATION_M3U8)
+                .build()
+        )
+    }.getOrNull()
+}
+
 // ─── Which dialog / panel is open ────────────────────────────────────────────
 
 private enum class TvActiveDialog { None, Settings, Description, Quality }
@@ -133,6 +168,8 @@ fun TvPlayerScreen(
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val videoId = remember(video.videoUrl) { extractVideoId(video.videoUrl) }
+    val currentVideoId by rememberUpdatedState(videoId)
+    val currentVideoUrl by rememberUpdatedState(video.videoUrl)
     val videoLibraryDao = remember(services) { services.database.videoLibraryDao() }
     val channelRepository = remember(services) {
         ChannelScreenRepository(
@@ -141,9 +178,31 @@ fun TvPlayerScreen(
             extractor = NewPipeVideoExtractor,
         )
     }
+    val defaultQualitySetting = remember(services) {
+        services.settingsStore.getString("default_quality", "720") ?: "720"
+    }
+    val qualityCapHeight = remember(defaultQualitySetting) {
+        PlaybackQualityPolicy.parseCapHeight(defaultQualitySetting)
+    }
+    val networkEstimateKbps = remember(video.videoUrl) {
+        TvNetworkSpeedEstimator.estimateDownstreamKbps(context)
+    }
+    val diagnostics = remember(context) { TvPlayerDiagnostics(context, "tv") }
 
     // ── ExoPlayer ─────────────────────────────────────────────────────────────
-    val exoPlayer = remember(context) { ExoPlayer.Builder(context).build() }
+    val exoPlayer = remember(context, qualityCapHeight) {
+        ExoPlayer.Builder(context)
+            .setLoadControl(createTvPlayerLoadControl())
+            .build()
+            .apply {
+                if (qualityCapHeight != null) {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(Int.MAX_VALUE, qualityCapHeight)
+                        .build()
+                }
+                addAnalyticsListener(diagnostics.analyticsListener)
+            }
+    }
 
     // ── Playback state ────────────────────────────────────────────────────────
     var isLoadingDetails by remember { mutableStateOf(true) }
@@ -154,6 +213,8 @@ fun TvPlayerScreen(
     var selectedAudioTrack by remember { mutableStateOf<PlayerAudioTrack?>(null) }
     var qualityTracks by remember { mutableStateOf<List<QualityTrack>>(emptyList()) }
     var selectedQuality by remember { mutableStateOf<QualityTrack?>(null) }
+    var usingHls by remember { mutableStateOf(false) }
+    var extractionPath by remember { mutableStateOf("UNKNOWN") }
 
     var isPlaying by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
@@ -221,10 +282,40 @@ fun TvPlayerScreen(
                     }
                 }
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (usingHls) {
+                    val track = selectedQuality
+                    val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                    val wasPlaying = exoPlayer.playWhenReady
+                    usingHls = false
+                    if (track != null) {
+                        val audioUrl = if (track.isVideoOnly && audioTracks.isNotEmpty()) {
+                            audioTracks.first().url
+                        } else null
+                        extractionPath = NewPipeVideoExtractor.extractionPathFor(currentVideoUrl)
+                            ?: extractionPath
+                        diagnostics.start(
+                            videoId = currentVideoId,
+                            quality = track.label,
+                            client = TvPlayerDiagnostics.clientParam(track.videoUrl) ?: "unknown",
+                            extractionPath = extractionPath,
+                            isHls = false,
+                            networkKbps = null,
+                            seekMs = pos
+                        )
+                        exoPlayer.setMediaSource(buildProgressiveMediaSource(track.videoUrl, audioUrl))
+                        exoPlayer.prepare()
+                        exoPlayer.seekTo(pos)
+                        exoPlayer.playWhenReady = wasPlaying
+                    }
+                }
+            }
         }
         exoPlayer.addListener(listener)
 
         onDispose {
+            diagnostics.finish()
             exoPlayer.removeListener(listener)
             activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             exoPlayer.release()
@@ -236,6 +327,8 @@ fun TvPlayerScreen(
         isLoadingDetails = true
         selectedCaptionTrack = null
         selectedAudioTrack = null
+        usingHls = false
+        extractionPath = "UNKNOWN"
         suggestions = emptyList()
         suggestionsHeader = null
         suggestionsPageToken = null
@@ -248,46 +341,54 @@ fun TvPlayerScreen(
         isLoadingDetails = false
 
         if (fetchedDetails != null) {
-            // Quality from parent settings
-            val defaultQuality = services.settingsStore.getString("default_quality", "720") ?: "720"
-            val tracks = TvStreamHelper.buildQualityTracks(context, fetchedDetails)
+            val tracks = PlaybackQualityPolicy.filterByCap(
+                TvStreamHelper.buildQualityTracks(context, fetchedDetails),
+                qualityCapHeight
+            )
             qualityTracks = tracks
-            val chosenQuality = TvStreamHelper.selectDefaultQualityTrack(tracks, defaultQuality)
+            val chosenQuality = TvStreamHelper.selectDefaultQualityTrack(
+                tracks = tracks,
+                preference = defaultQualitySetting,
+                networkEstimateKbps = networkEstimateKbps
+            )
             selectedQuality = chosenQuality
             audioTracks = TvStreamHelper.buildAudioTracks(fetchedDetails.audioStreams)
             selectedAudioTrack = audioTracks.firstOrNull()
             captionTracks = TvStreamHelper.buildCaptionTracks(fetchedDetails.captions)
+            extractionPath = NewPipeVideoExtractor.extractionPathFor(video.videoUrl) ?: "UNKNOWN"
 
-            val currentQuality = selectedQuality
-            val mediaSource = if (currentQuality?.isVideoOnly == true && audioTracks.isNotEmpty()) {
-                val videoSource = ProgressiveMediaSource.Factory(
-                    streamDataSourceFactory(currentQuality.videoUrl)
-                ).createMediaSource(MediaItem.fromUri(Uri.parse(currentQuality.videoUrl)))
-                val audioUrl = audioTracks.first().url
-                val audioSource = ProgressiveMediaSource.Factory(
-                    streamDataSourceFactory(audioUrl)
-                ).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
-                MergingMediaSource(videoSource, audioSource)
+            val hlsUrl = fetchedDetails.hlsUrl?.takeIf { it.isNotBlank() }
+            val hlsSource = hlsUrl?.let {
+                buildHlsMediaSource(
+                    hlsUrl = it,
+                    userAgent = TvStreamHelper.userAgentForStream(chosenQuality?.videoUrl ?: it)
+                )
+            }
+            val mediaSource: MediaSource? = if (hlsSource != null) {
+                usingHls = true
+                hlsSource
             } else {
-                val streamUrl = currentQuality?.videoUrl
+                usingHls = false
+                val streamUrl = chosenQuality?.videoUrl
                     ?: fetchedDetails.videoStreams.firstOrNull()?.url
                 if (!streamUrl.isNullOrBlank()) {
-                    ProgressiveMediaSource.Factory(
-                        streamDataSourceFactory(streamUrl)
-                    ).createMediaSource(MediaItem.fromUri(Uri.parse(streamUrl)))
-                } else if (!fetchedDetails.hlsUrl.isNullOrBlank()) {
-                    val hlsUrl = fetchedDetails.hlsUrl!!
-                    DefaultMediaSourceFactory(streamDataSourceFactory(hlsUrl))
-                        .createMediaSource(
-                            MediaItem.Builder()
-                                .setUri(Uri.parse(hlsUrl))
-                                .setMimeType(MimeTypes.APPLICATION_M3U8)
-                                .build()
-                        )
+                    val audioUrl = if (chosenQuality?.isVideoOnly == true && audioTracks.isNotEmpty()) {
+                        audioTracks.first().url
+                    } else null
+                    buildProgressiveMediaSource(streamUrl, audioUrl)
                 } else null
             }
 
             if (mediaSource != null) {
+                diagnostics.start(
+                    videoId = videoId,
+                    quality = chosenQuality?.label ?: "auto",
+                    client = TvPlayerDiagnostics.clientParam(chosenQuality?.videoUrl ?: hlsUrl) ?: "HLS",
+                    extractionPath = extractionPath,
+                    isHls = usingHls,
+                    networkKbps = networkEstimateKbps,
+                    seekMs = 0L
+                )
                 exoPlayer.setMediaSource(mediaSource)
                 exoPlayer.prepare()
 
@@ -796,22 +897,22 @@ fun TvPlayerScreen(
                 selectedTrack = selectedQuality,
                 onSelectQuality = { track ->
                     selectedQuality = track
+                    usingHls = false
                     val currentPos = exoPlayer.currentPosition
                     val isCurrentlyPlaying = exoPlayer.isPlaying
-                    val mediaSource = if (track.isVideoOnly && audioTracks.isNotEmpty()) {
-                        val videoSource = ProgressiveMediaSource.Factory(
-                            streamDataSourceFactory(track.videoUrl)
-                        ).createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
-                        val audioUrl = audioTracks.first().url
-                        val audioSource = ProgressiveMediaSource.Factory(
-                            streamDataSourceFactory(audioUrl)
-                        ).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
-                        MergingMediaSource(videoSource, audioSource)
-                    } else {
-                        ProgressiveMediaSource.Factory(
-                            streamDataSourceFactory(track.videoUrl)
-                        ).createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
-                    }
+                    val audioUrl = if (track.isVideoOnly && audioTracks.isNotEmpty()) {
+                        audioTracks.first().url
+                    } else null
+                    val mediaSource = buildProgressiveMediaSource(track.videoUrl, audioUrl)
+                    diagnostics.start(
+                        videoId = videoId,
+                        quality = track.label,
+                        client = TvPlayerDiagnostics.clientParam(track.videoUrl) ?: "unknown",
+                        extractionPath = extractionPath,
+                        isHls = false,
+                        networkKbps = networkEstimateKbps,
+                        seekMs = currentPos
+                    )
                     exoPlayer.setMediaSource(mediaSource)
                     exoPlayer.prepare()
                     exoPlayer.seekTo(currentPos)

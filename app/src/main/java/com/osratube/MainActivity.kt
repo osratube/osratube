@@ -67,6 +67,7 @@ import com.osratube.ui.screens.parent.ParentDashboardScreen
 import com.osratube.ui.screens.picker.ProfilePickerScreen
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
 import com.osratube.ui.components.LocalShowOriginalTitles
+import com.osratube.ui.screens.player.PlayerDiagnostics
 import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
 import com.osratube.ui.screens.timeover.TimeOverScreen
@@ -91,6 +92,7 @@ class MainActivity : AppCompatActivity() {
             AppDownloader.init(),
             Localization(LocaleHelper.getCurrentLanguageCode())
         )
+        PlayerDiagnostics.installExtractionPathLogger(this)
         val database = AppDatabase.getDatabase(this)
         lifecycleScope.launch(Dispatchers.IO) {
             MetadataLocaleManager.ensureCurrentLocale(
