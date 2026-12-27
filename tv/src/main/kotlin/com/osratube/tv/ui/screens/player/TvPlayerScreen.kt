@@ -45,11 +45,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
@@ -99,6 +101,14 @@ private fun extractVideoId(url: String): String {
         url.contains("/shorts/") -> url.substringAfter("/shorts/").substringBefore("?")
         else -> url
     }
+}
+
+private fun streamDataSourceFactory(url: String): DefaultHttpDataSource.Factory {
+    return DefaultHttpDataSource.Factory()
+        .setUserAgent(TvStreamHelper.userAgentForStream(url))
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(15_000)
+        .setReadTimeoutMs(15_000)
 }
 
 // ─── Which dialog / panel is open ────────────────────────────────────────────
@@ -248,26 +258,32 @@ fun TvPlayerScreen(
             selectedAudioTrack = audioTracks.firstOrNull()
             captionTracks = TvStreamHelper.buildCaptionTracks(fetchedDetails.captions)
 
-            val dataSourceFactory = DefaultHttpDataSource.Factory()
-                .setUserAgent(TvStreamHelper.USER_AGENT)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(15_000)
-
             val currentQuality = selectedQuality
             val mediaSource = if (currentQuality?.isVideoOnly == true && audioTracks.isNotEmpty()) {
-                val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(currentQuality.videoUrl)))
-                val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(Uri.parse(audioTracks.first().url)))
+                val videoSource = ProgressiveMediaSource.Factory(
+                    streamDataSourceFactory(currentQuality.videoUrl)
+                ).createMediaSource(MediaItem.fromUri(Uri.parse(currentQuality.videoUrl)))
+                val audioUrl = audioTracks.first().url
+                val audioSource = ProgressiveMediaSource.Factory(
+                    streamDataSourceFactory(audioUrl)
+                ).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                 MergingMediaSource(videoSource, audioSource)
             } else {
                 val streamUrl = currentQuality?.videoUrl
                     ?: fetchedDetails.videoStreams.firstOrNull()?.url
-                    ?: fetchedDetails.hlsUrl
                 if (!streamUrl.isNullOrBlank()) {
-                    ProgressiveMediaSource.Factory(dataSourceFactory)
-                        .createMediaSource(MediaItem.fromUri(Uri.parse(streamUrl)))
+                    ProgressiveMediaSource.Factory(
+                        streamDataSourceFactory(streamUrl)
+                    ).createMediaSource(MediaItem.fromUri(Uri.parse(streamUrl)))
+                } else if (!fetchedDetails.hlsUrl.isNullOrBlank()) {
+                    val hlsUrl = fetchedDetails.hlsUrl!!
+                    DefaultMediaSourceFactory(streamDataSourceFactory(hlsUrl))
+                        .createMediaSource(
+                            MediaItem.Builder()
+                                .setUri(Uri.parse(hlsUrl))
+                                .setMimeType(MimeTypes.APPLICATION_M3U8)
+                                .build()
+                        )
                 } else null
             }
 
@@ -782,21 +798,19 @@ fun TvPlayerScreen(
                     selectedQuality = track
                     val currentPos = exoPlayer.currentPosition
                     val isCurrentlyPlaying = exoPlayer.isPlaying
-                    val dataSourceFactory = DefaultHttpDataSource.Factory()
-                        .setUserAgent(TvStreamHelper.USER_AGENT)
-                        .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(15_000)
-                        .setReadTimeoutMs(15_000)
-
                     val mediaSource = if (track.isVideoOnly && audioTracks.isNotEmpty()) {
-                        val videoSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                            .createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
-                        val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
-                            .createMediaSource(MediaItem.fromUri(Uri.parse(audioTracks.first().url)))
+                        val videoSource = ProgressiveMediaSource.Factory(
+                            streamDataSourceFactory(track.videoUrl)
+                        ).createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
+                        val audioUrl = audioTracks.first().url
+                        val audioSource = ProgressiveMediaSource.Factory(
+                            streamDataSourceFactory(audioUrl)
+                        ).createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
                         MergingMediaSource(videoSource, audioSource)
                     } else {
-                        ProgressiveMediaSource.Factory(dataSourceFactory)
-                            .createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
+                        ProgressiveMediaSource.Factory(
+                            streamDataSourceFactory(track.videoUrl)
+                        ).createMediaSource(MediaItem.fromUri(Uri.parse(track.videoUrl)))
                     }
                     exoPlayer.setMediaSource(mediaSource)
                     exoPlayer.prepare()

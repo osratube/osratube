@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -77,6 +78,7 @@ import com.osratube.core.model.QualityTrack
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.player.PlayerCodecSupport
 import com.osratube.core.util.extractVideoId
+import com.osratube.core.util.resolveChannelKey
 import com.osratube.core.util.findActivity
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
@@ -167,7 +169,11 @@ fun VideoPlayerScreen(
     var isStoppingCastForBackground by remember { mutableStateOf(false) }
 
     var availableQualities by remember { mutableStateOf<List<QualityTrack>>(emptyList()) }
+    var muxedQualities by remember { mutableStateOf<List<QualityTrack>>(emptyList()) }
     var currentQuality by remember { mutableStateOf<QualityTrack?>(null) }
+    var hlsFallbackUrl by remember(video.url) { mutableStateOf<String?>(null) }
+    var triedHlsFallback by remember(video.url) { mutableStateOf(false) }
+    var triedInnerTubeFallback by remember(video.url) { mutableStateOf(false) }
     var availableAudioTracks by remember { mutableStateOf<List<PlayerAudioTrack>>(emptyList()) }
     var selectedAudioTrack by remember { mutableStateOf<PlayerAudioTrack?>(null) }
     var availableCaptionTracks by remember { mutableStateOf<List<PlayerCaptionTrack>>(emptyList()) }
@@ -238,6 +244,18 @@ fun VideoPlayerScreen(
     val currentDisplayTitle by rememberUpdatedState(displayTitle)
     val currentVideo by rememberUpdatedState(video)
     var endedVideoUrl by remember { mutableStateOf<String?>(null) }
+    var onPlayerErrorCallback by remember { mutableStateOf<(PlaybackException) -> Unit>({}) }
+    val currentOnPlayerError by rememberUpdatedState(onPlayerErrorCallback)
+
+    fun userAgentForStream(url: String): String {
+        return when {
+            url.contains("c=ANDROID") -> "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip"
+            url.contains("c=IOS_PRODUCER") -> "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=IOS") -> "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=VISIONOS") -> "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; )"
+            else -> AppDownloader.USER_AGENT
+        }
+    }
 
     val dataSourceFactory = remember {
         DefaultHttpDataSource.Factory()
@@ -270,6 +288,11 @@ fun VideoPlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     if (!isCasting) {
                         isPlaying = playing
+                    }
+                }
+                override fun onPlayerError(error: PlaybackException) {
+                    if (!isCasting) {
+                        currentOnPlayerError(error)
                     }
                 }
             })
@@ -748,15 +771,24 @@ fun VideoPlayerScreen(
     ) {
         isEnded = false
         endedVideoUrl = null
+        errorMessage = null
+
+        val trackFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgentForStream(track.videoUrl))
+            .setAllowCrossProtocolRedirects(true)
+        val trackMediaSourceFactory = DefaultMediaSourceFactory(trackFactory)
 
         val mediaItem = MediaItem.Builder()
             .setUri(Uri.parse(track.videoUrl))
             .setSubtitleConfigurations(buildCaptionConfigurations(captionTracks))
             .build()
-        val videoSource = mediaSourceFactory.createMediaSource(mediaItem)
+        val videoSource = trackMediaSourceFactory.createMediaSource(mediaItem)
 
         val mediaSource = if (track.isVideoOnly && audio != null) {
-            val audioSource = ProgressiveMediaSource.Factory(dataSourceFactory)
+            val audioFactory = DefaultHttpDataSource.Factory()
+                .setUserAgent(userAgentForStream(audio.url))
+                .setAllowCrossProtocolRedirects(true)
+            val audioSource = ProgressiveMediaSource.Factory(audioFactory)
                 .createMediaSource(MediaItem.fromUri(audio.url))
             MergingMediaSource(videoSource, audioSource)
         } else {
@@ -771,6 +803,102 @@ fun VideoPlayerScreen(
             exoPlayer.prepare()
         }
         exoPlayer.playWhenReady = shouldPlay && currentIsPlayerActive && !isCasting
+    }
+
+    onPlayerErrorCallback = { error ->
+        val activeTrack = currentQuality
+        val clientParam = runCatching {
+            Uri.parse(activeTrack?.videoUrl.orEmpty()).getQueryParameter("c")
+        }.getOrNull()
+        Log.e(
+            "OsraPlayer",
+            "onPlayerError code=${error.errorCode} name=${error.errorCodeName} client=$clientParam hls=${!hlsFallbackUrl.isNullOrBlank()} msg=${error.message}",
+            error
+        )
+        val resume = isPlayerActive
+        val seekPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+        val muxedFallback = if (activeTrack?.isVideoOnly == true) {
+            muxedQualities.firstOrNull { it.height <= activeTrack.height } ?: muxedQualities.firstOrNull()
+        } else null
+        val hls = hlsFallbackUrl?.takeIf { it.isNotBlank() }
+        val hlsSource = if (hls != null && !triedHlsFallback) {
+            runCatching {
+                val hlsItem = MediaItem.Builder()
+                    .setUri(Uri.parse(hls))
+                    .setSubtitleConfigurations(buildCaptionConfigurations(availableCaptionTracks))
+                    .build()
+                mediaSourceFactory.createMediaSource(hlsItem)
+            }.getOrNull()
+        } else null
+
+        if (muxedFallback != null) {
+            currentQuality = muxedFallback
+            playMedia(
+                track = muxedFallback,
+                audio = null,
+                seekPos = seekPos,
+                shouldPlay = resume,
+                captionTracks = availableCaptionTracks,
+                captionLanguage = selectedCaptionLanguage
+            )
+        } else if (hlsSource != null) {
+            triedHlsFallback = true
+            exoPlayer.setMediaSource(hlsSource, seekPos)
+            exoPlayer.setPlaybackSpeed(playbackSpeed)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = resume
+        } else if (!triedInnerTubeFallback) {
+            triedInnerTubeFallback = true
+            isLoading = true
+            scope.launch {
+                val fb = withContext(Dispatchers.IO) {
+                    NewPipeVideoExtractor.fetchVideoDetailsFallback(video.url)
+                }
+                if (fb != null) {
+                    val fbAudio = buildAudioTracks(fb.audioStreams)
+                    val fbDefaultAudio = fbAudio.firstOrNull { it.isOriginal } ?: fbAudio.firstOrNull()
+                    val fbQualities = buildQualityTracks(
+                        context = context,
+                        details = fb,
+                        includeVideoOnly = fbDefaultAudio != null
+                    )
+                    val fbMuxed = buildQualityTracks(context = context, details = fb, includeVideoOnly = false)
+                    val fbPreferred = fbQualities.firstOrNull { it.isVideoOnly && it.height == 720 }
+                        ?: fbQualities.firstOrNull { it.height == 720 }
+                        ?: fbQualities.firstOrNull { it.isVideoOnly }
+                        ?: fbQualities.firstOrNull()
+                    val fbCaptions = buildCaptionTracks(fb.captions)
+                    if (fbPreferred != null) {
+                        availableQualities = fbQualities
+                        muxedQualities = fbMuxed
+                        currentQuality = fbPreferred
+                        hlsFallbackUrl = fb.hlsUrl?.takeIf { it.isNotBlank() }
+                        availableAudioTracks = fbAudio
+                        selectedAudioTrack = fbDefaultAudio
+                        availableCaptionTracks = fbCaptions
+                        playMedia(
+                            track = fbPreferred,
+                            audio = fbDefaultAudio,
+                            seekPos = seekPos,
+                            shouldPlay = resume,
+                            captionTracks = fbCaptions,
+                            captionLanguage = selectedCaptionLanguage
+                        )
+                        isLoading = false
+                        return@launch
+                    }
+                }
+                isLoading = false
+                isBuffering = false
+                isPlaying = false
+                errorMessage = playbackFailedText
+            }
+        } else {
+            isLoading = false
+            isBuffering = false
+            isPlaying = false
+            errorMessage = playbackFailedText
+        }
     }
 
     fun seekBy(deltaMs: Long) {
@@ -912,7 +1040,12 @@ fun VideoPlayerScreen(
         currentChannelAvatarUrl = video.uploaderAvatars.maxByOrNull { it.width }?.url.orEmpty()
         suggestedChannelAvatarUrl = ""
         availableQualities = emptyList()
+        muxedQualities = emptyList()
         currentQuality = null
+        hlsFallbackUrl = null
+        triedHlsFallback = false
+        triedInnerTubeFallback = false
+        errorMessage = null
         availableAudioTracks = emptyList()
         selectedAudioTrack = null
         availableCaptionTracks = emptyList()
@@ -931,6 +1064,55 @@ fun VideoPlayerScreen(
 
         val previousCaptionLanguage = selectedCaptionLanguage
 
+        val cachedChildSuggestions = if (activeProfile != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val channelKey = resolveChannelKey("", "", channelUrl)
+                    val channelDao = database.channelDao()
+                    val allowed = if (channelKey.isNotBlank()) {
+                        videoLibraryDao.getVideos(channelKey)
+                    } else emptyList()
+                    allowed
+                        .filter { cv ->
+                            cv.deletedAt == null &&
+                                cv.videoId != videoId &&
+                                channelDao.isVideoBlocked(activeProfile.id, cv.videoId) == 0
+                        }
+                        .take(30)
+                        .map { cv ->
+                            val item = StreamInfoItem(
+                                org.schabi.newpipe.extractor.ServiceList.YouTube.serviceId,
+                                cv.videoUrl,
+                                cv.title,
+                                org.schabi.newpipe.extractor.stream.StreamType.VIDEO_STREAM
+                            ).apply {
+                                duration = cv.durationSeconds
+                                uploaderName = cv.channelName
+                                uploaderUrl = cv.channelUrl
+                                viewCount = cv.viewCount
+                                textualUploadDate = cv.uploadDateText
+                                thumbnails = if (cv.thumbnailUrl.isNotBlank()) {
+                                    listOf(
+                                        org.schabi.newpipe.extractor.Image(
+                                            cv.thumbnailUrl,
+                                            0,
+                                            0,
+                                            org.schabi.newpipe.extractor.Image.ResolutionLevel.UNKNOWN
+                                        )
+                                    )
+                                } else emptyList()
+                            }
+                            SuggestedVideoUi(item, cv.channelUrl, currentChannelAvatarUrl)
+                        }
+                }.getOrElse { emptyList() }
+            }
+        } else emptyList()
+
+        if (cachedChildSuggestions.isNotEmpty()) {
+            dynamicSuggestedVideos = cachedChildSuggestions
+            isSuggestionsLoading = false
+        }
+
         withContext(Dispatchers.IO) {
             if (sponsorBlockManager.isEnabled) {
                 sponsorSegments = sponsorBlockManager.getSponsorSegments(videoId)
@@ -942,6 +1124,10 @@ fun VideoPlayerScreen(
                     videoDetails = NewPipeVideoExtractor.fetchVideoDetails(video.url)
                     if (videoDetails != null) break
                 } catch (e: Exception) {
+                    Log.e("OsraPlayer", "fetchVideoDetails attempt=$attempt failed for ${video.url}: ${e.javaClass.simpleName}: ${e.message}", e)
+                    if (e is org.schabi.newpipe.extractor.exceptions.ExtractionException) {
+                        break
+                    }
                     delay(400)
                 }
             }
@@ -968,6 +1154,11 @@ fun VideoPlayerScreen(
                     context = context,
                     details = details,
                     includeVideoOnly = defaultAudio != null
+                )
+                val muxedOnlyTracks = buildQualityTracks(
+                    context = context,
+                    details = details,
+                    includeVideoOnly = false
                 )
                 val captionTracks = buildCaptionTracks(details.captions)
                 val preferred = qualityTracks.firstOrNull {
@@ -1040,13 +1231,17 @@ fun VideoPlayerScreen(
                 withContext(Dispatchers.Main) {
                     initialSeekPosition = resolvedSeekPosition
                     availableQualities = qualityTracks
+                    muxedQualities = muxedOnlyTracks
                     currentQuality = preferred
+                    hlsFallbackUrl = details.hlsUrl?.takeIf { it.isNotBlank() }
                     availableAudioTracks = audioTracks
                     selectedAudioTrack = defaultAudio
                     availableCaptionTracks = captionTracks
                     selectedCaptionLanguage = resolvedCaptionLanguage
                     currentChannelAvatarUrl = resolvedChannelAvatar.ifBlank { currentChannelAvatarUrl }
-                    dynamicSuggestedVideos = newSuggestions
+                    if (newSuggestions.isNotEmpty()) {
+                        dynamicSuggestedVideos = newSuggestions
+                    }
                     suggestedChannelUrl = suggestionSourceUrl
                     suggestedChannelAvatarUrl = loadedSuggestedChannelAvatarUrl
                     suggestionsSource = nextSuggestionsSource
@@ -1077,7 +1272,31 @@ fun VideoPlayerScreen(
                             captionLanguage = resolvedCaptionLanguage
                         )
                         isLoading = false
+                    } else if (!details.hlsUrl.isNullOrBlank()) {
+                        triedHlsFallback = true
+                        val hlsSource = runCatching {
+                            val hlsItem = MediaItem.Builder()
+                                .setUri(Uri.parse(details.hlsUrl))
+                                .setSubtitleConfigurations(buildCaptionConfigurations(captionTracks))
+                                .build()
+                            mediaSourceFactory.createMediaSource(hlsItem)
+                        }.getOrNull()
+                        if (hlsSource != null) {
+                            exoPlayer.setMediaSource(
+                                hlsSource,
+                                initialSeekPosition.coerceAtLeast(0L)
+                            )
+                            exoPlayer.setPlaybackSpeed(playbackSpeed)
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = isPlayerActive
+                            isLoading = false
+                        } else {
+                            Log.e("OsraPlayer", "HLS fallback unavailable (missing media3-exoplayer-hls?) for ${video.url}")
+                            errorMessage = playbackFailedText
+                            isLoading = false
+                        }
                     } else {
+                        Log.e("OsraPlayer", "No playable stream found for ${video.url} (videoStreams=${details.videoStreams.size}, videoOnly=${details.videoOnlyStreams.size}, audio=${details.audioStreams.size}, hls=${details.hlsUrl})")
                         errorMessage = noStreamText
                         isLoading = false
                     }
@@ -1246,6 +1465,21 @@ fun VideoPlayerScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = CoralAccent, strokeWidth = 3.dp)
                     }
+                } else if (errorMessage != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.75f))
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
 
                 androidx.compose.animation.AnimatedVisibility(
@@ -1356,6 +1590,21 @@ fun VideoPlayerScreen(
                     } else if (isBuffering) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = CoralAccent, strokeWidth = 3.dp)
+                        }
+                    } else if (errorMessage != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.75f))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
 

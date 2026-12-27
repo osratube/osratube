@@ -17,6 +17,16 @@ object TvStreamHelper {
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0"
 
+    fun userAgentForStream(url: String): String {
+        return when {
+            url.contains("c=ANDROID") -> "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip"
+            url.contains("c=IOS_PRODUCER") -> "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=IOS") -> "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=VISIONOS") -> "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; )"
+            else -> USER_AGENT
+        }
+    }
+
     fun buildQualityTracks(
         context: Context,
         details: VideoDetails,
