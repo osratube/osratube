@@ -16,12 +16,15 @@ import com.osratube.core.extractor.VideoStreamInfo
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelVideoUi
+import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.core.util.extractVideoId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -43,8 +46,24 @@ object NewPipeVideoExtractor : VideoExtractor {
         )
     }
 
+    fun fetchVideoDetailsFallback(videoUrl: String): VideoDetails? {
+        val id = extractVideoId(videoUrl)
+        return InnerTubePlayerFallback.fetchVideoDetails(id)
+    }
+
     override suspend fun fetchVideoDetails(videoUrl: String): VideoDetails {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val info = try {
+            StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        } catch (e: Exception) {
+            if (e is ParsingException || e is ExtractionException) {
+                val fallback = InnerTubePlayerFallback.fetchVideoDetails(extractVideoId(videoUrl))
+                if (fallback != null) {
+                    return fallback
+                }
+                ExtractionHealthTracker.recordExtractionFailure()
+            }
+            throw e
+        }
         return VideoDetails(
             videoId = info.id.orEmpty(),
             title = info.name,
