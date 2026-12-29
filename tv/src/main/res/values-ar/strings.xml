@@ -26,7 +26,8 @@
     <string name="onboarding_continue">متابعة</string>
 
     <string name="onboarding_parent_pin_title">أنشئ رمز PIN للوالدين</string>
-    <string name="onboarding_parent_pin_subtitle">يحمي هذا الرمز منطقة الوالدين. لا تستخدم 0000.</string>
+    <string name="onboarding_parent_pin_subtitle">يحمي هذا الرمز منطقة الوالدين. يمكنك تعيينه لاحقًا أيضًا.</string>
+    <string name="onboarding_pin_skip">تخطي الآن</string>
 
     <string name="pin_enter_title">أدخل رمز PIN من 4 أرقام</string>
     <string name="pin_confirm_title">أكّد رمز PIN من 4 أرقام</string>
@@ -45,6 +46,7 @@
     <string name="child_gender_label">الصورة الرمزية</string>
     <string name="child_boy">ولد</string>
     <string name="child_girl">بنت</string>
+    <string name="onboarding_child_gender_continue_hint">أدخل اسم الطفل أولًا ثم اختر الجنس للمتابعة.</string>
     <string name="child_avatar_title">اختر الصورة</string>
 
     <string name="child_pin_title">رمز PIN اختياري للطفل</string>
@@ -57,6 +59,14 @@
     <string name="onboarding_channels_title">اختر قنوات البداية</string>
     <string name="onboarding_channels_subtitle">اختياري. يمكنك التخطي وإضافة القنوات لاحقًا.</string>
     <string name="onboarding_channels_selected">المحدد: %1$d</string>
+    <string name="preset_channel_zakaria_desc">قصار السور والحروف والأرقام</string>
+    <string name="preset_channel_kids_islamweb_desc">قصص الأنبياء والأخلاق والتجويد</string>
+    <string name="preset_channel_adnan_desc">سور وأذكار وأناشيد للأطفال</string>
+    <string name="preset_channel_zido_desc">أحاديث نبوية وقصص هادفة وأناشيد، من منصة تربوية بإشراف مختصين</string>
+    <string name="preset_channel_mobdeoon_desc">تعليم الصلاة وقصص القرآن والصيام وجسم الإنسان، يناسب غالبًا فوق 9 سنوات</string>
+    <string name="preset_channel_moatasim_desc">يوميات تربوية بين أب وابنه بالفصحى</string>
+    <string name="preset_channel_siraj_desc">محتوى تعليمي وترفيهي للأطفال</string>
+    <string name="preset_channel_zadalhorof_desc">تعليم الحروف والقراءة للأطفال</string>
     <string name="onboarding_create_profile">إنشاء الملف</string>
     <string name="onboarding_creating_profile">جارٍ إنشاء الملف…</string>
     <string name="onboarding_setup_failed">تعذّر إكمال الإعداد. حاول مرة أخرى.</string>
@@ -108,6 +118,12 @@
     <string name="player_repeat">التكرار</string>
     <string name="player_repeat_on">التكرار: مفعل</string>
     <string name="player_repeat_off">التكرار: معطل</string>
+    <string name="player_repeat_next">التكرار: الانتقال للتالي</string>
+    <string name="player_previous">السابق</string>
+    <string name="player_next">التالي</string>
+    <string name="player_replay">إعادة</string>
+    <string name="player_seek_updating">تحديث فوري</string>
+    <string name="player_seek_buffering">جارٍ تجهيز الموضع</string>
     <string name="player_like">المفضلة</string>
     <string name="player_settings">الإعدادات</string>
     <string name="player_sleep_timer">مؤقت النوم</string>
@@ -226,6 +242,7 @@
     <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
     <string name="update_now_btn">تحديث الآن</string>
     <string name="update_later_btn">لاحقًا</string>
+    <string name="update_cancel_download_btn">إلغاء التحميل</string>
     <string name="update_install_ready_btn">تثبيت التحديث</string>
     <string name="update_permission_required">فعّل السماح بالتثبيت من هذا المصدر، ثم اضغط تثبيت التحديث.</string>
     <string name="update_check_btn">التحقق من التحديث</string>

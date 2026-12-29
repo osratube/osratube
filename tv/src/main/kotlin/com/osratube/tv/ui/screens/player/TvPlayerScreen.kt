@@ -12,9 +12,16 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,6 +48,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -58,6 +66,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
+import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.core.extractor.PageToken
@@ -83,9 +92,12 @@ import com.osratube.tv.player.TvNetworkSpeedEstimator
 import com.osratube.tv.player.TvPlayerDiagnostics
 import com.osratube.tv.player.TvStreamHelper
 import com.osratube.tv.player.createTvPlayerLoadControl
-import com.osratube.tv.ui.components.TvLoadingView
+import com.osratube.tv.ui.components.TvLoadingIndicator
+import com.osratube.tv.ui.theme.TvPrimary
+import com.osratube.tv.ui.theme.TvSurface
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
+import com.osratube.tv.ui.theme.TvTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -206,6 +218,7 @@ fun TvPlayerScreen(
 
     // ── Playback state ────────────────────────────────────────────────────────
     var isLoadingDetails by remember { mutableStateOf(true) }
+    var loadedVideoId by remember { mutableStateOf<String?>(null) }
     var details by remember { mutableStateOf<VideoDetails?>(null) }
     var captionTracks by remember { mutableStateOf<List<PlayerCaptionTrack>>(emptyList()) }
     var selectedCaptionTrack by remember { mutableStateOf<PlayerCaptionTrack?>(null) }
@@ -217,7 +230,10 @@ fun TvPlayerScreen(
     var extractionPath by remember { mutableStateOf("UNKNOWN") }
 
     var isPlaying by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(false) }
+    var isEnded by remember { mutableStateOf(false) }
     var currentPositionMs by remember { mutableLongStateOf(0L) }
+    var pendingSeekPositionMs by remember { mutableStateOf<Long?>(null) }
     var bufferedPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
@@ -234,6 +250,66 @@ fun TvPlayerScreen(
     var suggestionsPageToken by remember { mutableStateOf<PageToken?>(null) }
     var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
 
+    // Session navigation history / visited videos to avoid A ↔ B ping-pong
+    var sessionHistory by remember { mutableStateOf<List<TvVideoItem>>(emptyList()) }
+    var visitedVideoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val playlistNextVideo = if (
+        playlist.isNotEmpty() &&
+        playlistIndex in playlist.indices &&
+        playlistIndex + 1 < playlist.size
+    ) {
+        playlist[playlistIndex + 1]
+    } else {
+        null
+    }
+    val playlistPreviousVideo = if (
+        playlist.isNotEmpty() &&
+        playlistIndex in playlist.indices &&
+        playlistIndex > 0
+    ) {
+        playlist[playlistIndex - 1]
+    } else {
+        null
+    }
+    val nextSuggestion = suggestions.firstOrNull { candidate ->
+        candidate.videoId != video.videoId && candidate.videoId !in visitedVideoIds
+    }
+    val nextTargetVideo = if (isParentMode) null else playlistNextVideo ?: nextSuggestion
+    val previousTargetVideo = if (isParentMode) {
+        null
+    } else {
+        sessionHistory.lastOrNull() ?: playlistPreviousVideo
+    }
+
+    fun navigateToVideo(target: TvVideoItem, pushCurrent: Boolean) {
+        if (target.videoId == video.videoId) return
+        if (pushCurrent) {
+            sessionHistory = (sessionHistory + video).takeLast(50)
+        }
+        isEnded = false
+        onVideoChange(target, listOf(target), 0)
+    }
+
+    fun navigateToNext() {
+        val target = nextTargetVideo ?: return
+        navigateToVideo(target, pushCurrent = true)
+    }
+
+    fun navigateToPrevious() {
+        val target = previousTargetVideo ?: return
+        val historyLast = sessionHistory.lastOrNull()
+        if (historyLast != null && historyLast.videoId == target.videoId) {
+            sessionHistory = sessionHistory.dropLast(1)
+        }
+        navigateToVideo(target, pushCurrent = false)
+    }
+
+    val latestNavigateTo = rememberUpdatedState<(TvVideoItem, Boolean) -> Unit>(
+        { target, pushCurrent -> navigateToVideo(target, pushCurrent) }
+    )
+    val latestNextTarget = rememberUpdatedState(nextTargetVideo)
+    val latestRepeatMode = rememberUpdatedState(repeatMode)
 
     // ── Favorite state (reactive from DB) ─────────────────────────────────────
     val favoriteCount by videoLibraryDao
@@ -248,10 +324,18 @@ fun TvPlayerScreen(
     var timeLimitReached by remember { mutableStateOf(false) }
     var sponsorNotice by remember { mutableStateOf(false) }
     var seekNoticeText by remember { mutableStateOf<String?>(null) }
+    var playerNoticeText by remember { mutableStateOf<String?>(null) }
+    var seekHudDelta by remember { mutableStateOf<String?>(null) }
+    var seekHudTarget by remember { mutableStateOf<String?>(null) }
+    var seekHudRevision by remember { mutableIntStateOf(0) }
+    var seekRepeatCount by remember { mutableIntStateOf(0) }
+    var lastSeekDirection by remember { mutableStateOf<Boolean?>(null) }
+    var lastSeekAtMs by remember { mutableLongStateOf(0L) }
 
     // Focus requesters
     val playPauseFocusRequester  = remember { FocusRequester() }
     val progressBarFocusRequester = remember { FocusRequester() }
+    val bottomControlsFocusRequester = remember { FocusRequester() }
     val rootFocusRequester       = remember { FocusRequester() }
 
     // Suggestions panel — open state + which button to return focus to on close
@@ -267,19 +351,32 @@ fun TvPlayerScreen(
             }
 
             override fun onPlaybackStateChanged(state: Int) {
+                isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_ENDED) {
-                    when (repeatMode) {
+                    when (latestRepeatMode.value) {
                         TvRepeatMode.One -> {
+                            isEnded = false
                             exoPlayer.seekTo(0L)
                             exoPlayer.play()
                         }
-                        TvRepeatMode.Off -> {
-                            if (playlistIndex + 1 < playlist.size) {
-                                val nextIndex = playlistIndex + 1
-                                onVideoChange(playlist[nextIndex], playlist, nextIndex)
+                        TvRepeatMode.Next -> {
+                            val next = latestNextTarget.value
+                            if (next != null) {
+                                latestNavigateTo.value(next, true)
+                            } else {
+                                isEnded = true
+                                exoPlayer.pause()
+                                controlsVisible = true
                             }
                         }
+                        TvRepeatMode.Off -> {
+                            isEnded = true
+                            exoPlayer.pause()
+                            controlsVisible = true
+                        }
                     }
+                } else if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
+                    isEnded = false
                 }
             }
 
@@ -325,6 +422,24 @@ fun TvPlayerScreen(
     // ── Fetch details & setup MediaSource ──────────────────────────────────────
     LaunchedEffect(video.videoUrl) {
         isLoadingDetails = true
+        isEnded = false
+        loadedVideoId = null
+        currentPositionMs = 0L
+        pendingSeekPositionMs = null
+        bufferedPositionMs = 0L
+        durationMs = 0L
+        isBuffering = false
+        isPlaying = false
+        seekHudDelta = null
+        seekHudTarget = null
+        seekHudRevision = 0
+        seekRepeatCount = 0
+        lastSeekDirection = null
+        lastSeekAtMs = 0L
+        exoPlayer.pause()
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
+        visitedVideoIds = visitedVideoIds + video.videoId
         selectedCaptionTrack = null
         selectedAudioTrack = null
         usingHls = false
@@ -380,6 +495,12 @@ fun TvPlayerScreen(
             }
 
             if (mediaSource != null) {
+                val savedHistory = withContext(Dispatchers.IO) {
+                    services.database.watchHistoryDao().getEntry(profile.id, videoId)
+                }
+                val startPositionMs = savedHistory?.lastPositionMs
+                    ?.takeIf { it > 5_000L }
+                    ?: 0L
                 diagnostics.start(
                     videoId = videoId,
                     quality = chosenQuality?.label ?: "auto",
@@ -387,17 +508,11 @@ fun TvPlayerScreen(
                     extractionPath = extractionPath,
                     isHls = usingHls,
                     networkKbps = networkEstimateKbps,
-                    seekMs = 0L
+                    seekMs = startPositionMs
                 )
-                exoPlayer.setMediaSource(mediaSource)
+                exoPlayer.setMediaSource(mediaSource, startPositionMs)
                 exoPlayer.prepare()
-
-                val savedHistory = withContext(Dispatchers.IO) {
-                    services.database.watchHistoryDao().getEntry(profile.id, videoId)
-                }
-                if (savedHistory != null && savedHistory.lastPositionMs > 5_000L) {
-                    exoPlayer.seekTo(savedHistory.lastPositionMs)
-                }
+                loadedVideoId = videoId
                 exoPlayer.play()
             }
 
@@ -454,16 +569,23 @@ fun TvPlayerScreen(
     }
 
     // ── Playback loop ──────────────────────────────────────────────────────────
-    LaunchedEffect(exoPlayer, videoId) {
+    LaunchedEffect(exoPlayer, loadedVideoId) {
+        val activeVideoId = loadedVideoId ?: return@LaunchedEffect
         var lastHistoryWrite = 0L
         val sponsorSegments = withContext(Dispatchers.IO) {
-            services.sponsorBlockManager.getSponsorSegments(videoId)
+            services.sponsorBlockManager.getSponsorSegments(activeVideoId)
         }
 
         while (isActive) {
+            if (loadedVideoId != activeVideoId) break
             val currentPos = exoPlayer.currentPosition
             val dur = exoPlayer.duration.coerceAtLeast(0L)
             currentPositionMs = currentPos
+            pendingSeekPositionMs?.let { pending ->
+                if (kotlin.math.abs(currentPos - pending) < 1_500L) {
+                    pendingSeekPositionMs = null
+                }
+            }
             durationMs = dur
             bufferedPositionMs = exoPlayer.bufferedPosition
 
@@ -496,7 +618,7 @@ fun TvPlayerScreen(
                 if (!isParentMode && now - lastHistoryWrite >= 5_000L && currentPos > 0L) {
                     lastHistoryWrite = now
                     val history = WatchHistory(
-                        videoId = videoId,
+                        videoId = activeVideoId,
                         profileId = profile.id,
                         title = video.title,
                         channelName = video.channelName,
@@ -543,14 +665,31 @@ fun TvPlayerScreen(
     LaunchedEffect(seekNoticeText) {
         if (seekNoticeText != null) { delay(2_000L); seekNoticeText = null }
     }
+    LaunchedEffect(playerNoticeText) {
+        if (playerNoticeText != null) { delay(2_000L); playerNoticeText = null }
+    }
+    LaunchedEffect(seekHudRevision) {
+        if (seekHudRevision > 0) {
+            delay(1_800L)
+            seekHudDelta = null
+            seekHudTarget = null
+        }
+    }
 
     // ── Focus management ──────────────────────────────────────────────────────
-    // Return focus to play-pause when controls become visible or dialog closes
-    LaunchedEffect(controlsVisible, activeDialog) {
+    LaunchedEffect(Unit) {
         withFrameNanos { }
+        runCatching { playPauseFocusRequester.requestFocus() }
+    }
+    LaunchedEffect(controlsVisible) {
         if (!controlsVisible) {
+            withFrameNanos { }
             runCatching { rootFocusRequester.requestFocus() }
-        } else if (activeDialog == TvActiveDialog.None) {
+        }
+    }
+    LaunchedEffect(isLoadingDetails, isEnded) {
+        if (!isLoadingDetails && controlsVisible && activeDialog == TvActiveDialog.None) {
+            withFrameNanos { }
             runCatching { playPauseFocusRequester.requestFocus() }
         }
     }
@@ -573,6 +712,58 @@ fun TvPlayerScreen(
         TvTimeOverScreen(onExit = onBack)
         return
     }
+
+    fun togglePlayback() {
+        if (isEnded) {
+            isEnded = false
+            pendingSeekPositionMs = null
+            exoPlayer.seekTo(0L)
+            exoPlayer.play()
+        } else if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+        } else {
+            exoPlayer.play()
+        }
+    }
+
+    fun seekByDirection(isForward: Boolean) {
+        val now = System.currentTimeMillis()
+        if (lastSeekDirection == isForward && now - lastSeekAtMs <= 1_000L) {
+            seekRepeatCount++
+        } else {
+            seekRepeatCount = 0
+            lastSeekDirection = isForward
+        }
+        lastSeekAtMs = now
+        val stepMs = when {
+            seekRepeatCount < 3 -> 10_000L
+            seekRepeatCount < 7 -> 30_000L
+            else -> 60_000L
+        }
+        val totalMs = durationMs.takeIf { it > 0L } ?: (video.durationSeconds * 1000L)
+        val baseMs = pendingSeekPositionMs ?: currentPositionMs
+        val rawTarget = baseMs + if (isForward) stepMs else -stepMs
+        val targetMs = if (totalMs > 0L) {
+            rawTarget.coerceIn(0L, totalMs)
+        } else {
+            rawTarget.coerceAtLeast(0L)
+        }
+        pendingSeekPositionMs = targetMs
+        currentPositionMs = targetMs
+        exoPlayer.seekTo(targetMs)
+        seekNoticeText = null
+        playerNoticeText = null
+        seekHudDelta = if (isForward) "+${stepMs / 1000}s" else "−${stepMs / 1000}s"
+        seekHudTarget = formatDuration(targetMs / 1000L)
+        seekHudRevision++
+    }
+
+    val displayPositionMs = pendingSeekPositionMs ?: currentPositionMs
+    val repeatOffLabel = stringResource(R.string.player_repeat_off)
+    val repeatOnLabel = stringResource(R.string.player_repeat_on)
+    val repeatNextLabel = stringResource(R.string.player_repeat_next)
+    val seekUpdatingLabel = stringResource(R.string.player_seek_updating)
+    val seekBufferingLabel = stringResource(R.string.player_seek_buffering)
 
     Box(
         modifier = modifier
@@ -613,36 +804,45 @@ fun TvPlayerScreen(
 
                     Key.DirectionCenter, Key.Enter, Key.MediaPlayPause -> {
                         if (!controlsVisible) {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                            seekNoticeText = if (exoPlayer.isPlaying) "▶" else "⏸"
+                            val wasEnded = isEnded
+                            val wasPlaying = exoPlayer.isPlaying
+                            togglePlayback()
+                            seekNoticeText = if (wasEnded) "play" else if (wasPlaying) "pause" else "play"
                             true
                         } else false
                     }
 
                     Key.DirectionLeft -> {
                         if (!controlsVisible) {
-                            val newPos = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                            exoPlayer.seekTo(newPos)
-                            seekNoticeText = "−10s (${formatDuration(newPos / 1000L)})"
+                            seekByDirection(isForward = false)
                             true
                         } else false
                     }
 
                     Key.DirectionRight -> {
                         if (!controlsVisible) {
-                            val newPos = (exoPlayer.currentPosition + 10_000L).coerceAtMost(durationMs)
-                            exoPlayer.seekTo(newPos)
-                            seekNoticeText = "+10s (${formatDuration(newPos / 1000L)})"
+                            seekByDirection(isForward = true)
                             true
                         } else false
                     }
 
-                    Key.DirectionUp, Key.DirectionDown -> {
+                    Key.DirectionUp -> {
                         if (!controlsVisible) {
                             controlsVisible = true
                             scope.launch {
                                 withFrameNanos { }
                                 runCatching { playPauseFocusRequester.requestFocus() }
+                            }
+                            true
+                        } else false
+                    }
+
+                    Key.DirectionDown -> {
+                        if (!controlsVisible) {
+                            controlsVisible = true
+                            scope.launch {
+                                withFrameNanos { }
+                                runCatching { bottomControlsFocusRequester.requestFocus() }
                             }
                             true
                         } else false
@@ -663,31 +863,47 @@ fun TvPlayerScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (isLoadingDetails) {
-            TvLoadingView(
-                message = stringResource(R.string.feed_loading),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
 
-        // ── Seek / play-pause HUD ──────────────────────────────────────────────
+
+        // ── Play/pause HUD (hidden controls) ───────────────────────────────────
         AnimatedVisibility(
-            visible = seekNoticeText != null,
+            visible = seekNoticeText != null && !isLoadingDetails && !isBuffering &&
+                seekHudDelta == null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.Center),
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(TvSurfaceRaised.copy(alpha = 0.9f))
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-            ) {
-                Text(
-                    text = seekNoticeText.orEmpty(),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TvTextPrimary,
-                )
+            if (seekNoticeText == "play" || seekNoticeText == "pause") {
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(CircleShape)
+                        .background(TvSurface.copy(alpha = 0.85f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            if (seekNoticeText == "pause") R.drawable.ic_pause else R.drawable.ic_play
+                        ),
+                        contentDescription = null,
+                        tint = TvTextPrimary,
+                        modifier = Modifier.size(40.dp),
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(TvSurfaceRaised.copy(alpha = 0.9f))
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = seekNoticeText.orEmpty(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TvTextPrimary,
+                    )
+                }
             }
         }
 
@@ -717,46 +933,47 @@ fun TvPlayerScreen(
         // ── Controls overlay ───────────────────────────────────────────────────
         // Hidden while suggestions panel is open (panel slides above everything)
         TvPlayerControlsOverlay(
-            visible = controlsVisible && activeDialog == TvActiveDialog.None && !isSuggestionsPanelOpen,
+            visible = controlsVisible && activeDialog == TvActiveDialog.None &&
+                !isSuggestionsPanelOpen && !isLoadingDetails,
             title = video.title,
             channelName = video.channelName,
             channelAvatarPreset = TvAvatarPresets.fromToken(video.channelAvatarUrl),
             isPlaying = isPlaying,
+            isEnded = isEnded,
+            isBuffering = isBuffering,
             isLiked = isLiked,
             isChild = true,
-            currentPositionMs = currentPositionMs,
+            currentPositionMs = displayPositionMs,
             bufferedPositionMs = bufferedPositionMs,
             durationMs = durationMs,
             repeatMode = repeatMode,
             currentSpeed = playbackSpeed,
             hasCaptions = captionTracks.isNotEmpty(),
             hasSleepTimer = sleepTimerMinutes != null,
-            hasPrevious = playlist.isNotEmpty() && playlistIndex > 0,
-            hasNext = playlist.isNotEmpty() && playlistIndex + 1 < playlist.size,
+            hasPrevious = previousTargetVideo != null,
+            hasNext = nextTargetVideo != null,
             suggestions = suggestions,
             playPauseFocusRequester = playPauseFocusRequester,
             progressBarFocusRequester = progressBarFocusRequester,
-            onPlayPause = {
-                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-            },
-            onSeekRelative = { offsetMs ->
-                val newPos = (exoPlayer.currentPosition + offsetMs).coerceIn(0L, durationMs)
-                exoPlayer.seekTo(newPos)
-            },
-            onPrevious = {
-                if (playlist.isNotEmpty() && playlistIndex > 0) {
-                    val prevIndex = playlistIndex - 1
-                    onVideoChange(playlist[prevIndex], playlist, prevIndex)
-                }
-            },
-            onNext = {
-                if (playlist.isNotEmpty() && playlistIndex + 1 < playlist.size) {
-                    val nextIndex = playlistIndex + 1
-                    onVideoChange(playlist[nextIndex], playlist, nextIndex)
-                }
-            },
+            bottomControlsFocusRequester = bottomControlsFocusRequester,
+            onPlayPause = { togglePlayback() },
+            onSeekDirection = { isForward -> seekByDirection(isForward) },
+            onPrevious = { navigateToPrevious() },
+            onNext = { navigateToNext() },
             onToggleRepeat = {
-                repeatMode = if (repeatMode == TvRepeatMode.Off) TvRepeatMode.One else TvRepeatMode.Off
+                val nextMode = when (repeatMode) {
+                    TvRepeatMode.Off -> TvRepeatMode.One
+                    TvRepeatMode.One -> TvRepeatMode.Next
+                    TvRepeatMode.Next -> TvRepeatMode.Off
+                }
+                repeatMode = nextMode
+                seekHudDelta = null
+                seekHudTarget = null
+                playerNoticeText = when (nextMode) {
+                    TvRepeatMode.Off -> repeatOffLabel
+                    TvRepeatMode.One -> repeatOnLabel
+                    TvRepeatMode.Next -> repeatNextLabel
+                }
             },
             onToggleLike = if (isParentMode) null else {
                 {
@@ -789,7 +1006,7 @@ fun TvPlayerScreen(
             onOpenChannel = { onOpenChannel(video) },
             onSuggestionClick = { suggVideo ->
                 isSuggestionsPanelOpen = false
-                onVideoChange(suggVideo, listOf(suggVideo), 0)
+                navigateToVideo(suggVideo, pushCurrent = true)
             },
             onOpenSuggestionsPanel = { returnFr ->
                 panelReturnFocus = returnFr
@@ -800,6 +1017,122 @@ fun TvPlayerScreen(
             },
             onUserInteraction = { userActivityTick++ },
         )
+
+        // ── Simplified seek HUD when controls are hidden ───────────────────────
+        AnimatedVisibility(
+            visible = !controlsVisible && seekHudDelta != null && !isLoadingDetails,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(TvSurface.copy(alpha = 0.90f))
+                    .padding(horizontal = 26.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = seekHudDelta.orEmpty(),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TvTextPrimary,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = seekHudTarget.orEmpty(),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TvTextSecondary,
+                    )
+                }
+            }
+        }
+
+        // ── Seek feedback tag while progress bar is focused ────────────────────
+        AnimatedVisibility(
+            visible = controlsVisible && seekHudDelta != null && !isLoadingDetails &&
+                activeDialog == TvActiveDialog.None && !isSuggestionsPanelOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 148.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(TvSurfaceRaised.copy(alpha = 0.97f))
+                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = seekHudDelta.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TvPrimary
+                )
+                Text(
+                    text = if (isBuffering) seekBufferingLabel else seekUpdatingLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TvTextSecondary,
+                )
+            }
+        }
+
+        // ── Player notice (repeat mode) above the progress bar, above controls layer ──
+        AnimatedVisibility(
+            visible = playerNoticeText != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 148.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(TvSurfaceRaised.copy(alpha = 0.95f))
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = playerNoticeText.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = TvTextPrimary,
+                )
+            }
+        }
+
+        // ── Buffering indicator when controls are hidden (no full-screen blackout) ──
+        if (isBuffering && !controlsVisible && seekHudDelta == null && !isLoadingDetails) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(88.dp)
+                        .clip(CircleShape)
+                        .background(TvSurface.copy(alpha = 0.80f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    TvLoadingIndicator(size = 44.dp)
+                }
+            }
+        }
+
+        // ── Initial loading overlay only ────────────────────────────────────────
+        if (isLoadingDetails) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black),
+                contentAlignment = Alignment.Center,
+            ) {
+                TvLoadingIndicator(size = 72.dp)
+            }
+        }
 
         // ── Suggestions panel (full-screen, above controls, below time-over) ────
         TvPlayerSuggestionsPanel(
@@ -815,7 +1148,7 @@ fun TvPlayerScreen(
             },
             onSuggestionClick = { suggVideo ->
                 isSuggestionsPanelOpen = false
-                onVideoChange(suggVideo, listOf(suggVideo), 0)
+                navigateToVideo(suggVideo, pushCurrent = true)
             },
             onLoadMore = {
                 val header = suggestionsHeader

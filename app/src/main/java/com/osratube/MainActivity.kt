@@ -67,6 +67,7 @@ import com.osratube.ui.screens.parent.ParentDashboardScreen
 import com.osratube.ui.screens.picker.ProfilePickerScreen
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
 import com.osratube.ui.components.LocalShowOriginalTitles
+import com.osratube.ui.screens.pin.ParentPinSetupScreen
 import com.osratube.ui.screens.player.PlayerDiagnostics
 import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
@@ -101,7 +102,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val pinManager = PinManager(
-            SharedPreferencesKeyValueStore(this, "osratube_security")
+            SharedPreferencesKeyValueStore(this, "osratube_security"),
+            createDefaultPin = false
         )
         val sponsorBlockManager = SponsorBlockManager(
             SharedPreferencesKeyValueStore(this, "osratube_sponsorblock")
@@ -552,7 +554,21 @@ fun AppRoot(
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
                     },
-                    onOpenSettings = { currentScreen = AppScreenState.PIN_KEYPAD }
+                    onOpenSettings = {
+                        currentScreen = if (pinManager.isPinSet()) {
+                            AppScreenState.PIN_KEYPAD
+                        } else {
+                            AppScreenState.PARENT_PIN_SETUP
+                        }
+                    }
+                )
+            }
+
+            AppScreenState.PARENT_PIN_SETUP -> {
+                ParentPinSetupScreen(
+                    pinManager = pinManager,
+                    onCancel = { currentScreen = AppScreenState.PROFILE_PICKER },
+                    onSuccess = { currentScreen = AppScreenState.PARENT_DASHBOARD }
                 )
             }
 

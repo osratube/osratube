@@ -353,7 +353,10 @@ private fun HomeRows(
                         contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
                         channels.forEachIndexed { index, channel ->
-                            item(key = channel.channelKey) {
+                            val channelItemKey = channel.channelKey
+                                .ifBlank { channel.channelUrl }
+                                .ifBlank { "channel_$index" }
+                            item(key = channelItemKey) {
                                 var cardModifier: Modifier = Modifier
                                 if (index == 0) {
                                     cardModifier = cardModifier.openRailOnStartKey(
@@ -395,8 +398,11 @@ private fun HomeRows(
         }
 
         // Shelf 4 & 5: Channel Shelves (max 2 channels, <= 10 items each)
-        channelShelves.forEach { (channel, videos) ->
-            item(key = "channel_shelf_${channel.channelKey}") {
+        channelShelves.forEachIndexed { index, (channel, videos) ->
+            val shelfKey = channel.channelKey
+                .ifBlank { channel.channelUrl }
+                .ifBlank { "channel_$index" }
+            item(key = "channel_shelf_${shelfKey}_$index") {
                 TvVideoRow(
                     title = channel.channelName,
                     videos = videos,

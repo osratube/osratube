@@ -26,7 +26,8 @@
     <string name="onboarding_continue">Continue</string>
 
     <string name="onboarding_parent_pin_title">Create a parent PIN</string>
-    <string name="onboarding_parent_pin_subtitle">This PIN protects the parent area. Do not use 0000.</string>
+    <string name="onboarding_parent_pin_subtitle">This PIN protects the parent area. You can also set it later.</string>
+    <string name="onboarding_pin_skip">Skip for now</string>
 
     <string name="pin_enter_title">Enter a 4-digit PIN</string>
     <string name="pin_confirm_title">Confirm the 4-digit PIN</string>
@@ -45,6 +46,7 @@
     <string name="child_gender_label">Avatar</string>
     <string name="child_boy">Boy</string>
     <string name="child_girl">Girl</string>
+    <string name="onboarding_child_gender_continue_hint">Enter the child name first, then choose the gender to continue.</string>
     <string name="child_avatar_title">Choose avatar</string>
 
     <string name="child_pin_title">Optional child PIN</string>
@@ -57,6 +59,14 @@
     <string name="onboarding_channels_title">Choose starter channels</string>
     <string name="onboarding_channels_subtitle">Optional. You can skip this and add channels later.</string>
     <string name="onboarding_channels_selected">%1$d selected</string>
+    <string name="preset_channel_zakaria_desc">Short surahs, letters and numbers</string>
+    <string name="preset_channel_kids_islamweb_desc">Prophet stories, manners and tajweed</string>
+    <string name="preset_channel_adnan_desc">Surahs, remembrances and nasheeds for kids</string>
+    <string name="preset_channel_zido_desc">Prophetic hadiths, meaningful stories and nasheeds, from an educational platform supervised by specialists</string>
+    <string name="preset_channel_mobdeoon_desc">Teaching prayer, Quran stories, fasting and the human body; generally suits ages 9 and up</string>
+    <string name="preset_channel_moatasim_desc">Educational daily life between a father and his son, in Modern Standard Arabic</string>
+    <string name="preset_channel_siraj_desc">Educational and entertaining content for kids</string>
+    <string name="preset_channel_zadalhorof_desc">Teaching letters and reading for kids</string>
     <string name="onboarding_create_profile">Create profile</string>
     <string name="onboarding_creating_profile">Creating profile…</string>
     <string name="onboarding_setup_failed">Could not finish setup. Try again.</string>
@@ -108,6 +118,12 @@
     <string name="player_repeat">Repeat</string>
     <string name="player_repeat_on">Repeat: On</string>
     <string name="player_repeat_off">Repeat: Off</string>
+    <string name="player_repeat_next">Repeat: Next suggestion</string>
+    <string name="player_previous">Previous</string>
+    <string name="player_next">Next</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_seek_updating">Instant update</string>
+    <string name="player_seek_buffering">Preparing position</string>
     <string name="player_like">Favorite</string>
     <string name="player_settings">Settings</string>
     <string name="player_sleep_timer">Sleep timer</string>
@@ -226,6 +242,7 @@
     <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
     <string name="update_now_btn">Update now</string>
     <string name="update_later_btn">Later</string>
+    <string name="update_cancel_download_btn">Cancel download</string>
     <string name="update_install_ready_btn">Install update</string>
     <string name="update_permission_required">Allow installing apps from this source, then tap Install update.</string>
     <string name="update_check_btn">Check for update</string>

@@ -162,6 +162,7 @@
     <string name="onboarding_pin_subtitle">اختر رقماً سرياً من 4 أرقام لبوابة الأب.</string>
     <string name="onboarding_pin_confirm">تأكيد الرقم السري</string>
     <string name="onboarding_pin_mismatch">الرقمان غير متطابقين.</string>
+    <string name="onboarding_pin_skip">تخطي الآن</string>
     <string name="onboarding_children_title">أضف طفلك الأول</string>
     <string name="onboarding_children_subtitle">يُستخدم هذا الحساب للرئيسية وحدود وقت الشاشة.</string>
     <string name="onboarding_add_another_child">إضافة طفل آخر</string>

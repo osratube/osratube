@@ -53,7 +53,10 @@ fun TvVideoRow(
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
             videos.forEachIndexed { index, video ->
-                item(key = video.videoId) {
+                val videoKey = video.videoId
+                    .ifBlank { video.videoUrl }
+                    .ifBlank { "video_$index" }
+                item(key = videoKey) {
                     var cardModifier: Modifier = Modifier
                     if (index == 0) {
                         cardModifier = cardModifier

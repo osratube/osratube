@@ -15,7 +15,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -123,75 +125,88 @@ class TvAppUpdateManager private constructor(
         info: AppReleaseInfo,
         onProgress: (Int) -> Unit
     ): Result<InstallOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val apkFile = File(updatesDir, "osratube-tv-update.apk")
+        val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
+        val apkFile = File(updatesDir, "osratube-tv-update.apk")
+        try {
+            val outcome = runCatching {
+                if (!isApkCached(info)) {
+                    if (apkFile.exists()) apkFile.delete()
 
-            if (!isApkCached(info)) {
-                if (apkFile.exists()) apkFile.delete()
+                    val request = Request.Builder().url(info.apkUrl).get().build()
+                    client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) {
+                            error("Download failed: HTTP ${response.code}")
+                        }
+                        val body = response.body ?: error("Empty download body")
+                        val totalBytes = body.contentLength()
+                        var downloadedBytes = 0L
 
-                val request = Request.Builder().url(info.apkUrl).get().build()
-                client.newCall(request).execute().use { response ->
-                    if (!response.isSuccessful) {
-                        error("Download failed: HTTP ${response.code}")
-                    }
-                    val body = response.body ?: error("Empty download body")
-                    val totalBytes = body.contentLength()
-                    var downloadedBytes = 0L
-
-                    body.byteStream().use { input ->
-                        FileOutputStream(apkFile).use { output ->
-                            val buffer = ByteArray(8 * 1024)
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                                downloadedBytes += read
-                                if (totalBytes > 0) {
-                                    val pct = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
-                                    onProgress(pct)
+                        body.byteStream().use { input ->
+                            FileOutputStream(apkFile).use { output ->
+                                val buffer = ByteArray(8 * 1024)
+                                while (true) {
+                                    if (!isActive) {
+                                        throw CancellationException("Update download cancelled")
+                                    }
+                                    val read = input.read(buffer)
+                                    if (read == -1) break
+                                    output.write(buffer, 0, read)
+                                    downloadedBytes += read
+                                    if (totalBytes > 0) {
+                                        val pct = ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+                                        onProgress(pct)
+                                    }
                                 }
+                                output.flush()
                             }
-                            output.flush()
                         }
                     }
-                }
 
-                if (info.sha256.isNotBlank()) {
-                    val actualSha = computeSha256(apkFile)
-                    if (!actualSha.equals(info.sha256.trim(), ignoreCase = true)) {
-                        apkFile.delete()
-                        error("Checksum verification failed")
+                    if (info.sha256.isNotBlank()) {
+                        val actualSha = computeSha256(apkFile)
+                        if (!actualSha.equals(info.sha256.trim(), ignoreCase = true)) {
+                            apkFile.delete()
+                            error("Checksum verification failed")
+                        }
                     }
+                } else {
+                    onProgress(100)
                 }
-            } else {
-                onProgress(100)
-            }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !context.packageManager.canRequestPackageInstalls()
-            ) {
-                val permIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !context.packageManager.canRequestPackageInstalls()
+                ) {
+                    val permIntent = Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(permIntent)
+                    return@runCatching InstallOutcome.PERMISSION_REQUIRED
                 }
-                context.startActivity(permIntent)
-                return@runCatching InstallOutcome.PERMISSION_REQUIRED
-            }
 
-            val apkUri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                apkFile
-            )
-            val installIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(apkUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                val apkUri = FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(installIntent)
+                InstallOutcome.STARTED_INSTALL
+            }.getOrElse { throwable ->
+                if (throwable is CancellationException) throw throwable
+                return@withContext Result.failure(throwable)
             }
-            context.startActivity(installIntent)
-            InstallOutcome.STARTED_INSTALL
+            Result.success(outcome)
+        } catch (e: CancellationException) {
+            apkFile.delete()
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
         }
     }
 

@@ -9,8 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
+
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,8 +35,7 @@ import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.ChildProfile
 import com.osratube.tv.data.TvAppUpdateManager
 import com.osratube.tv.data.TvSetupRepository
-import com.osratube.tv.ui.components.TvPrimaryButton
-import com.osratube.tv.ui.components.TvSecondaryButton
+import com.osratube.tv.ui.components.TvStartupUpdateDialog
 import com.osratube.tv.ui.screens.child.TvChildShellScreen
 import com.osratube.tv.ui.screens.onboarding.TvOnboardingFlow
 import com.osratube.tv.ui.screens.parent.TvParentDashboardScreen
@@ -50,6 +48,7 @@ import com.osratube.tv.ui.theme.TvPrimary
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal enum class TvDestination(val labelRes: Int) {
@@ -78,6 +77,7 @@ fun TvApp(services: TvServices) {
     var isStartupDownloading by remember { mutableStateOf(false) }
     var startupDownloadPct by remember { mutableIntStateOf(0) }
     var startupUpdateNotice by remember { mutableStateOf<String?>(null) }
+    var startupUpdateJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
         val result = updateManager.checkForUpdate(force = true)
@@ -98,7 +98,6 @@ fun TvApp(services: TvServices) {
     var onboardingComplete by rememberSaveable {
         mutableStateOf(services.onboardingManager.isCompleted())
     }
-    var pinSet by rememberSaveable { mutableStateOf(services.pinManager.isPinSet()) }
     var activeProfileId by remember { mutableStateOf<String?>(null) }
     var parentStageName by remember {
         mutableStateOf(ParentStage.None.name)
@@ -107,23 +106,25 @@ fun TvApp(services: TvServices) {
     val parentStage = runCatching { ParentStage.valueOf(parentStageName) }
         .getOrDefault(ParentStage.None)
     val activeProfile = profiles?.firstOrNull { it.id == activeProfileId }
+    fun openParentArea() {
+        parentStageName = if (services.pinManager.isPinSet()) {
+            ParentStage.Gate.name
+        } else {
+            ParentStage.ForceChange.name
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
         colors = SurfaceDefaults.colors(containerColor = TvBackground),
     ) {
         when {
-            !onboardingComplete || !pinSet -> {
+            !onboardingComplete -> {
                 TvOnboardingFlow(
                     services = services,
                     setupRepository = setupRepository,
-                    onLanguageSelected = { code ->
-                        services.localeManager.setLanguage(code)
-                    },
-                    onRecreate = { activity?.recreate() },
                     onFinished = {
                         onboardingComplete = services.onboardingManager.isCompleted()
-                        pinSet = services.pinManager.isPinSet()
                         activeProfileId = null
                     },
                 )
@@ -139,19 +140,15 @@ fun TvApp(services: TvServices) {
                         verifyPin = services.pinManager::verifyPin,
                         isLockedOut = services.pinManager::isLockedOut,
                         onComplete = {
-                            parentStageName = if (services.pinManager.isDefaultPin()) {
-                                ParentStage.ForceChange.name
-                            } else {
-                                ParentStage.Granted.name
-                            }
+                            parentStageName = ParentStage.Granted.name
                         },
                     )
 
                     ParentStage.ForceChange -> TvUnifiedPinScreen(
                         mode = TvPinMode.Setup,
-                        title = stringResource(R.string.pin_change_required_title),
-                        subtitle = stringResource(R.string.pin_change_required_subtitle),
-                        rejectDefault = true,
+                        title = stringResource(R.string.onboarding_parent_pin_title),
+                        subtitle = stringResource(R.string.onboarding_parent_pin_subtitle),
+                        rejectDefault = false,
                         onComplete = { pin ->
                             services.pinManager.setPin(pin)
                             parentStageName = ParentStage.Granted.name
@@ -175,7 +172,7 @@ fun TvApp(services: TvServices) {
                         mode = TvPinMode.Setup,
                         title = stringResource(R.string.parent_change_pin),
                         subtitle = stringResource(R.string.pin_enter_title),
-                        rejectDefault = true,
+                        rejectDefault = false,
                         onComplete = { pin ->
                             services.pinManager.setPin(pin)
                             parentStageName = ParentStage.Granted.name
@@ -204,14 +201,14 @@ fun TvApp(services: TvServices) {
                 profile = activeProfile,
                 services = services,
                 onSwitchProfile = { activeProfileId = null },
-                onOpenParent = { parentStageName = ParentStage.Gate.name },
+                onOpenParent = { openParentArea() },
             )
 
             else -> TvProfilePickerScreen(
                 profiles = profiles.orEmpty(),
                 profilePinManager = services.profilePinManager,
                 onProfileSelected = { profile -> activeProfileId = profile.id },
-                onOpenParent = { parentStageName = ParentStage.Gate.name },
+                onOpenParent = { openParentArea() },
             )
         }
 
@@ -226,89 +223,54 @@ fun TvApp(services: TvServices) {
             val isCached = remember(pendingUpdate.info, isStartupDownloading) {
                 updateManager.isApkCached(pendingUpdate.info)
             }
-            AlertDialog(
-                onDismissRequest = {
-                    if (!isStartupDownloading) showStartupUpdateDialog = false
+            TvStartupUpdateDialog(
+                title = stringResource(
+                    if (pendingUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
+                    pendingUpdate.info.latestVersionName
+                ),
+                notes = notes,
+                isUrgent = pendingUpdate.isUrgent,
+                isDownloading = isStartupDownloading,
+                downloadPercent = startupDownloadPct,
+                notice = startupUpdateNotice,
+                isCached = isCached,
+                onLater = {
+                    startupUpdateJob?.cancel()
+                    startupUpdateJob = null
+                    isStartupDownloading = false
+                    showStartupUpdateDialog = false
                 },
-                containerColor = TvSurfaceRaised,
-                title = {
-                    Text(
-                        text = stringResource(
-                            if (pendingUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
-                            pendingUpdate.info.latestVersionName
-                        ),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = if (pendingUpdate.isUrgent) TvFocusCoral else TvPrimary,
-                        fontWeight = FontWeight.Bold,
-                    )
+                onCancelDownload = {
+                    startupUpdateJob?.cancel()
+                    startupUpdateJob = null
+                    isStartupDownloading = false
+                    startupDownloadPct = 0
+                    startupUpdateNotice = null
+                    showStartupUpdateDialog = false
                 },
-                text = {
-                    Column {
-                        if (notes.isNotBlank()) {
-                            Text(
-                                text = notes,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TvTextSecondary,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                        }
-                        if (isStartupDownloading) {
-                            LinearProgressIndicator(
-                                progress = { startupDownloadPct / 100f },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = stringResource(R.string.update_downloading_pct, startupDownloadPct),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TvTextPrimary,
-                            )
-                        } else if (startupUpdateNotice != null) {
-                            Text(
-                                text = startupUpdateNotice.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TvFocusCoral,
-                            )
-                        }
-                    }
-                },
-                confirmButton = {
-                    if (!isStartupDownloading) {
-                        TvPrimaryButton(
-                            onClick = {
-                                isStartupDownloading = true
-                                startupDownloadPct = 0
-                                startupUpdateNotice = null
-                                scope.launch {
-                                    val res = updateManager.downloadAndInstall(pendingUpdate.info) { pct ->
-                                        startupDownloadPct = pct
-                                    }
-                                    isStartupDownloading = false
-                                    res.onSuccess { outcome ->
-                                        if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
-                                            startupUpdateNotice = context.getString(R.string.update_permission_required)
-                                        }
-                                    }.onFailure { err ->
-                                        startupUpdateNotice = context.getString(
-                                            R.string.update_failed,
-                                            err.localizedMessage ?: "Error"
-                                        )
-                                    }
-                                }
+                onUpdate = {
+                    startupUpdateJob?.cancel()
+                    isStartupDownloading = true
+                    startupDownloadPct = 0
+                    startupUpdateNotice = null
+                    startupUpdateJob = scope.launch {
+                        try {
+                            val res = updateManager.downloadAndInstall(pendingUpdate.info) { pct ->
+                                startupDownloadPct = pct
                             }
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                            isStartupDownloading = false
+                            res.onSuccess { outcome ->
+                                if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                    startupUpdateNotice = context.getString(R.string.update_permission_required)
+                                }
+                            }.onFailure { err ->
+                                startupUpdateNotice = context.getString(
+                                    R.string.update_failed,
+                                    err.localizedMessage ?: "Error"
                                 )
-                            )
-                        }
-                    }
-                },
-                dismissButton = {
-                    if (!isStartupDownloading) {
-                        TvSecondaryButton(onClick = { showStartupUpdateDialog = false }) {
-                            Text(text = stringResource(R.string.update_later_btn))
+                            }
+                        } finally {
+                            isStartupDownloading = false
                         }
                     }
                 },

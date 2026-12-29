@@ -212,6 +212,12 @@ fun DesktopOnboardingScreen(
                                 } else {
                                     pinError = pinMismatchText
                                 }
+                            },
+                            onSkip = {
+                                pin = ""
+                                confirmPin = ""
+                                pinError = null
+                                step = 3
                             }
                         )
 
@@ -333,7 +339,8 @@ private fun OnboardingPinStep(
     onPinChange: (String) -> Unit,
     onConfirmChange: (String) -> Unit,
     onBack: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    onSkip: () -> Unit
 ) {
     Text(
         text = stringResource(Res.string.onboarding_pin_title),
@@ -376,6 +383,13 @@ private fun OnboardingPinStep(
         onNext = onNext,
         nextEnabled = pin.length == 4 && confirmPin.length == 4
     )
+    Spacer(modifier = Modifier.height(4.dp))
+    TextButton(
+        onClick = onSkip,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(stringResource(Res.string.onboarding_pin_skip))
+    }
 }
 
 @Composable

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -213,7 +214,12 @@ fun TvDadSearchTab(
 
                         item(key = "channels_row") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                items(searchResults.channels, key = { it.channelUrl }) { channel ->
+                                itemsIndexed(
+                                    items = searchResults.channels,
+                                    key = { index, channel ->
+                                        "search_channel_${channel.channelUrl}_$index"
+                                    },
+                                ) { _, channel ->
                                     DadChannelCard(
                                         channel = channel,
                                         onApprove = { channelToApprove = channel },
@@ -234,7 +240,12 @@ fun TvDadSearchTab(
                             )
                         }
 
-                        items(searchResults.videos, key = { it.videoId }) { video ->
+                        itemsIndexed(
+                            items = searchResults.videos,
+                            key = { index, video ->
+                                "search_video_${video.videoId}_$index"
+                            },
+                        ) { _, video ->
                             DadVideoRowItem(
                                 video = video,
                                 onPlay = { onPlayVideo(video.toTvVideo()) },

@@ -54,7 +54,7 @@ class TvSetupRepository(
                         channelId = info.channelKey,
                         channelUrl = channelUrl,
                     )
-                }
+                }.ifBlank { channelUrl }
 
                 try {
                     channelDao.insertChannel(

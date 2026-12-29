@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,8 +45,6 @@ private val SelectedUrlsSaver = listSaver<Set<String>, String>(
 fun TvOnboardingFlow(
     services: TvServices,
     setupRepository: TvSetupRepository,
-    onLanguageSelected: (String) -> Unit,
-    onRecreate: () -> Unit,
     onFinished: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -62,15 +58,6 @@ fun TvOnboardingFlow(
     }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var pendingLanguageRecreate by remember { mutableStateOf(false) }
-
-    LaunchedEffect(pendingLanguageRecreate) {
-        if (pendingLanguageRecreate) {
-            withFrameNanos { }
-            pendingLanguageRecreate = false
-            onRecreate()
-        }
-    }
 
     val gender = runCatching { ChildGender.valueOf(genderName) }
         .getOrDefault(ChildGender.BOY)
@@ -133,7 +120,7 @@ fun TvOnboardingFlow(
                 modifier = Modifier.align(Alignment.Center),
             )
             Text(
-                text = stringResource(R.string.onboarding_step, step + 1, 4),
+                text = stringResource(R.string.onboarding_step, step + 1, 3),
                 style = MaterialTheme.typography.bodyLarge,
                 color = TvTextSecondary,
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -148,27 +135,18 @@ fun TvOnboardingFlow(
                 .weight(1f),
         ) {
             when (step) {
-                0 -> TvLanguageStep(
-                    currentCode = services.localeManager.currentCode(),
-                    onLanguageSelected = { code ->
-                        val languageChanged = code != services.localeManager.currentCode()
-                        onLanguageSelected(code)
-                        step = 1
-                        pendingLanguageRecreate = languageChanged
-                    },
-                )
-
-                1 -> TvParentPinStep(
+                0 -> TvParentPinStep(
                     pinManager = services.pinManager,
-                    onCompleted = { step = 2 },
+                    onCompleted = { step = 1 },
+                    onSkip = { step = 1 },
                 )
 
-                2 -> TvChildStep(
+                1 -> TvChildStep(
                     name = childName,
                     gender = gender,
                     onNameChange = { childName = it },
                     onGenderChange = { genderName = it.name },
-                    onContinue = { step = 3 },
+                    onContinue = { step = 2 },
                 )
 
                 else -> TvChannelsStep(

@@ -33,7 +33,6 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.data.entity.ChildGender
 import com.osratube.tv.R
-import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.bringIntoViewOnFocus
 import com.osratube.tv.ui.screens.parent.ChildGenderOption
 import com.osratube.tv.ui.theme.TvFocusCoral
@@ -138,7 +137,10 @@ fun TvChildStep(
                 ChildGenderOption(
                     label = stringResource(R.string.child_boy),
                     selected = gender == ChildGender.BOY,
-                    onClick = { onGenderChange(ChildGender.BOY) },
+                    onClick = {
+                        onGenderChange(ChildGender.BOY)
+                        if (name.isNotBlank()) onContinue()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(boyGenderFocusRequester)
@@ -147,7 +149,10 @@ fun TvChildStep(
                 ChildGenderOption(
                     label = stringResource(R.string.child_girl),
                     selected = gender == ChildGender.GIRL,
-                    onClick = { onGenderChange(ChildGender.GIRL) },
+                    onClick = {
+                        onGenderChange(ChildGender.GIRL)
+                        if (name.isNotBlank()) onContinue()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .focusRequester(girlGenderFocusRequester)
@@ -155,19 +160,14 @@ fun TvChildStep(
                 )
             }
 
-            Spacer(Modifier.height(24.dp))
-
-            TvPrimaryButton(
-                onClick = onContinue,
-                enabled = name.isNotBlank(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .bringIntoViewOnFocus(),
-            ) {
+            if (name.isBlank()) {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = stringResource(R.string.onboarding_continue),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = stringResource(R.string.onboarding_child_gender_continue_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TvTextSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

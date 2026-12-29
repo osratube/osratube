@@ -193,7 +193,7 @@ fun OnboardingFlow(
                     channelKey = info.channelKey,
                     channelId = info.channelKey,
                     channelUrl = url
-                )
+                ).ifBlank { url }
                 withContext(Dispatchers.IO) {
                     drafts.forEach { draft ->
                         val alreadyApproved = channelDao.isChannelAllowed(
@@ -445,6 +445,24 @@ fun OnboardingFlow(
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextWhite
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+
+                        TextButton(
+                            onClick = {
+                                tempPin = ""
+                                tempConfirmPin = ""
+                                pinError = null
+                                step = 3
+                            },
+                            enabled = !isCreatingProfiles
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.btn_skip),
+                                color = TextMuted,
+                                fontSize = 15.sp
                             )
                         }
                     }

@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -61,6 +62,7 @@ import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.formatDuration
 import com.osratube.tv.ui.components.TvAvatar
+import com.osratube.tv.ui.components.TvLoadingIndicator
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
@@ -70,7 +72,7 @@ import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 import kotlinx.coroutines.delay
 
-enum class TvRepeatMode { Off, One }
+enum class TvRepeatMode { Off, One, Next }
 
 /**
  * Full-screen controls overlay.
@@ -91,6 +93,8 @@ fun TvPlayerControlsOverlay(
     channelName: String,
     channelAvatarPreset: TvAvatarPreset?,
     isPlaying: Boolean,
+    isEnded: Boolean,
+    isBuffering: Boolean = false,
     isLiked: Boolean,
     isChild: Boolean,
     currentPositionMs: Long,
@@ -105,8 +109,9 @@ fun TvPlayerControlsOverlay(
     suggestions: List<TvVideoItem>,
     playPauseFocusRequester: FocusRequester,
     progressBarFocusRequester: FocusRequester,
+    bottomControlsFocusRequester: FocusRequester,
     onPlayPause: () -> Unit,
-    onSeekRelative: (Long) -> Unit,
+    onSeekDirection: (Boolean) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onToggleRepeat: () -> Unit,
@@ -125,7 +130,7 @@ fun TvPlayerControlsOverlay(
     modifier: Modifier = Modifier,
 ) {
     // ── Per-button FocusRequesters for peek-row return focus ──────────────────
-    val qualityFr     = remember { FocusRequester() }
+    val qualityFr     = bottomControlsFocusRequester
     val repeatFr      = remember { FocusRequester() }
     val settingsFr    = remember { FocusRequester() }
     val prevFr        = remember { FocusRequester() }
@@ -154,10 +159,6 @@ fun TvPlayerControlsOverlay(
             }
         }
     }
-
-    // ── Seek acceleration ────────────────────────────────────────────────────
-    var seekRepeatCount    by remember { mutableIntStateOf(0) }
-    var lastSeekIsForward  by remember { mutableStateOf<Boolean?>(null) }
 
     // Animated bar height (taller when focused)
     val barHeight by animateDpAsState(
@@ -208,6 +209,72 @@ fun TvPlayerControlsOverlay(
                 }
             }
 
+            // ── Center: previous, play/pause, next ─────────────────────────
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (event.key) {
+                            Key.DirectionUp -> {
+                                onHideControls()
+                                true
+                            }
+                            Key.DirectionDown -> {
+                                runCatching { progressBarFocusRequester.requestFocus() }
+                                true
+                            }
+                            else -> false
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TvPlayerIconButton(
+                            iconRes = R.drawable.ic_skip_previous,
+                            contentDescription = stringResource(R.string.player_previous),
+                            enabled = hasPrevious,
+                            modifier = Modifier
+                                .focusRequester(prevFr)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = prevFr },
+                            onClick = { onUserInteraction(); onPrevious() },
+                        )
+                        TvPlayerIconButton(
+                            iconRes = when {
+                                isEnded -> R.drawable.ic_replay
+                                isPlaying -> R.drawable.ic_pause
+                                else -> R.drawable.ic_play
+                            },
+                            contentDescription = when {
+                                isEnded -> stringResource(R.string.player_replay)
+                                isPlaying -> "Pause"
+                                else -> "Play"
+                            },
+                            loading = isBuffering,
+                            size = 88.dp,
+                            iconSize = 40.dp,
+                            modifier = Modifier
+                                .focusRequester(playPauseFocusRequester)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = playPauseFocusRequester },
+                            onClick = { onUserInteraction(); onPlayPause() },
+                        )
+                        TvPlayerIconButton(
+                            iconRes = R.drawable.ic_skip_next,
+                            contentDescription = stringResource(R.string.player_next),
+                            enabled = hasNext,
+                            modifier = Modifier
+                                .focusRequester(nextFr)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = nextFr },
+                            onClick = { onUserInteraction(); onNext() },
+                        )
+                    }
+                }
+            }
+
             // ── Bottom column: progress bar → spacer → buttons → peek row ──
             Column(
                 modifier = Modifier
@@ -250,8 +317,6 @@ fun TvPlayerControlsOverlay(
                                         // Reset all bar-level state when focus leaves
                                         barUpCount = 0
                                         showBarUpHint = false
-                                        seekRepeatCount = 0
-                                        lastSeekIsForward = null
                                     }
                                 }
                                 .focusable()
@@ -260,20 +325,7 @@ fun TvPlayerControlsOverlay(
                                     when (event.key) {
                                         Key.DirectionLeft, Key.DirectionRight -> {
                                             val isForward = event.key == Key.DirectionRight
-                                            if (lastSeekIsForward == isForward) {
-                                                seekRepeatCount++
-                                            } else {
-                                                seekRepeatCount = 0
-                                                lastSeekIsForward = isForward
-                                            }
-                                            // Accelerate: 10 s → 30 s (after ~1 s held) → 60 s
-                                            val stepMs = when {
-                                                seekRepeatCount < 4 -> 10_000L
-                                                seekRepeatCount < 8 -> 30_000L
-                                                else               -> 60_000L
-                                            }
-                                            val delta = if (isForward) stepMs else -stepMs
-                                            onSeekRelative(delta)
+                                            onSeekDirection(isForward)
                                             onUserInteraction()
                                             // Reset Up-counter on any other key
                                             barUpCount = 0
@@ -281,30 +333,21 @@ fun TvPlayerControlsOverlay(
                                             true
                                         }
                                         Key.DirectionUp -> {
-                                            if (barUpCount >= 1) {
-                                                // Second Up → hide controls
-                                                barUpCount = 0
-                                                showBarUpHint = false
-                                                onHideControls()
-                                            } else {
-                                                // First Up → show hint; wait for second press
-                                                barUpCount = 1
-                                                showBarUpHint = true
-                                            }
+                                            barUpCount = 0
+                                            showBarUpHint = false
+                                            runCatching { playPauseFocusRequester.requestFocus() }
                                             true
                                         }
                                         Key.DirectionDown -> {
                                             barUpCount = 0
                                             showBarUpHint = false
-                                            runCatching { playPauseFocusRequester.requestFocus() }
+                                            runCatching { bottomControlsFocusRequester.requestFocus() }
                                             true
                                         }
                                         else -> {
                                             // Any other key resets counters
                                             barUpCount = 0
                                             showBarUpHint = false
-                                            seekRepeatCount = 0
-                                            lastSeekIsForward = null
                                             false
                                         }
                                     }
@@ -383,88 +426,46 @@ fun TvPlayerControlsOverlay(
                             }
                         },
                 ) {
-                    // START (forced LTR): quality, repeat, settings
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(
-                            modifier = Modifier.align(Alignment.CenterStart),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TvPlayerIconButton(
-                                iconRes = R.drawable.ic_quality,
-                                contentDescription = stringResource(R.string.player_quality),
-                                modifier = Modifier
-                                    .focusRequester(qualityFr)
-                                    .onFocusChanged { if (it.isFocused) lastFocusedFr = qualityFr },
-                                onClick = { onUserInteraction(); onOpenQuality() },
-                            )
-                            TvPlayerIconButton(
-                                iconRes = R.drawable.ic_loop,
-                                contentDescription = stringResource(R.string.player_repeat),
-                                isActive = repeatMode == TvRepeatMode.One,
-                                modifier = Modifier
-                                    .focusRequester(repeatFr)
-                                    .onFocusChanged { if (it.isFocused) lastFocusedFr = repeatFr },
-                                onClick = { onUserInteraction(); onToggleRepeat() },
-                            )
-                            TvPlayerIconButton(
-                                iconRes = R.drawable.ic_settings,
-                                contentDescription = stringResource(R.string.player_settings),
-                                isActive = hasSleepTimer,
-                                modifier = Modifier
-                                    .focusRequester(settingsFr)
-                                    .onFocusChanged { if (it.isFocused) lastFocusedFr = settingsFr },
-                                onClick = { onUserInteraction(); onOpenSettings() },
-                            )
-                        }
-                    }
-
-                    // CENTER (forced LTR): prev, play/pause, next
-                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (hasPrevious) {
-                                TvPlayerIconButton(
-                                    iconRes = R.drawable.ic_skip_previous,
-                                    contentDescription = "Previous",
-                                    modifier = Modifier
-                                        .focusRequester(prevFr)
-                                        .onFocusChanged { if (it.isFocused) lastFocusedFr = prevFr },
-                                    onClick = { onUserInteraction(); onPrevious() },
-                                )
-                            }
-                            TvPlayerIconButton(
-                                iconRes = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                size = 72.dp,
-                                iconSize = 36.dp,
-                                modifier = Modifier
-                                    .focusRequester(playPauseFocusRequester)
-                                    .onFocusChanged { if (it.isFocused) lastFocusedFr = playPauseFocusRequester },
-                                onClick = { onUserInteraction(); onPlayPause() },
-                            )
-                            if (hasNext) {
-                                TvPlayerIconButton(
-                                    iconRes = R.drawable.ic_skip_next,
-                                    contentDescription = "Next",
-                                    modifier = Modifier
-                                        .focusRequester(nextFr)
-                                        .onFocusChanged { if (it.isFocused) lastFocusedFr = nextFr },
-                                    onClick = { onUserInteraction(); onNext() },
-                                )
-                            }
-                        }
-                    }
-
-                    // END: like, channel avatar, description
+                    // All secondary controls in one centered row (RTL order)
                     Row(
-                        modifier = Modifier.align(Alignment.CenterEnd),
+                        modifier = Modifier.align(Alignment.Center),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        TvPlayerIconButton(
+                            iconRes = R.drawable.ic_quality,
+                            contentDescription = stringResource(R.string.player_quality),
+                            modifier = Modifier
+                                .focusRequester(qualityFr)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = qualityFr },
+                            onClick = { onUserInteraction(); onOpenQuality() },
+                        )
+                        TvPlayerIconButton(
+                            iconRes = if (repeatMode == TvRepeatMode.Next) {
+                                R.drawable.ic_skip_next
+                            } else {
+                                R.drawable.ic_loop
+                            },
+                            contentDescription = when (repeatMode) {
+                                TvRepeatMode.Off -> stringResource(R.string.player_repeat_off)
+                                TvRepeatMode.One -> stringResource(R.string.player_repeat_on)
+                                TvRepeatMode.Next -> stringResource(R.string.player_repeat_next)
+                            },
+                            isActive = repeatMode != TvRepeatMode.Off,
+                            modifier = Modifier
+                                .focusRequester(repeatFr)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = repeatFr },
+                            onClick = { onUserInteraction(); onToggleRepeat() },
+                        )
+                        TvPlayerIconButton(
+                            iconRes = R.drawable.ic_settings,
+                            contentDescription = stringResource(R.string.player_settings),
+                            isActive = hasSleepTimer,
+                            modifier = Modifier
+                                .focusRequester(settingsFr)
+                                .onFocusChanged { if (it.isFocused) lastFocusedFr = settingsFr },
+                            onClick = { onUserInteraction(); onOpenSettings() },
+                        )
                         if (onToggleLike != null) {
                             TvPlayerIconButton(
                                 iconRes = if (isLiked) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
@@ -509,13 +510,18 @@ fun TvPlayerIconButton(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     size: Dp = 56.dp,
     iconSize: Dp = 28.dp,
     isActive: Boolean = false,
+    loading: Boolean = false,
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.size(size),
+        modifier = modifier
+            .size(size)
+            .alpha(if (enabled) 1f else 0.35f),
+        enabled = enabled,
         shape = ButtonDefaults.shape(CircleShape),
         scale = ButtonDefaults.scale(focusedScale = 1.0f),
         colors = ButtonDefaults.colors(
@@ -542,12 +548,16 @@ fun TvPlayerIconButton(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = contentDescription,
-                modifier = Modifier.size(iconSize),
-                tint = if (isActive) Color.White else TvTextPrimary,
-            )
+            if (loading) {
+                TvLoadingIndicator(size = iconSize)
+            } else {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(iconSize),
+                    tint = if (isActive) Color.White else TvTextPrimary,
+                )
+            }
         }
     }
 }
