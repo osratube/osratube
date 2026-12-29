@@ -1,6 +1,7 @@
 package com.osratube.core.extractor
 
 import com.osratube.core.model.ChannelIndexPage
+import com.osratube.core.model.ChannelRecentUpload
 
 /**
  * Abstraction for fetching indexable channel videos sequentially.
@@ -23,4 +24,25 @@ interface ChannelIndexSource {
         channelUrl: String,
         pageToken: String?
     ): ChannelIndexPage
+
+    /**
+     * Persistent-token page fetch used by the round-based engine.
+     * Implementations that support serializable tokens must override this.
+     */
+    suspend fun fetchIndexPage(
+        channelKey: String,
+        channelUrl: String,
+        pageToken: String?
+    ): ChannelIndexPage = fetchChannelPage(channelKey, channelUrl, pageToken)
+
+    /**
+     * Lightweight latest-uploads check (RSS where supported).
+     * Throws when unsupported/unavailable so callers can fall back to a first page fetch.
+     */
+    suspend fun fetchRecentUploads(
+        channelKey: String,
+        channelUrl: String
+    ): List<ChannelRecentUpload> {
+        throw UnsupportedOperationException("Recent uploads not supported by this source")
+    }
 }

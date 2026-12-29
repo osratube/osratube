@@ -183,29 +183,9 @@ class ChannelIndexCoordinator(
                 }
             }
 
-            // Stage 2 for ADD mode: If previous archive pass was incomplete, resume it
+            // Legacy ADD/INCREMENTAL path stays bounded: new-uploads pass only.
+            // Continuation of the archive is handled by the new round engine in later platform phases.
             var finalNextPageToken = if (isInitial) currentToken else existingState?.nextPageToken
-            if (!isInitial && finalNextPageToken != null) {
-                var archiveToken: String? = finalNextPageToken
-                var shouldStopArchive = false
-                while (!shouldStopArchive && archiveToken != null) {
-                    val page = indexSource.fetchChannelPage(channelKey, channelUrl, archiveToken)
-                    val entities = page.videos.map { it.toEntity(cachedAt = clock(), lastSeenAt = clock()) }
-                    if (entities.isNotEmpty()) {
-                        videoLibraryDao.upsertVideosWithFts(entities)
-                        totalIndexedThisRun += entities.size
-                    }
-
-                    archiveToken = page.nextPageToken
-                    finalNextPageToken = archiveToken
-
-                    if (archiveToken == null) {
-                        shouldStopArchive = true
-                    } else {
-                        delayMs(Random.nextLong(1500, 2500))
-                    }
-                }
-            }
 
             val finalCount = videoLibraryDao.getVideoCount(channelKey)
             val completedState = runningState.copy(

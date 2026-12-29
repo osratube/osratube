@@ -24,6 +24,7 @@ interface VideoLibraryDao {
         WHERE channelKey = :channelKey
         AND deletedAt IS NULL
         ORDER BY publishedAtEpochMs DESC, cachedAt DESC
+        LIMIT 200
         """
     )
     fun observeVideos(channelKey: String): Flow<List<ChannelVideo>>
@@ -34,9 +35,21 @@ interface VideoLibraryDao {
         WHERE channelKey = :channelKey
         AND deletedAt IS NULL
         ORDER BY publishedAtEpochMs DESC, cachedAt DESC
+        LIMIT 200
         """
     )
     suspend fun getVideos(channelKey: String): List<ChannelVideo>
+
+    @Query(
+        """
+        SELECT * FROM channel_videos
+        WHERE channelKey = :channelKey
+        AND deletedAt IS NULL
+        ORDER BY publishedAtEpochMs DESC, cachedAt DESC
+        LIMIT :limit OFFSET :offset
+        """
+    )
+    suspend fun getVideosPaged(channelKey: String, limit: Int, offset: Int): List<ChannelVideo>
 
     @Query("SELECT COUNT(*) FROM channel_videos WHERE channelKey = :channelKey AND deletedAt IS NULL")
     suspend fun getVideoCount(channelKey: String): Int
@@ -336,6 +349,9 @@ interface VideoLibraryDao {
 
     @Query("DELETE FROM channel_index_state")
     suspend fun clearAllIndexState()
+
+    @Query("SELECT * FROM channel_index_state")
+    suspend fun getAllIndexStates(): List<ChannelIndexState>
 
     // Reconcile and Sync Operations
     @Query("SELECT * FROM channel_videos WHERE channelKey = :channelKey AND videoId = :videoId LIMIT 1")

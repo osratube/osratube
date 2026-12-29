@@ -27,5 +27,10 @@ data class ChannelIndexState(
     val newestVideoPublishedAt: Long = 0,
     val lastError: String? = null,
     @ColumnInfo(defaultValue = "0") val lastSuccessfulSyncAt: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val isComplete: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val isPartial: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val consecutiveFailures: Int = 0,
+    @ColumnInfo(defaultValue = "0") val nextAttemptAt: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val lastUploadCheckAt: Long = 0L,
     val updatedAt: Long = nowMillis()
 )

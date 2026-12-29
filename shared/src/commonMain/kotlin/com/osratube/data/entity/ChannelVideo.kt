@@ -14,6 +14,10 @@ import com.osratube.core.util.nowMillis
         Index(value = ["channelKey", "deletedAt"]),
         Index(value = ["deletedAt"]),
         Index(
+            value = ["channelKey", "publishedAtEpochMs"],
+            name = "index_channel_videos_channel_published"
+        ),
+        Index(
             value = ["deletedAt", "publishedAtEpochMs", "cachedAt", "videoId"],
             name = "index_channel_videos_feed_order"
         )

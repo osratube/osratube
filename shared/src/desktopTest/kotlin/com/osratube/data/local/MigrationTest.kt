@@ -462,4 +462,135 @@ class MigrationTest {
         assertEquals(0, libraryDao.getRecentSyncLogs("NON_EXISTENT_KEY").size)
         assertEquals(0, libraryDao.getFeedCandidates("p1", null, null, null, 10).size)
     }
+
+    @Test
+    fun testMigration13To14AddsRoundIndexingColumnsAndState() {
+        val driver = BundledSQLiteDriver()
+        val connection = driver.open(":memory:")
+        try {
+            connection.execSQL(
+                """
+                CREATE TABLE channel_index_state (
+                    channelKey TEXT NOT NULL,
+                    channelId TEXT NOT NULL,
+                    channelUrl TEXT NOT NULL,
+                    channelName TEXT NOT NULL,
+                    avatarUrl TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    indexedVideosCount INTEGER NOT NULL,
+                    totalVideosEstimate INTEGER NOT NULL,
+                    lastSyncedAt INTEGER NOT NULL,
+                    indexVersion INTEGER NOT NULL,
+                    nextPageToken TEXT,
+                    newestVideoId TEXT,
+                    newestVideoPublishedAt INTEGER NOT NULL,
+                    lastError TEXT,
+                    lastSuccessfulSyncAt INTEGER NOT NULL DEFAULT 0,
+                    updatedAt INTEGER NOT NULL,
+                    PRIMARY KEY(channelKey)
+                )
+                """.trimIndent()
+            )
+            connection.execSQL(
+                """
+                CREATE TABLE channel_videos (
+                    channelKey TEXT NOT NULL,
+                    videoId TEXT NOT NULL,
+                    publishedAtEpochMs INTEGER NOT NULL,
+                    PRIMARY KEY(channelKey, videoId)
+                )
+                """.trimIndent()
+            )
+            val insert = """
+                INSERT INTO channel_index_state (
+                    channelKey, channelId, channelUrl, channelName, avatarUrl, status,
+                    indexedVideosCount, totalVideosEstimate, lastSyncedAt, indexVersion,
+                    nextPageToken, newestVideoId, newestVideoPublishedAt, lastError,
+                    lastSuccessfulSyncAt, updatedAt
+                ) VALUES (?, ?, ?, ?, '', ?, ?, 0, 0, 1, ?, NULL, 0, NULL, 0, 0)
+            """.trimIndent()
+            fun row(key: String, status: String, count: Int, token: String?) {
+                val stmt = connection.prepare(insert)
+                try {
+                    stmt.bindText(1, key)
+                    stmt.bindText(2, key)
+                    stmt.bindText(3, "https://youtube.com/@$key")
+                    stmt.bindText(4, key)
+                    stmt.bindText(5, status)
+                    stmt.bindInt(6, count)
+                    if (token == null) stmt.bindNull(7) else stmt.bindText(7, token)
+                    stmt.step()
+                } finally {
+                    stmt.close()
+                }
+            }
+            row("A_below100", "COMPLETED", 99, null)
+            row("B_at100", "COMPLETED", 100, null)
+            row("C_at199", "COMPLETED", 199, null)
+            row("D_with_token", "COMPLETED", 50, "old-in-memory-uuid")
+            row("E_running", "RUNNING", 10, null)
+
+            val migration = AppDatabase.MIGRATIONS.first {
+                it.startVersion == 13 && it.endVersion == 14
+            }
+            migration.migrate(connection)
+
+            val stmt = connection.prepare(
+                "SELECT channelKey, status, isComplete, isPartial, nextPageToken, " +
+                    "consecutiveFailures, nextAttemptAt, lastUploadCheckAt " +
+                    "FROM channel_index_state ORDER BY channelKey"
+            )
+            try {
+                assertTrue(stmt.step())
+                assertEquals("A_below100", stmt.getText(0))
+                assertEquals(1L, stmt.getLong(2))
+                assertEquals(0L, stmt.getLong(3))
+                assertTrue(stmt.isNull(4))
+
+                assertTrue(stmt.step())
+                assertEquals("B_at100", stmt.getText(0))
+                assertEquals(0L, stmt.getLong(2))
+                assertTrue(stmt.step())
+                assertEquals("C_at199", stmt.getText(0))
+                assertEquals(0L, stmt.getLong(2))
+                assertTrue(stmt.step())
+                assertEquals("D_with_token", stmt.getText(0))
+                assertEquals(0L, stmt.getLong(2))
+                assertTrue(stmt.isNull(4), "Old in-memory token must be cleared")
+                assertTrue(stmt.step())
+                assertEquals("E_running", stmt.getText(0))
+                assertEquals("PENDING", stmt.getText(1))
+                assertEquals(0L, stmt.getLong(2))
+            } finally {
+                stmt.close()
+            }
+
+            val tableStmt = connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='index_round_state'"
+            )
+            try {
+                assertTrue(tableStmt.step())
+            } finally {
+                tableStmt.close()
+            }
+            val roundStmt = connection.prepare("SELECT COUNT(*) FROM index_round_state WHERE id = 1")
+            try {
+                assertTrue(roundStmt.step())
+                assertEquals(1L, roundStmt.getLong(0))
+            } finally {
+                roundStmt.close()
+            }
+            val indexStmt = connection.prepare(
+                "SELECT name FROM sqlite_master WHERE type='index' " +
+                    "AND name='index_channel_videos_channel_published'"
+            )
+            try {
+                assertTrue(indexStmt.step())
+            } finally {
+                indexStmt.close()
+            }
+        } finally {
+            connection.close()
+        }
+    }
 }

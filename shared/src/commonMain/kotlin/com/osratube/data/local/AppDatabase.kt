@@ -18,6 +18,7 @@ import com.osratube.data.entity.ChannelVideoFts
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoritePlaylist
 import com.osratube.data.entity.FavoriteVideo
+import com.osratube.data.entity.IndexRoundState
 import com.osratube.data.entity.VideoMetadata
 import com.osratube.data.entity.WatchHistory
 
@@ -34,10 +35,11 @@ import com.osratube.data.entity.WatchHistory
         VideoMetadata::class,
         WatchHistory::class,
         ChannelIndexState::class,
+        IndexRoundState::class,
         ChannelVideoFts::class,
         ChannelSyncLog::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -48,6 +50,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun watchHistoryDao(): WatchHistoryDao
 
     abstract fun videoLibraryDao(): VideoLibraryDao
+
+    abstract fun indexRoundStateDao(): IndexRoundStateDao
 
     companion object {
         private val MIGRATION_3_4 = object : Migration(3, 4) {
@@ -397,6 +401,65 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN isComplete INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN isPartial INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN consecutiveFailures INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN nextAttemptAt INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    "ALTER TABLE channel_index_state ADD COLUMN lastUploadCheckAt INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    """
+                    UPDATE channel_index_state
+                    SET isComplete = CASE
+                        WHEN status = 'COMPLETED'
+                            AND nextPageToken IS NULL
+                            AND indexedVideosCount < 100
+                        THEN 1
+                        ELSE 0
+                    END
+                    """.trimIndent()
+                )
+                // Old tokens were in-memory UUID handles from the legacy source and cannot be resumed.
+                connection.execSQL("UPDATE channel_index_state SET nextPageToken = NULL")
+                connection.execSQL(
+                    "UPDATE channel_index_state SET status = 'PENDING' WHERE status = 'RUNNING'"
+                )
+                connection.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS index_round_state (
+                        id INTEGER NOT NULL,
+                        circuitOpenUntil INTEGER NOT NULL,
+                        lastRoundStartedAt INTEGER NOT NULL,
+                        lastRoundCompletedAt INTEGER NOT NULL,
+                        consecutiveRoundFailures INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent()
+                )
+                connection.execSQL(
+                    "INSERT OR IGNORE INTO index_round_state " +
+                        "(id, circuitOpenUntil, lastRoundStartedAt, lastRoundCompletedAt, consecutiveRoundFailures, updatedAt) " +
+                        "VALUES (1, 0, 0, 0, 0, 0)"
+                )
+                connection.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_channel_videos_channel_published " +
+                        "ON channel_videos (channelKey, publishedAtEpochMs)"
+                )
+            }
+        }
+
         internal val MIGRATIONS = arrayOf(
             MIGRATION_3_4,
             MIGRATION_4_5,
@@ -407,7 +470,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_9_10,
             MIGRATION_10_11,
             MIGRATION_11_12,
-            MIGRATION_12_13
+            MIGRATION_12_13,
+            MIGRATION_13_14
         )
     }
 }

@@ -48,6 +48,12 @@ enum class ChannelIndexStatus {
     FAILED
 }
 
+data class ChannelRecentUpload(
+    val videoId: String,
+    val title: String = "",
+    val publishedAtEpochMs: Long = -1L
+)
+
 data class ChannelIndexProgress(
     val channelKey: String,
     val status: ChannelIndexStatus,

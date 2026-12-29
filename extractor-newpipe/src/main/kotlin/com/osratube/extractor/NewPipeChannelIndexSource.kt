@@ -1,16 +1,22 @@
 package com.osratube.extractor
 
 import com.osratube.core.extractor.ChannelIndexSource
+import com.osratube.core.extractor.RateLimitException
+import com.osratube.core.extractor.StalePageTokenException
 import com.osratube.core.model.ChannelIndexPage
+import com.osratube.core.model.ChannelRecentUpload
 import com.osratube.core.model.IndexableVideo
 import com.osratube.core.policy.ShortsPolicy
 import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.core.util.TextNormalizer
 import com.osratube.core.util.extractVideoId
+import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.HttpResponseException
 import org.schabi.newpipe.extractor.exceptions.ParsingException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 
@@ -46,6 +52,109 @@ object NewPipeChannelIndexSource : ChannelIndexSource {
             throw e
         }
     }
+
+    override suspend fun fetchIndexPage(
+        channelKey: String,
+        channelUrl: String,
+        pageToken: String?
+    ): ChannelIndexPage {
+        return runIndexFetch {
+            if (pageToken == null) {
+                val page = ChannelVideoPager.fetchInitialForIndexing(channelUrl, includePlaylists = false)
+                val resolvedKey = page.header.channelKey.ifBlank { channelKey }
+                val validVideos = page.videos
+                    .filter { isIndexable(it) }
+                    .map { it.toIndexableVideo(resolvedKey, page.header.channelName, page.header.channelUrl) }
+                ChannelIndexPage(
+                    channelKey = resolvedKey,
+                    channelName = page.header.channelName,
+                    avatarUrl = page.header.avatarUrl,
+                    videos = validVideos,
+                    nextPageToken = page.source?.let { ChannelPageTokenCodec.encode(it) },
+                    totalVideosEstimate = null
+                )
+            } else {
+                val source = ChannelPageTokenCodec.decode(pageToken)
+                val (videos, nextSource) = ChannelVideoPager.fetchMoreForIndexing(source)
+                val validVideos = videos
+                    .filter { isIndexable(it) }
+                    .map { it.toIndexableVideo(channelKey, "", channelUrl) }
+                ChannelIndexPage(
+                    channelKey = channelKey,
+                    channelName = "",
+                    avatarUrl = "",
+                    videos = validVideos,
+                    nextPageToken = nextSource?.let { ChannelPageTokenCodec.encode(it) },
+                    totalVideosEstimate = null
+                )
+            }
+        }
+    }
+
+    override suspend fun fetchRecentUploads(
+        channelKey: String,
+        channelUrl: String
+    ): List<ChannelRecentUpload> {
+        return runIndexFetch {
+            if (!channelKey.startsWith("UC")) {
+                throw UnsupportedOperationException("RSS requires a UC channel id")
+            }
+            val downloader = AppDownloader.active()
+                ?: throw IllegalStateException("AppDownloader is not initialized")
+            val xml = downloader.fetchText(
+                "https://www.youtube.com/feeds/videos.xml?channel_id=$channelKey"
+            )
+            parseRssEntries(xml)
+        }
+    }
+
+    private suspend fun <T> runIndexFetch(block: suspend () -> T): T {
+        return try {
+            block()
+        } catch (e: StalePageTokenException) {
+            throw e
+        } catch (e: RateLimitException) {
+            throw e
+        } catch (e: ReCaptchaException) {
+            throw RateLimitException("YouTube reCAPTCHA / rate limit: ${e.message}", cause = e)
+        } catch (e: HttpResponseException) {
+            val msg = e.message.orEmpty()
+            if (msg.contains("429") || msg.contains("Too Many Requests", ignoreCase = true)) {
+                throw RateLimitException("HTTP 429 from YouTube", cause = e)
+            }
+            ExtractionHealthTracker.recordExtractionFailure()
+            throw e
+        } catch (e: Exception) {
+            if (e is ParsingException || e is ExtractionException) {
+                ExtractionHealthTracker.recordExtractionFailure()
+            }
+            throw e
+        }
+    }
+
+    private fun parseRssEntries(xml: String): List<ChannelRecentUpload> {
+        val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+        val idRegex = Regex("<yt:videoId>(.*?)</yt:videoId>", RegexOption.DOT_MATCHES_ALL)
+        val titleRegex = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+        val publishedRegex = Regex("<published>(.*?)</published>", RegexOption.DOT_MATCHES_ALL)
+        return entryRegex.findAll(xml).mapNotNull { match ->
+            val entry = match.groupValues[1]
+            val id = idRegex.find(entry)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            if (id.isBlank()) return@mapNotNull null
+            val title = unescapeXml(titleRegex.find(entry)?.groupValues?.getOrNull(1).orEmpty())
+            val published = publishedRegex.find(entry)?.groupValues?.getOrNull(1)?.trim()
+            val publishedMs = published?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() } ?: -1L
+            ChannelRecentUpload(videoId = id, title = title, publishedAtEpochMs = publishedMs)
+        }.toList()
+    }
+
+    private fun unescapeXml(value: String): String = value
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
 
     private suspend fun fetchInitialPage(
         channelKey: String,
