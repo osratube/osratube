@@ -38,7 +38,7 @@ import com.osratube.data.entity.WatchHistory
         ChannelSyncLog::class
     ],
     version = 13,
-    exportSchema = false
+    exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
