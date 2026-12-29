@@ -237,7 +237,7 @@ fun TvPlayerScreen(
     var bufferedPositionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
-    var repeatMode by remember { mutableStateOf(TvRepeatMode.Off) }
+    var repeatMode by remember { mutableStateOf(TvRepeatMode.Next) }
 
     // ── Sleep timer ───────────────────────────────────────────────────────────
     var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
