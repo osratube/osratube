@@ -82,6 +82,13 @@ fun ApprovedChannelsTab(
             val indexState by videoLibraryDao
                 .observeIndexState(channel.channelKey)
                 .collectAsState(initial = null)
+            val indexedCount = indexState?.indexedVideosCount ?: 0
+            val status = indexState?.status
+            val isPartial = indexState?.isPartial == true
+            val canRetryOrResume = status == ChannelIndexStatus.FAILED ||
+                status == ChannelIndexStatus.PENDING ||
+                status == null ||
+                (status == ChannelIndexStatus.COMPLETED && isPartial)
 
             Row(
                 modifier = Modifier
@@ -108,9 +115,9 @@ fun ApprovedChannelsTab(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (channel.videoCount > 0) {
+                    if (indexedCount > 0) {
                         Text(
-                            text = stringResource(id = R.string.video_count_label, channel.videoCount),
+                            text = stringResource(id = R.string.video_count_label, indexedCount),
                             fontSize = 12.sp,
                             color = TextMuted
                         )
@@ -119,8 +126,10 @@ fun ApprovedChannelsTab(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     // Index status badge
-                    when (indexState?.status) {
-                        ChannelIndexStatus.RUNNING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    when {
+                        status == ChannelIndexStatus.RUNNING -> Row(
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(12.dp),
                                 strokeWidth = 1.5.dp,
@@ -128,32 +137,54 @@ fun ApprovedChannelsTab(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = stringResource(
-                                    R.string.index_status_indexing,
-                                    indexState?.indexedVideosCount ?: 0
-                                ),
+                                text = stringResource(R.string.index_status_indexing),
                                 fontSize = 11.sp,
                                 color = TealPrimary
                             )
                         }
-                        ChannelIndexStatus.COMPLETED -> Text(
-                            text = stringResource(
-                                R.string.index_status_complete,
-                                indexState?.indexedVideosCount ?: 0
-                            ),
+                        status == ChannelIndexStatus.COMPLETED && isPartial -> Text(
+                            text = stringResource(R.string.index_status_partial),
+                            fontSize = 11.sp,
+                            color = TealPrimary
+                        )
+                        status == ChannelIndexStatus.COMPLETED -> Text(
+                            text = stringResource(R.string.index_status_complete),
                             fontSize = 11.sp,
                             color = RingGreen
                         )
-                        ChannelIndexStatus.FAILED -> Text(
+                        status == ChannelIndexStatus.FAILED -> Text(
                             text = stringResource(R.string.index_status_failed),
                             fontSize = 11.sp,
                             color = IndexErrorRed
                         )
-                        ChannelIndexStatus.PENDING, null -> Text(
-                            text = stringResource(R.string.index_status_pending),
+                        else -> Text(
+                            text = stringResource(R.string.index_status_paused),
                             fontSize = 11.sp,
                             color = TextMuted
                         )
+                    }
+
+                    if (canRetryOrResume) {
+                        TextButton(
+                            onClick = {
+                                ChannelIndexScheduler.triggerRoundNow(context)
+                            },
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    if (status == ChannelIndexStatus.FAILED) {
+                                        R.string.index_retry
+                                    } else {
+                                        R.string.index_resume
+                                    }
+                                ),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TealPrimary
+                            )
+                        }
                     }
                 }
 

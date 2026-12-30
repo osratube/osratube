@@ -39,6 +39,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,13 +70,19 @@ import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.ChildAvatarStore
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.model.PresetChannel
 import com.osratube.data.preset.PresetChannels
+import com.osratube.data.repository.ChannelIndexEngine
+import com.osratube.data.repository.RoomChannelIndexStore
 import com.osratube.data.security.PinManager
+import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.extractor.NewPipeVideoExtractor
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.components.ChildAvatarPreview
 import com.osratube.ui.components.GenderSelector
 import com.osratube.ui.screens.parent.dialogs.LanguageSelectionDialog
@@ -92,10 +99,13 @@ import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
 import com.osratube.ui.theme.TextSecondary
 import com.osratube.ui.theme.TextWhite
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 private data class ChildDraft(
@@ -137,6 +147,7 @@ fun OnboardingFlow(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val database = remember(context) { AppDatabase.getDatabase(context) }
 
     var step by rememberSaveable { mutableStateOf(1) }
     var showLanguageDialog by remember { mutableStateOf(false) }
@@ -169,6 +180,15 @@ fun OnboardingFlow(
     var approvingUrl by remember { mutableStateOf<String?>(null) }
     var isAddingSearch by remember { mutableStateOf(false) }
     var channelError by remember { mutableStateOf<String?>(null) }
+
+    var preparing by remember { mutableStateOf(false) }
+    var preparingProfileId by remember { mutableStateOf<String?>(null) }
+    var prepareJob by remember { mutableStateOf<Job?>(null) }
+    var prepareAttempt by remember { mutableIntStateOf(0) }
+    var preparingChannels by remember { mutableStateOf<List<OnboardingPreparingChannelUi>>(emptyList()) }
+    var preparingOverall by remember { mutableIntStateOf(0) }
+    var preparingFailed by remember { mutableStateOf(false) }
+    var isFinishingOnboarding by remember { mutableStateOf(false) }
 
     val canContinueWithChildren = drafts.isNotEmpty() && drafts.all {
         it.name.isNotBlank() && it.gender != null
@@ -269,6 +289,109 @@ fun OnboardingFlow(
         )
     }
 
+    fun finishOnboarding(profileId: String) {
+        if (isFinishingOnboarding) return
+        isFinishingOnboarding = true
+        prepareJob = null
+        preparing = false
+        preparingFailed = false
+        onboardingManager.setCompleted(true)
+        ChannelIndexScheduler.ensureIndexingScheduled(context)
+        onFinished(profileId)
+    }
+
+    fun startPreparing(profileId: String) {
+        prepareJob?.cancel()
+        val attempt = ++prepareAttempt
+        preparingProfileId = profileId
+        preparing = true
+        preparingFailed = false
+        preparingOverall = 0
+        preparingChannels = preparingChannels.map { it.copy(percent = 0, failed = false) }
+
+        prepareJob = scope.launch {
+            val distinctChannels = withContext(Dispatchers.IO) {
+                drafts
+                    .flatMap { draft ->
+                        channelDao.getChannelsForProfile(draft.id).first()
+                    }
+                    .distinctBy { channel ->
+                        channel.channelKey
+                            .ifBlank { channel.channelId }
+                            .ifBlank { channel.channelUrl }
+                    }
+                    .filter { channel ->
+                        channel.channelKey
+                            .ifBlank { channel.channelId }
+                            .ifBlank { channel.channelUrl }
+                            .isNotBlank()
+                    }
+            }
+            if (attempt != prepareAttempt) return@launch
+            if (distinctChannels.isEmpty()) {
+                finishOnboarding(profileId)
+                return@launch
+            }
+
+            preparingChannels = distinctChannels.map {
+                OnboardingPreparingChannelUi(name = it.channelName, percent = 0)
+            }
+            ChannelIndexScheduler.ensureIndexingScheduled(context)
+
+            val engine = ChannelIndexEngine(
+                source = NewPipeChannelIndexSource,
+                store = RoomChannelIndexStore(
+                    videoLibraryDao = database.videoLibraryDao(),
+                    channelDao = channelDao,
+                    roundStateDao = database.indexRoundStateDao()
+                )
+            )
+            var preparationError = false
+            // NewPipeChannelIndexSource wraps OkHttp calls with NetworkCallCancellation;
+            // cancelling prepareJob/timeout cancels any in-flight HTTP call.
+            val result = withTimeoutOrNull(30_000L) {
+                try {
+                    engine.indexOnboardingInitial(
+                        channels = distinctChannels,
+                        totalBudget = 60
+                    ) { progress ->
+                        if (attempt == prepareAttempt) {
+                            preparingChannels = progress.channels.map { channel ->
+                                OnboardingPreparingChannelUi(
+                                    name = channel.channelName,
+                                    percent = channel.percent,
+                                    failed = channel.failed
+                                )
+                            }
+                            preparingOverall = progress.overallPercent
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    preparationError = true
+                    null
+                }
+            }
+            if (attempt != prepareAttempt) return@launch
+
+            if (result == null) {
+                if (preparationError) {
+                    preparingFailed = true
+                    preparingChannels = preparingChannels.map { it.copy(failed = true) }
+                } else {
+                    // Hard 30s timeout: enter Home with whatever was indexed so far.
+                    finishOnboarding(profileId)
+                }
+            } else if (result.enteredHome || result.abortedByRateLimit) {
+                // 429 / open circuit or all channels ready: continue to Home.
+                finishOnboarding(profileId)
+            } else {
+                preparingFailed = true
+            }
+        }
+    }
+
     LaunchedEffect(step) {
         if (step == 4) {
             existingChannelCount = withContext(Dispatchers.IO) {
@@ -286,7 +409,25 @@ fun OnboardingFlow(
                 .padding(innerPadding),
             contentAlignment = Alignment.Center
         ) {
-            when (step) {
+            if (preparing) {
+                OnboardingPreparingScreen(
+                    channels = preparingChannels,
+                    overallPercent = preparingOverall,
+                    failed = preparingFailed,
+                    onSkip = {
+                        val profileId = preparingProfileId ?: drafts.firstOrNull()?.id
+                        if (profileId != null) {
+                            prepareAttempt++
+                            prepareJob?.cancel()
+                            prepareJob = null
+                            finishOnboarding(profileId)
+                        }
+                    },
+                    onRetry = {
+                        preparingProfileId?.let { startPreparing(it) }
+                    }
+                )
+            } else when (step) {
                 1 -> {
                     Column(
                         modifier = Modifier
@@ -688,8 +829,11 @@ fun OnboardingFlow(
                         Button(
                             onClick = {
                                 if (hasApprovedChannel) {
-                                    onboardingManager.setCompleted(true)
-                                    onFinished(drafts.first().id)
+                                    val profileId = drafts.firstOrNull()?.id
+                                    if (profileId != null) {
+                                        preparingChannels = emptyList()
+                                        startPreparing(profileId)
+                                    }
                                 }
                             },
                             enabled = hasApprovedChannel,
@@ -709,6 +853,12 @@ fun OnboardingFlow(
                     }
                 }
             }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            prepareJob?.cancel()
         }
     }
 
