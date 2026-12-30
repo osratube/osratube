@@ -1,7 +1,6 @@
 package com.osratube.tv.ui.screens.onboarding
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,11 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,13 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.tv.R
@@ -40,22 +35,8 @@ import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 
-data class TvPreparingChannelUi(
-    val name: String,
-    val percent: Int,
-    val failed: Boolean = false
-)
-
-private val CardBlue = Color(0xFFDCEBFB)
-private val CardLavender = Color(0xFFDED2F9)
-private val CardMint = Color(0xFFA8E6CF)
-private val CardTextPrimary = Color(0xFF2B2D42)
-private val CardTextSecondary = Color(0xFF4A4E69)
-private val CardTeal = Color(0xFF006D77)
-
 @Composable
 fun TvPreparingStep(
-    channels: List<TvPreparingChannelUi>,
     overallPercent: Int,
     failed: Boolean,
     onSkip: () -> Unit,
@@ -63,7 +44,8 @@ fun TvPreparingStep(
     modifier: Modifier = Modifier,
 ) {
     val skipFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
+    val retryFocus = remember { FocusRequester() }
+    LaunchedEffect(failed) {
         withFrameNanos { }
         runCatching { skipFocus.requestFocus() }
     }
@@ -76,7 +58,9 @@ fun TvPreparingStep(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TvLoadingIndicator(size = 56.dp)
+            if (!failed) {
+                TvLoadingIndicator(size = 56.dp)
+            }
             Text(
                 text = stringResource(
                     if (failed) R.string.tv_onboarding_preparing_failed_title
@@ -127,85 +111,7 @@ fun TvPreparingStep(
                 fontWeight = FontWeight.Bold,
             )
         }
-        Spacer(Modifier.height(14.dp))
-
-        // One horizontal row of vertical channel cards showing percentages only
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            channels.forEachIndexed { index, channel ->
-                val bg = when (index % 3) {
-                    0 -> CardBlue
-                    1 -> CardLavender
-                    else -> CardMint
-                }
-                val percent = channel.percent.coerceIn(0, 100)
-                Column(
-                    modifier = Modifier
-                        .width(112.dp)
-                        .height(150.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(bg)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = channel.name.firstOrNull()?.toString().orEmpty(),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = CardTeal,
-                        )
-                    }
-                    Text(
-                        text = channel.name,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = CardTextPrimary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                    )
-                    Text(
-                        text = if (channel.failed) {
-                            stringResource(R.string.tv_onboarding_channel_failed)
-                        } else {
-                            "$percent%"
-                        },
-                        fontSize = if (channel.failed) 12.sp else 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (channel.failed) Color(0xFFB64B4B) else CardTeal,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(CardTextSecondary.copy(alpha = 0.18f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(percent / 100f)
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(CardTeal),
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -215,7 +121,12 @@ fun TvPreparingStep(
                     onClick = onRetry,
                     modifier = Modifier
                         .width(220.dp)
-                        .height(52.dp),
+                        .height(52.dp)
+                        .focusRequester(retryFocus)
+                        .focusProperties {
+                            left = skipFocus
+                            right = skipFocus
+                        },
                 ) {
                     Text(
                         text = stringResource(R.string.tv_onboarding_retry),
@@ -224,12 +135,23 @@ fun TvPreparingStep(
                     )
                 }
             }
+            val skipModifier = Modifier
+                .width(220.dp)
+                .height(52.dp)
+                .focusRequester(skipFocus)
+                .then(
+                    if (failed) {
+                        Modifier.focusProperties {
+                            left = retryFocus
+                            right = retryFocus
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
             TvPrimaryButton(
                 onClick = onSkip,
-                modifier = Modifier
-                    .width(220.dp)
-                    .height(52.dp)
-                    .focusRequester(skipFocus),
+                modifier = skipModifier,
             ) {
                 Text(
                     text = stringResource(R.string.tv_onboarding_skip),

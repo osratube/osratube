@@ -70,7 +70,6 @@ fun TvOnboardingFlow(
     var createdProfile by remember { mutableStateOf<TvCreatedProfile?>(null) }
     var prepareJob by remember { mutableStateOf<Job?>(null) }
     var prepareAttempt by remember { mutableIntStateOf(0) }
-    var preparingChannels by remember { mutableStateOf<List<TvPreparingChannelUi>>(emptyList()) }
     var preparingOverall by remember { mutableIntStateOf(0) }
     var preparingFailed by remember { mutableStateOf(false) }
 
@@ -88,8 +87,6 @@ fun TvOnboardingFlow(
         createdProfile = created
         errorMessage = null
         preparingFailed = false
-        preparingOverall = 0
-        preparingChannels = created.channels.map { TvPreparingChannelUi(it.channelName, 0) }
         ChannelIndexScheduler.ensureIndexingScheduled(context)
         if (created.channels.isEmpty()) {
             finishOnboarding(created)
@@ -110,14 +107,7 @@ fun TvOnboardingFlow(
                 try {
                     engine.indexOnboardingInitial(created.channels) { progress ->
                         if (attempt == prepareAttempt) {
-                            preparingChannels = progress.channels.map { channel ->
-                                TvPreparingChannelUi(
-                                    name = channel.channelName,
-                                    percent = channel.percent,
-                                    failed = channel.failed
-                                )
-                            }
-                            preparingOverall = progress.overallPercent
+                            preparingOverall = maxOf(preparingOverall, progress.overallPercent)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -133,7 +123,6 @@ fun TvOnboardingFlow(
             if (result == null) {
                 if (preparationError) {
                     preparingFailed = true
-                    preparingChannels = preparingChannels.map { it.copy(failed = true) }
                 } else {
                     // Hard 30s timeout: enter Home with whatever has been indexed so far.
                     finishOnboarding(created)
@@ -225,7 +214,6 @@ fun TvOnboardingFlow(
             if (preparing && createdProfile != null) {
                 val created = createdProfile!!
                 TvPreparingStep(
-                    channels = preparingChannels,
                     overallPercent = preparingOverall,
                     failed = preparingFailed,
                     onSkip = {

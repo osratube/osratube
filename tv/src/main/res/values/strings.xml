@@ -72,7 +72,7 @@
     <string name="onboarding_setup_failed">Could not finish setup. Try again.</string>
     <string name="tv_onboarding_preparing_title">Preparing your channels…</string>
     <string name="tv_onboarding_preparing_subtitle">We index a first batch of videos for every selected channel before entering Home.</string>
-    <string name="tv_onboarding_preparing_failed_title">Some channels could not be prepared</string>
+    <string name="tv_onboarding_preparing_failed_title">Couldn\'t prepare some channels</string>
     <string name="tv_onboarding_preparing_failed_subtitle">The rest were prepared. You can retry or skip now.</string>
     <string name="tv_onboarding_skip">Skip now</string>
     <string name="tv_onboarding_retry">Retry</string>

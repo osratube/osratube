@@ -237,10 +237,24 @@ class ChannelIndexEngine(
                 percent = 0
             )
         }.toMutableList()
+        val channelCounts = MutableList(keyed.size) { 0 }
+        for (index in keyed.indices) {
+            channelCounts[index] = store.getVideoCount(keyed[index].channelKey)
+        }
+        var lastOverallPercent = 0
 
         suspend fun emitProgress() {
-            val overall = if (progress.isEmpty()) 100 else progress.sumOf { it.percent } / progress.size
-            onProgress(OnboardingProgress(progress.toList(), overall.coerceIn(0, 100)))
+            val totalIndexed = channelCounts
+                .sum()
+                .coerceAtLeast(0)
+                .coerceAtMost(totalBudget)
+            val overall = if (totalBudget > 0) {
+                (totalIndexed * 100) / totalBudget
+            } else {
+                100
+            }.coerceIn(0, 100)
+            lastOverallPercent = maxOf(lastOverallPercent, overall)
+            onProgress(OnboardingProgress(progress.toList(), lastOverallPercent))
         }
         emitProgress()
 
@@ -262,9 +276,10 @@ class ChannelIndexEngine(
                 continue
             }
             attempted++
-            val result = indexOnboardingChannel(info, quota) { inserted ->
+            val result = indexOnboardingChannel(info, quota) { inserted, channelCount ->
                 val pct = ((inserted * 100) / quota).coerceIn(0, 100)
                 progress[index] = progress[index].copy(percent = pct, failed = false)
+                channelCounts[index] = maxOf(channelCounts[index], channelCount)
                 emitProgress()
             }
             if (result.success) {
@@ -302,7 +317,7 @@ class ChannelIndexEngine(
     private suspend fun indexOnboardingChannel(
         channel: ChannelKeyInfo,
         quota: Int,
-        onIndexed: suspend (Int) -> Unit
+        onIndexed: suspend (inserted: Int, channelCount: Int) -> Unit
     ): OnboardingChannelResult {
         var effectiveKey = channel.channelKey
         var state = store.getIndexState(effectiveKey) ?: ChannelIndexState(
@@ -353,9 +368,14 @@ class ChannelIndexEngine(
                 if (take.isNotEmpty()) {
                     for (video in take) {
                         val now = clock()
-                        store.upsertVideos(effectiveKey, listOf(video), now, now)
+                        val channelCount = store.upsertVideos(
+                            effectiveKey,
+                            listOf(video),
+                            now,
+                            now
+                        )
                         inserted++
-                        onIndexed(inserted)
+                        onIndexed(inserted, channelCount)
                         // Let the UI render the progress step before saving the next video.
                         kotlinx.coroutines.yield()
                     }

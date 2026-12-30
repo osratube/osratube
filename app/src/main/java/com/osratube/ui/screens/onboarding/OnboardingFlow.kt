@@ -185,7 +185,6 @@ fun OnboardingFlow(
     var preparingProfileId by remember { mutableStateOf<String?>(null) }
     var prepareJob by remember { mutableStateOf<Job?>(null) }
     var prepareAttempt by remember { mutableIntStateOf(0) }
-    var preparingChannels by remember { mutableStateOf<List<OnboardingPreparingChannelUi>>(emptyList()) }
     var preparingOverall by remember { mutableIntStateOf(0) }
     var preparingFailed by remember { mutableStateOf(false) }
     var isFinishingOnboarding by remember { mutableStateOf(false) }
@@ -306,8 +305,6 @@ fun OnboardingFlow(
         preparingProfileId = profileId
         preparing = true
         preparingFailed = false
-        preparingOverall = 0
-        preparingChannels = preparingChannels.map { it.copy(percent = 0, failed = false) }
 
         prepareJob = scope.launch {
             val distinctChannels = withContext(Dispatchers.IO) {
@@ -333,9 +330,6 @@ fun OnboardingFlow(
                 return@launch
             }
 
-            preparingChannels = distinctChannels.map {
-                OnboardingPreparingChannelUi(name = it.channelName, percent = 0)
-            }
             ChannelIndexScheduler.ensureIndexingScheduled(context)
 
             val engine = ChannelIndexEngine(
@@ -356,14 +350,7 @@ fun OnboardingFlow(
                         totalBudget = 60
                     ) { progress ->
                         if (attempt == prepareAttempt) {
-                            preparingChannels = progress.channels.map { channel ->
-                                OnboardingPreparingChannelUi(
-                                    name = channel.channelName,
-                                    percent = channel.percent,
-                                    failed = channel.failed
-                                )
-                            }
-                            preparingOverall = progress.overallPercent
+                            preparingOverall = maxOf(preparingOverall, progress.overallPercent)
                         }
                     }
                 } catch (e: CancellationException) {
@@ -378,7 +365,6 @@ fun OnboardingFlow(
             if (result == null) {
                 if (preparationError) {
                     preparingFailed = true
-                    preparingChannels = preparingChannels.map { it.copy(failed = true) }
                 } else {
                     // Hard 30s timeout: enter Home with whatever was indexed so far.
                     finishOnboarding(profileId)
@@ -411,7 +397,6 @@ fun OnboardingFlow(
         ) {
             if (preparing) {
                 OnboardingPreparingScreen(
-                    channels = preparingChannels,
                     overallPercent = preparingOverall,
                     failed = preparingFailed,
                     onSkip = {
@@ -831,7 +816,6 @@ fun OnboardingFlow(
                                 if (hasApprovedChannel) {
                                     val profileId = drafts.firstOrNull()?.id
                                     if (profileId != null) {
-                                        preparingChannels = emptyList()
                                         startPreparing(profileId)
                                     }
                                 }

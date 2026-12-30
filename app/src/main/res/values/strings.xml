@@ -286,7 +286,7 @@
     <string name="onboarding_channel_add_failed">Could not add this channel. Check the link and try again.</string>
     <string name="onboarding_preparing_title">Preparing your channels…</string>
     <string name="onboarding_preparing_subtitle">We index a first batch of videos for every selected channel before entering Home.</string>
-    <string name="onboarding_preparing_failed_title">Some channels could not be prepared</string>
+    <string name="onboarding_preparing_failed_title">Couldn\'t prepare some channels</string>
     <string name="onboarding_preparing_failed_subtitle">The rest were prepared. You can retry or skip now.</string>
     <string name="onboarding_preparing_skip">Skip now</string>
     <string name="onboarding_preparing_retry">Retry</string>
