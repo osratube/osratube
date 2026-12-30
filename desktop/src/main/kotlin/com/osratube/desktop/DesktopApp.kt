@@ -140,6 +140,9 @@ private fun DesktopRoot(services: DesktopServices) {
     val history by recentHistoryFlow.collectAsState(initial = emptyList())
     val blockedVideosFlow = remember(channelDao) { channelDao.getAllBlockedVideos() }
     val blockedVideos by blockedVideosFlow.collectAsState(initial = emptyList())
+    val indexStatesFlow = remember(videoLibraryDao) { videoLibraryDao.observeAllIndexStates() }
+    val indexStates by indexStatesFlow.collectAsState(initial = emptyList())
+    val channelIndexStates = remember(indexStates) { indexStates.associateBy { it.channelKey } }
     val watchedSecondsToday = profiles.associate { profile ->
         profile.id to services.timeLimitManager.getWatchedSecondsToday(profile.id)
     }
@@ -149,7 +152,8 @@ private fun DesktopRoot(services: DesktopServices) {
         channelsByProfile = channelsByProfile,
         watchedSecondsToday = watchedSecondsToday,
         history = history,
-        blockedVideos = blockedVideos
+        blockedVideos = blockedVideos,
+        channelIndexStates = channelIndexStates
     )
 
     fun enterChild(profile: ChildProfile) {

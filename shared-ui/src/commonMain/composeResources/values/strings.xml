@@ -110,6 +110,11 @@
     <string name="dialog_delete_child_message">Delete %1$s and all related channels, blocked videos, and history?</string>
     <string name="no_approved_channels_child">No approved channels for this child.</string>
     <string name="video_count_label">%1$d videos</string>
+    <string name="index_status_running">Indexing</string>
+    <string name="index_status_complete">Indexed</string>
+    <string name="index_status_partial">Partially indexed</string>
+    <string name="index_status_paused">Paused</string>
+    <string name="index_status_failed">Failed</string>
     <string name="time_safety_title">Time and safety</string>
     <string name="watch_time_title">Watch time</string>
     <string name="daily_limit_label">Daily limit</string>

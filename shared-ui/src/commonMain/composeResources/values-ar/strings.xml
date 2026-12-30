@@ -110,6 +110,11 @@
     <string name="dialog_delete_child_message">هل تريد حذف %1$s وكل القنوات والفيديوهات المحجوبة والسجل المرتبط به؟</string>
     <string name="no_approved_channels_child">لا توجد قنوات معتمدة لهذا الطفل.</string>
     <string name="video_count_label">%1$d فيديو</string>
+    <string name="index_status_running">قيد الفهرسة</string>
+    <string name="index_status_complete">مكتملة</string>
+    <string name="index_status_partial">مكتملة جزئيًا</string>
+    <string name="index_status_paused">متوقفة مؤقتًا</string>
+    <string name="index_status_failed">فشلت</string>
     <string name="time_safety_title">الوقت والأمان</string>
     <string name="watch_time_title">وقت المشاهدة</string>
     <string name="daily_limit_label">الحد اليومي</string>

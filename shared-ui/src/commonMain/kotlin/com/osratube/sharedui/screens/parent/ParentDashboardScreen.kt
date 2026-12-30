@@ -50,6 +50,7 @@ import com.osratube.core.navigation.ParentNavTab
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChannelIndexState
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
 import com.osratube.sharedui.components.NetworkImage
@@ -85,7 +86,8 @@ data class ParentDashboardData(
     val channelsByProfile: Map<String, List<AllowedChannel>>,
     val watchedSecondsToday: Map<String, Long>,
     val history: List<WatchHistory>,
-    val blockedVideos: List<BlockedVideo>
+    val blockedVideos: List<BlockedVideo>,
+    val channelIndexStates: Map<String, ChannelIndexState> = emptyMap()
 )
 
 private data class ParentNavItem(
@@ -158,6 +160,7 @@ fun ParentDashboardScreen(
         ChildManagementScreen(
             child = selectedChild,
             approvedChannels = data.channelsByProfile[selectedChild.id].orEmpty(),
+            channelIndexStates = data.channelIndexStates,
             blockedVideos = data.blockedVideos.filter { it.profileId == selectedChild.id },
             watchedSecondsToday = data.watchedSecondsToday[selectedChild.id] ?: 0,
             actions = actions,

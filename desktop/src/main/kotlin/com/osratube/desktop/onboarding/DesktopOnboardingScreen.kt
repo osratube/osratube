@@ -134,6 +134,7 @@ fun DesktopOnboardingScreen(
                     }
                     services.onboardingManager.setCompleted(true)
                 }
+                services.indexRunner.triggerRoundNow()
                 val first = drafts.firstOrNull()
                 if (first != null) {
                     onFinished(

@@ -37,16 +37,17 @@ class DesktopServices(
         profilePinManager = ProfilePinManager(settings)
         onboardingManager = OnboardingManager(settings)
         timeLimitManager = TimeLimitManager(settings)
+        language = AppLanguage.entries.firstOrNull {
+            it.name.equals(settings.getString("language"), ignoreCase = true)
+        } ?: AppLanguage.Arabic
+        NewPipeInitializer.initialize(language.tag)
         indexCoordinator = ChannelIndexCoordinator(
             indexSource = NewPipeChannelIndexSource,
             videoLibraryDao = database.videoLibraryDao(),
             channelDao = database.channelDao()
         )
-        indexRunner = DesktopChannelIndexRunner(indexCoordinator)
-        language = AppLanguage.entries.firstOrNull {
-            it.name.equals(settings.getString("language"), ignoreCase = true)
-        } ?: AppLanguage.Arabic
-        NewPipeInitializer.initialize(language.tag)
+        indexRunner = DesktopChannelIndexRunner(database)
+        indexRunner.start()
     }
 
     fun setLanguage(language: AppLanguage) {
@@ -64,6 +65,7 @@ class DesktopServices(
     }
 
     fun close() {
+        indexRunner.close()
         database.close()
     }
 
