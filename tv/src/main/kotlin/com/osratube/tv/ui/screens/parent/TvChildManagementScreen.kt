@@ -59,6 +59,7 @@ import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.IndexRoundStateDao
 import com.osratube.data.local.VideoLibraryDao
 import com.osratube.data.repository.ChannelIndexCoordinator
 import com.osratube.core.model.ChannelIndexStatus
@@ -82,8 +83,15 @@ import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 import com.osratube.tv.worker.ChannelIndexScheduler
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private fun tvFormatClockTime(epochMs: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs))
 
 private enum class ChildDetailsTab(val labelRes: Int) {
     TimeSafety(R.string.parent_safety_title),
@@ -346,6 +354,7 @@ fun TvChildManagementScreen(
                     ApprovedChannelsTabContent(
                         channels = approvedChannels,
                         videoLibraryDao = database.videoLibraryDao(),
+                        roundStateDao = database.indexRoundStateDao(),
                         onRemoveChannel = { channel ->
                             scope.launch(Dispatchers.IO) {
                                 val coordinator = ChannelIndexCoordinator(
@@ -363,6 +372,12 @@ fun TvChildManagementScreen(
                                 channel.channelKey,
                                 channel.channelUrl
                             )
+                        },
+                        onRetryChannel = { channel ->
+                            ChannelIndexScheduler.triggerRoundNow(context, channel.channelKey)
+                        },
+                        onRetryNow = {
+                            ChannelIndexScheduler.triggerRoundNow(context)
                         },
                         onFullSyncChannel = { channel ->
                             ChannelIndexScheduler.enqueueReconcileSync(
@@ -683,11 +698,25 @@ private fun SettingToggleCard(
 private fun ApprovedChannelsTabContent(
     channels: List<AllowedChannel>,
     videoLibraryDao: VideoLibraryDao,
+    roundStateDao: IndexRoundStateDao,
     onRemoveChannel: (AllowedChannel) -> Unit,
     onReindexChannel: (AllowedChannel) -> Unit,
+    onRetryChannel: (AllowedChannel) -> Unit,
+    onRetryNow: () -> Unit,
     onFullSyncChannel: (AllowedChannel) -> Unit = {},
 ) {
     var channelToRemove by remember { mutableStateOf<AllowedChannel?>(null) }
+    val roundState by roundStateDao.observeRoundState().collectAsState(initial = null)
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val circuitOpenUntil = roundState?.circuitOpenUntil ?: 0L
+    val circuitOpen = circuitOpenUntil > nowMs
+    val circuitUntilLabel = remember(circuitOpenUntil) { tvFormatClockTime(circuitOpenUntil) }
 
     if (channels.isEmpty()) {
         Box(
@@ -706,10 +735,54 @@ private fun ApprovedChannelsTabContent(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
+            if (circuitOpen) {
+                item(key = "circuit_banner") {
+                    TvIndexPausedBanner(
+                        untilLabel = circuitUntilLabel,
+                        onRetryNow = onRetryNow
+                    )
+                }
+            }
             items(channels, key = { it.id }) { channel ->
                 val indexState by videoLibraryDao
                     .observeIndexState(channel.channelKey)
                     .collectAsState(initial = null)
+                val indexedCount = indexState?.indexedVideosCount ?: 0
+                val status = indexState?.status
+                val isPartial = indexState?.isPartial == true
+                val nextAttemptAt = indexState?.nextAttemptAt ?: 0L
+                val backoffActive = nextAttemptAt > nowMs
+                val nextAttemptLabel = remember(nextAttemptAt) { tvFormatClockTime(nextAttemptAt) }
+                val canRetry = status == ChannelIndexStatus.FAILED ||
+                    status == ChannelIndexStatus.PENDING ||
+                    status == null ||
+                    (status == ChannelIndexStatus.COMPLETED && isPartial)
+                val statusText = when {
+                    circuitOpen && status != ChannelIndexStatus.COMPLETED ->
+                        stringResource(R.string.tv_index_status_paused_globally_until, circuitUntilLabel)
+                    status == ChannelIndexStatus.RUNNING ->
+                        stringResource(R.string.tv_index_status_indexing, indexedCount)
+                    status == ChannelIndexStatus.COMPLETED && isPartial ->
+                        stringResource(R.string.tv_index_status_complete_partial, indexedCount)
+                    status == ChannelIndexStatus.COMPLETED ->
+                        stringResource(R.string.tv_index_status_complete, indexedCount)
+                    status == ChannelIndexStatus.FAILED && backoffActive ->
+                        stringResource(R.string.tv_index_status_backoff_until, nextAttemptLabel)
+                    status == ChannelIndexStatus.FAILED ->
+                        stringResource(R.string.tv_index_status_failed_retry)
+                    backoffActive ->
+                        stringResource(R.string.tv_index_status_backoff_until, nextAttemptLabel)
+                    else ->
+                        stringResource(R.string.tv_index_status_waiting_turn)
+                }
+                val statusColor = when {
+                    circuitOpen && status != ChannelIndexStatus.COMPLETED -> TvTextSecondary
+                    status == ChannelIndexStatus.COMPLETED && isPartial -> TvPrimary
+                    status == ChannelIndexStatus.COMPLETED -> Color(0xFF66BB6A)
+                    status == ChannelIndexStatus.FAILED -> TvError
+                    status == ChannelIndexStatus.RUNNING -> TvPrimary
+                    else -> TvTextSecondary
+                }
 
                 Box(
                     modifier = Modifier
@@ -731,17 +804,17 @@ private fun ApprovedChannelsTabContent(
                                 color = TvTextPrimary,
                                 fontWeight = FontWeight.Bold,
                             )
-                            if (channel.videoCount > 0) {
+                            if (indexedCount > 0) {
                                 Text(
-                                    text = "${channel.videoCount} videos",
+                                    text = "$indexedCount videos",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = TvTextSecondary,
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             // Index status row
-                            when (indexState?.status) {
-                                ChannelIndexStatus.RUNNING -> Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (status == ChannelIndexStatus.RUNNING && !circuitOpen) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(12.dp),
                                         strokeWidth = 1.5.dp,
@@ -749,40 +822,35 @@ private fun ApprovedChannelsTabContent(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = stringResource(
-                                            R.string.tv_index_status_indexing,
-                                            indexState?.indexedVideosCount ?: 0,
-                                        ),
+                                        text = statusText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = TvPrimary,
+                                        color = statusColor,
                                     )
                                 }
-                                ChannelIndexStatus.COMPLETED -> Text(
-                                    text = stringResource(
-                                        if (indexState?.isPartial == true) {
-                                            R.string.tv_index_status_complete_partial
-                                        } else {
-                                            R.string.tv_index_status_complete
-                                        },
-                                        indexState?.indexedVideosCount ?: 0,
-                                    ),
+                            } else {
+                                Text(
+                                    text = statusText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF66BB6A),
-                                )
-                                ChannelIndexStatus.FAILED -> Text(
-                                    text = stringResource(R.string.tv_index_status_failed),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TvError,
-                                )
-                                ChannelIndexStatus.PENDING, null -> Text(
-                                    text = stringResource(R.string.tv_index_status_pending),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = TvTextSecondary,
+                                    color = statusColor,
                                 )
                             }
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (canRetry) {
+                                TvSecondaryButton(onClick = { onRetryChannel(channel) }) {
+                                    Text(
+                                        text = stringResource(
+                                            if (status == ChannelIndexStatus.FAILED) {
+                                                R.string.tv_index_retry
+                                            } else {
+                                                R.string.tv_index_resume
+                                            }
+                                        ),
+                                        color = TvPrimary,
+                                    )
+                                }
+                            }
                             TvSecondaryButton(onClick = { onReindexChannel(channel) }) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_replay),
@@ -831,6 +899,38 @@ private fun ApprovedChannelsTabContent(
                 channelToRemove = null
             },
         )
+    }
+}
+
+@Composable
+private fun TvIndexPausedBanner(
+    untilLabel: String,
+    onRetryNow: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(TvSurfaceRaised)
+            .border(1.dp, TvBorder, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.tv_index_status_paused_globally_until, untilLabel),
+            style = MaterialTheme.typography.bodyMedium,
+            color = TvTextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        TvSecondaryButton(onClick = onRetryNow) {
+            Text(
+                text = stringResource(R.string.tv_index_retry_now),
+                color = TvPrimary,
+            )
+        }
     }
 }
 

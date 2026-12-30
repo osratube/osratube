@@ -1,6 +1,7 @@
 package com.osratube.extractor
 
 import com.osratube.core.extractor.ChannelIndexSource
+import com.osratube.core.extractor.PlatformIoException
 import com.osratube.core.extractor.RateLimitException
 import com.osratube.core.extractor.StalePageTokenException
 import com.osratube.core.model.ChannelIndexPage
@@ -10,6 +11,7 @@ import com.osratube.core.policy.ShortsPolicy
 import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.core.util.TextNormalizer
 import com.osratube.core.util.extractVideoId
+import java.io.IOException
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -119,13 +121,20 @@ object NewPipeChannelIndexSource : ChannelIndexSource {
             throw e
         } catch (e: ReCaptchaException) {
             throw RateLimitException("YouTube reCAPTCHA / rate limit: ${e.message}", cause = e)
+        } catch (e: PlatformIoException) {
+            throw e
         } catch (e: HttpResponseException) {
             val msg = e.message.orEmpty()
             if (msg.contains("429") || msg.contains("Too Many Requests", ignoreCase = true)) {
                 throw RateLimitException("HTTP 429 from YouTube", cause = e)
             }
             ExtractionHealthTracker.recordExtractionFailure()
+            if (Regex("""\b5\d\d\b""").containsMatchIn(msg)) {
+                throw PlatformIoException("HTTP 5xx from YouTube: $msg", e)
+            }
             throw e
+        } catch (e: IOException) {
+            throw PlatformIoException(e.message ?: "Network I/O error", e)
         } catch (e: Exception) {
             if (e is ParsingException || e is ExtractionException) {
                 ExtractionHealthTracker.recordExtractionFailure()

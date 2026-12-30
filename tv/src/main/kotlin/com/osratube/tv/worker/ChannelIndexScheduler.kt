@@ -7,6 +7,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.osratube.core.config.FetchConfig
@@ -46,13 +47,20 @@ object ChannelIndexScheduler {
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    private fun roundRequest(slot: String, delayMs: Long) = OneTimeWorkRequestBuilder<ChannelIndexWorker>()
+    private fun roundRequest(
+        slot: String,
+        delayMs: Long,
+        bypassCircuit: Boolean = false,
+        targetChannelKey: String? = null
+    ) = OneTimeWorkRequestBuilder<ChannelIndexWorker>()
         .setConstraints(networkConstraints())
         .setInitialDelay(delayMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
         .setInputData(
             workDataOf(
                 ChannelIndexWorker.KEY_WORK_TYPE to ChannelIndexWorker.WORK_TYPE_ROUND,
-                ChannelIndexWorker.KEY_SLOT to slot
+                ChannelIndexWorker.KEY_SLOT to slot,
+                ChannelIndexWorker.KEY_BYPASS_CIRCUIT to bypassCircuit,
+                ChannelIndexWorker.KEY_TARGET_CHANNEL_KEY to (targetChannelKey ?: "")
             )
         )
         .addTag("channel_index_round")
@@ -73,6 +81,13 @@ object ChannelIndexScheduler {
      */
     fun ensureIndexingScheduled(context: Context) {
         val appContext = context.applicationContext
+        cancelLegacyAndEnsurePeriodic(appContext)
+        CoroutineScope(Dispatchers.IO).launch {
+            ensureRoundExists(appContext)
+        }
+    }
+
+    private fun cancelLegacyAndEnsurePeriodic(appContext: Context) {
         val wm = WorkManager.getInstance(appContext)
         // Cancel old legacy schedules once on every start (idempotent).
         runCatching { wm.cancelUniqueWork(INITIAL_QUEUE_NAME) }
@@ -84,21 +99,22 @@ object ChannelIndexScheduler {
 
         enqueueDailyLoop(appContext)
         enqueueBiweeklyReconcileLoop(appContext)
+    }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val active = runCatching {
-                val a = wm.getWorkInfosForUniqueWork(ROUND_WORK_A).get()
-                val b = wm.getWorkInfosForUniqueWork(ROUND_WORK_B).get()
-                (a + b).any { !it.state.isFinished }
-            }.getOrDefault(false)
-            if (!active) {
-                runCatching {
-                    wm.enqueueUniqueWork(
-                        ROUND_WORK_A,
-                        ExistingWorkPolicy.KEEP,
-                        roundRequest(SLOT_A, 0L)
-                    )
-                }
+    private fun ensureRoundExists(appContext: Context) {
+        val wm = WorkManager.getInstance(appContext)
+        val active = runCatching {
+            val a = wm.getWorkInfosForUniqueWork(ROUND_WORK_A).get()
+            val b = wm.getWorkInfosForUniqueWork(ROUND_WORK_B).get()
+            (a + b).any { !it.state.isFinished }
+        }.getOrDefault(false)
+        if (!active) {
+            runCatching {
+                wm.enqueueUniqueWork(
+                    ROUND_WORK_A,
+                    ExistingWorkPolicy.KEEP,
+                    roundRequest(SLOT_A, 0L)
+                )
             }
         }
     }
@@ -132,18 +148,79 @@ object ChannelIndexScheduler {
         }
     }
 
+    fun triggerRoundNow(context: Context, channelKey: String? = null) {
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            cancelLegacyAndEnsurePeriodic(appContext)
+            val wm = WorkManager.getInstance(appContext)
+            runCatching {
+                val a = wm.getWorkInfosForUniqueWork(ROUND_WORK_A).get()
+                val b = wm.getWorkInfosForUniqueWork(ROUND_WORK_B).get()
+                val aRunning = a.any { it.state == WorkInfo.State.RUNNING }
+                val bRunning = b.any { it.state == WorkInfo.State.RUNNING }
+                val slot: String
+                val name: String
+                val existing: List<WorkInfo>
+                when {
+                    aRunning && !bRunning -> {
+                        slot = SLOT_B
+                        name = ROUND_WORK_B
+                        existing = b
+                    }
+                    bRunning && !aRunning -> {
+                        slot = SLOT_A
+                        name = ROUND_WORK_A
+                        existing = a
+                    }
+                    a.any { !it.state.isFinished } -> {
+                        slot = SLOT_A
+                        name = ROUND_WORK_A
+                        existing = a
+                    }
+                    b.any { !it.state.isFinished } -> {
+                        slot = SLOT_B
+                        name = ROUND_WORK_B
+                        existing = b
+                    }
+                    else -> {
+                        slot = SLOT_A
+                        name = ROUND_WORK_A
+                        existing = emptyList()
+                    }
+                }
+                if (existing.none { it.state == WorkInfo.State.RUNNING }) {
+                    val policy = if (existing.any { !it.state.isFinished }) {
+                        ExistingWorkPolicy.REPLACE
+                    } else {
+                        ExistingWorkPolicy.KEEP
+                    }
+                    wm.enqueueUniqueWork(
+                        name,
+                        policy,
+                        roundRequest(
+                            slot,
+                            0L,
+                            bypassCircuit = true,
+                            targetChannelKey = channelKey
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     // ── Legacy public API kept source-compatible; all route to the new scheduler ──
 
     fun enqueueInitialSync(context: Context, channelKey: String, channelUrl: String) {
-        ensureIndexingScheduled(context)
+        triggerRoundNow(context)
     }
 
     fun enqueueArchivePass(context: Context, channelKey: String, channelUrl: String) {
-        ensureIndexingScheduled(context)
+        triggerRoundNow(context)
     }
 
     fun enqueueAdd(context: Context, channelKey: String, channelUrl: String) {
-        ensureIndexingScheduled(context)
+        triggerRoundNow(context)
     }
 
     fun enqueueReconcileSync(context: Context, channelKey: String, channelUrl: String) {

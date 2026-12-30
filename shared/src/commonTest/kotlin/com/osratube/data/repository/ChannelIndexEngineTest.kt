@@ -1,6 +1,7 @@
 package com.osratube.data.repository
 
 import com.osratube.core.extractor.ChannelIndexSource
+import com.osratube.core.extractor.PlatformIoException
 import com.osratube.core.extractor.RateLimitException
 import com.osratube.core.extractor.StalePageTokenException
 import com.osratube.core.model.ChannelIndexPage
@@ -179,7 +180,7 @@ class ChannelIndexEngineTest {
     }
 
     @Test
-    fun threeConsecutiveFailuresOpenCircuit() = runBlocking {
+    fun threeConsecutiveNetworkFailuresOpenCircuit() = runBlocking {
         val store = FakeStore("UC_A", "UC_B", "UC_C", "UC_D")
         var now = 5_000L
         var calls = 0
@@ -196,7 +197,7 @@ class ChannelIndexEngineTest {
                 pageToken: String?
             ): ChannelIndexPage {
                 calls++
-                throw IllegalStateException("temporary failure")
+                throw PlatformIoException("network down")
             }
         }
         val engine = engine(failingSource, store, clock = { now }, pagesPerRound = 1)
@@ -204,11 +205,191 @@ class ChannelIndexEngineTest {
         val result = engine.runRound()
         assertNotNull(result.circuitOpenUntil)
         assertEquals(now + 60 * 60 * 1000L, result.circuitOpenUntil)
-        assertEquals(3, calls, "Circuit opens after 3 consecutive failures and stops the round")
+        assertEquals(3, calls, "Circuit opens after 3 consecutive network failures and stops the round")
         val state = store.states.getValue("UC_A")
         assertEquals(1, state.consecutiveFailures)
         assertTrue(state.nextAttemptAt > now)
         assertFalse(state.isComplete)
+    }
+
+    @Test
+    fun extractionErrorsDoNotOpenCircuitButBackOffChannel() = runBlocking {
+        val store = FakeStore("UC_A", "UC_B", "UC_C")
+        val now = 5_000L
+        val failingSource = object : ChannelIndexSource {
+            override suspend fun fetchChannelPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage = fetchIndexPage(channelKey, channelUrl, pageToken)
+
+            override suspend fun fetchIndexPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage {
+                throw IllegalStateException("channel not available")
+            }
+        }
+        val engine = engine(failingSource, store, clock = { now }, pagesPerRound = 1)
+
+        val result = engine.runRound()
+
+        assertNull(result.circuitOpenUntil)
+        assertTrue(result.systemicSlowdown)
+        assertEquals(3, result.failedChannels)
+        assertEquals(0, result.succeededChannels)
+        assertEquals(0L, store.roundState.circuitOpenUntil)
+        for (key in listOf("UC_A", "UC_B", "UC_C")) {
+            val state = store.states.getValue(key)
+            assertEquals(ChannelIndexStatus.FAILED, state.status)
+            assertEquals(1, state.consecutiveFailures)
+            assertTrue(state.nextAttemptAt > now)
+        }
+    }
+
+    @Test
+    fun threeFailuresWithOneSuccessDoesNotTriggerSystemicSlowdown() = runBlocking {
+        val store = FakeStore("UC_A", "UC_B", "UC_C", "UC_D")
+        val now = 5_000L
+        val mixedSource = object : ChannelIndexSource {
+            override suspend fun fetchChannelPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage = fetchIndexPage(channelKey, channelUrl, pageToken)
+
+            override suspend fun fetchIndexPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage {
+                if (channelKey == "UC_D") {
+                    return ChannelIndexPage(
+                        channelKey = channelKey,
+                        channelName = "Healthy",
+                        videos = listOf(
+                            IndexableVideo(
+                                videoId = "v_healthy",
+                                videoUrl = "https://youtube.com/watch?v=v_healthy",
+                                title = "Healthy",
+                                channelKey = channelKey,
+                                channelName = "Healthy",
+                                channelUrl = channelUrl
+                            )
+                        ),
+                        nextPageToken = null
+                    )
+                }
+                throw IllegalStateException("channel not available")
+            }
+        }
+        val engine = engine(mixedSource, store, clock = { now }, pagesPerRound = 1)
+
+        val result = engine.runRound()
+
+        assertNull(result.circuitOpenUntil)
+        assertFalse(result.systemicSlowdown)
+        assertEquals(3, result.failedChannels)
+        assertEquals(1, result.succeededChannels)
+        assertEquals(0L, store.roundState.circuitOpenUntil)
+    }
+
+    @Test
+    fun manualBypassIgnoresCircuitAndTargetBackoffWithCooldown() = runBlocking {
+        ManualBypassGate.resetForTest()
+        val now = 100_000L
+        val store = FakeStore("UC_A")
+        val openUntil = now + 3_600_000L
+        store.roundState = IndexRoundState(
+            circuitOpenUntil = openUntil,
+            updatedAt = now
+        )
+        store.states["UC_A"] = ChannelIndexState(
+            channelKey = "UC_A",
+            channelId = "UC_A",
+            channelUrl = "https://youtube.com/@uc_a",
+            channelName = "A",
+            nextAttemptAt = now + 600_000L
+        )
+        var calls = 0
+        val source = object : ChannelIndexSource {
+            override suspend fun fetchChannelPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage = fetchIndexPage(channelKey, channelUrl, pageToken)
+
+            override suspend fun fetchIndexPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage {
+                calls++
+                return ChannelIndexPage(
+                    channelKey = channelKey,
+                    channelName = "A",
+                    videos = listOf(
+                        IndexableVideo(
+                            videoId = "v1",
+                            videoUrl = "https://youtube.com/watch?v=v1",
+                            title = "One",
+                            channelKey = channelKey,
+                            channelName = "A",
+                            channelUrl = channelUrl
+                        )
+                    ),
+                    nextPageToken = null
+                )
+            }
+        }
+        val engine = engine(source, store, clock = { now })
+
+        val first = engine.runRound(bypassCircuit = true, targetChannelKey = "UC_A")
+
+        assertEquals(1, calls)
+        assertEquals(1, store.videoCount("UC_A"))
+        assertEquals(openUntil, first.circuitOpenUntil)
+        assertEquals(openUntil, store.roundState.circuitOpenUntil)
+        assertEquals(now + 2 * 60 * 1000L, first.manualBypassCooldownUntil)
+
+        val second = engine.runRound(bypassCircuit = true, targetChannelKey = "UC_A")
+        assertEquals(1, calls, "Manual bypass must be blocked during cooldown")
+        assertNotNull(second.manualBypassCooldownUntil)
+        assertTrue(second.processedChannels == 0)
+    }
+
+    @Test
+    fun rateLimitDuringManualBypassReopensCircuit() = runBlocking {
+        ManualBypassGate.resetForTest()
+        val now = 100_000L
+        val store = FakeStore("UC_A")
+        val oldOpenUntil = now + 600_000L
+        store.roundState = IndexRoundState(
+            circuitOpenUntil = oldOpenUntil,
+            updatedAt = now
+        )
+        val source = object : ChannelIndexSource {
+            override suspend fun fetchChannelPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage = fetchIndexPage(channelKey, channelUrl, pageToken)
+
+            override suspend fun fetchIndexPage(
+                channelKey: String,
+                channelUrl: String,
+                pageToken: String?
+            ): ChannelIndexPage {
+                throw RateLimitException("HTTP 429")
+            }
+        }
+        val engine = engine(source, store, clock = { now })
+
+        val result = engine.runRound(bypassCircuit = true)
+
+        assertEquals(now + 60 * 60 * 1000L, result.circuitOpenUntil)
+        assertEquals(now + 60 * 60 * 1000L, store.roundState.circuitOpenUntil)
     }
 
     @Test

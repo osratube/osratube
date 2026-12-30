@@ -209,10 +209,17 @@
     <string name="tv_btn_refresh">تحديث</string>
     <string name="tv_btn_full_sync">مطابقة</string>
     <string name="tv_index_status_pending">متوقف مؤقتًا</string>
+    <string name="tv_index_status_waiting_turn">في انتظار دورها</string>
+    <string name="tv_index_status_backoff_until">متوقفة مؤقتًا حتى %1$s</string>
+    <string name="tv_index_status_failed_retry">فشلت — إعادة المحاولة</string>
+    <string name="tv_index_status_paused_globally_until">الفهرسة متوقفة مؤقتًا حتى %1$s</string>
     <string name="tv_index_status_indexing">جارٍ الفهرسة… %1$d مقطع</string>
     <string name="tv_index_status_complete">✓ %1$d مقطع مفهرس</string>
     <string name="tv_index_status_complete_partial">✓ %1$d مقطع مفهرس (جزئي)</string>
     <string name="tv_index_status_failed">فشلت الفهرسة — اضغط تحديث للمحاولة</string>
+    <string name="tv_index_retry">إعادة المحاولة</string>
+    <string name="tv_index_resume">استئناف</string>
+    <string name="tv_index_retry_now">إعادة المحاولة الآن</string>
     <string name="parent_play_video">تشغيل الفيديو</string>
     <string name="dialog_add_child_title">إضافة ملف طفل</string>
     <string name="default_quality_title">الجودة الافتراضية</string>

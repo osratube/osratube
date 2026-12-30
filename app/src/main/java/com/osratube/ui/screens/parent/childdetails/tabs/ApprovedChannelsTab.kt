@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +45,9 @@ import androidx.compose.ui.unit.sp
 import com.osratube.R
 import com.osratube.core.model.ChannelIndexStatus
 import com.osratube.data.entity.AllowedChannel
+import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.local.getDatabase
 import com.osratube.ui.screens.parent.childdetails.components.ChannelAvatar
 import com.osratube.ui.screens.parent.childdetails.components.EmptyState
 import com.osratube.ui.screens.parent.childdetails.components.PillButton
@@ -56,8 +59,15 @@ import com.osratube.ui.theme.TealPrimary
 import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
 import com.osratube.worker.ChannelIndexScheduler
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val IndexErrorRed = Color(0xFFE53935)
+
+private fun formatClockTime(epochMs: Long): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(epochMs))
 
 @Composable
 fun ApprovedChannelsTab(
@@ -66,6 +76,19 @@ fun ApprovedChannelsTab(
     onRemove: (AllowedChannel) -> Unit
 ) {
     val context = LocalContext.current
+    val database = remember(context) { AppDatabase.getDatabase(context) }
+    val roundStateDao = remember(database) { database.indexRoundStateDao() }
+    val roundState by roundStateDao.observeRoundState().collectAsState(initial = null)
+    var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(30_000L)
+        }
+    }
+    val circuitOpenUntil = roundState?.circuitOpenUntil ?: 0L
+    val circuitOpen = circuitOpenUntil > nowMs
+    val circuitUntilLabel = remember(circuitOpenUntil) { formatClockTime(circuitOpenUntil) }
     var channelToRemove by remember { mutableStateOf<AllowedChannel?>(null) }
 
     if (channels.isEmpty()) {
@@ -78,6 +101,14 @@ fun ApprovedChannelsTab(
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (circuitOpen) {
+            item(key = "circuit_banner") {
+                IndexPausedBanner(
+                    untilLabel = circuitUntilLabel,
+                    onRetryNow = { ChannelIndexScheduler.triggerRoundNow(context) }
+                )
+            }
+        }
         items(channels, key = { it.id }) { channel ->
             val indexState by videoLibraryDao
                 .observeIndexState(channel.channelKey)
@@ -85,10 +116,39 @@ fun ApprovedChannelsTab(
             val indexedCount = indexState?.indexedVideosCount ?: 0
             val status = indexState?.status
             val isPartial = indexState?.isPartial == true
+            val nextAttemptAt = indexState?.nextAttemptAt ?: 0L
+            val backoffActive = nextAttemptAt > nowMs
+            val nextAttemptLabel = remember(nextAttemptAt) { formatClockTime(nextAttemptAt) }
             val canRetryOrResume = status == ChannelIndexStatus.FAILED ||
                 status == ChannelIndexStatus.PENDING ||
                 status == null ||
                 (status == ChannelIndexStatus.COMPLETED && isPartial)
+            val statusText = when {
+                circuitOpen && status != ChannelIndexStatus.COMPLETED ->
+                    stringResource(R.string.index_status_paused_globally_until, circuitUntilLabel)
+                status == ChannelIndexStatus.RUNNING ->
+                    stringResource(R.string.index_status_indexing)
+                status == ChannelIndexStatus.COMPLETED && isPartial ->
+                    stringResource(R.string.index_status_partial)
+                status == ChannelIndexStatus.COMPLETED ->
+                    stringResource(R.string.index_status_complete)
+                status == ChannelIndexStatus.FAILED && backoffActive ->
+                    stringResource(R.string.index_status_backoff_until, nextAttemptLabel)
+                status == ChannelIndexStatus.FAILED ->
+                    stringResource(R.string.index_status_failed_retry)
+                backoffActive ->
+                    stringResource(R.string.index_status_backoff_until, nextAttemptLabel)
+                else ->
+                    stringResource(R.string.index_status_waiting_turn)
+            }
+            val statusColor = when {
+                circuitOpen && status != ChannelIndexStatus.COMPLETED -> TextMuted
+                status == ChannelIndexStatus.COMPLETED && isPartial -> TealPrimary
+                status == ChannelIndexStatus.COMPLETED -> RingGreen
+                status == ChannelIndexStatus.FAILED -> IndexErrorRed
+                status == ChannelIndexStatus.RUNNING -> TealPrimary
+                else -> TextMuted
+            }
 
             Row(
                 modifier = Modifier
@@ -126,8 +186,8 @@ fun ApprovedChannelsTab(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     // Index status badge
-                    when {
-                        status == ChannelIndexStatus.RUNNING -> Row(
+                    if (status == ChannelIndexStatus.RUNNING && !circuitOpen) {
+                        Row(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             CircularProgressIndicator(
@@ -137,37 +197,23 @@ fun ApprovedChannelsTab(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = stringResource(R.string.index_status_indexing),
+                                text = statusText,
                                 fontSize = 11.sp,
-                                color = TealPrimary
+                                color = statusColor
                             )
                         }
-                        status == ChannelIndexStatus.COMPLETED && isPartial -> Text(
-                            text = stringResource(R.string.index_status_partial),
+                    } else {
+                        Text(
+                            text = statusText,
                             fontSize = 11.sp,
-                            color = TealPrimary
-                        )
-                        status == ChannelIndexStatus.COMPLETED -> Text(
-                            text = stringResource(R.string.index_status_complete),
-                            fontSize = 11.sp,
-                            color = RingGreen
-                        )
-                        status == ChannelIndexStatus.FAILED -> Text(
-                            text = stringResource(R.string.index_status_failed),
-                            fontSize = 11.sp,
-                            color = IndexErrorRed
-                        )
-                        else -> Text(
-                            text = stringResource(R.string.index_status_paused),
-                            fontSize = 11.sp,
-                            color = TextMuted
+                            color = statusColor
                         )
                     }
 
                     if (canRetryOrResume) {
                         TextButton(
                             onClick = {
-                                ChannelIndexScheduler.triggerRoundNow(context)
+                                ChannelIndexScheduler.triggerRoundNow(context, channel.channelKey)
                             },
                             contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.height(28.dp)
@@ -262,5 +308,39 @@ fun ApprovedChannelsTab(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun IndexPausedBanner(
+    untilLabel: String,
+    onRetryNow: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFFFF3E0))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = stringResource(R.string.index_status_paused_globally_until, untilLabel),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFA34700),
+            modifier = Modifier.weight(1f)
+        )
+        TextButton(
+            onClick = onRetryNow,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.index_retry_now),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = TealPrimary
+            )
+        }
     }
 }

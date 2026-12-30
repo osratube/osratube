@@ -64,7 +64,9 @@ object ChannelIndexScheduler {
     private fun roundRequest(
         slot: String,
         delayMs: Long,
-        manual: Boolean = false
+        manual: Boolean = false,
+        bypassCircuit: Boolean = false,
+        targetChannelKey: String? = null
     ) = OneTimeWorkRequestBuilder<ChannelIndexWorker>()
         .setConstraints(
             if (manual) connectedOnlyConstraints() else archiveConstraints()
@@ -73,7 +75,9 @@ object ChannelIndexScheduler {
         .setInputData(
             workDataOf(
                 ChannelIndexWorker.KEY_WORK_TYPE to ChannelIndexWorker.WORK_TYPE_ROUND,
-                ChannelIndexWorker.KEY_SLOT to slot
+                ChannelIndexWorker.KEY_SLOT to slot,
+                ChannelIndexWorker.KEY_BYPASS_CIRCUIT to bypassCircuit,
+                ChannelIndexWorker.KEY_TARGET_CHANNEL_KEY to (targetChannelKey ?: "")
             )
         )
         .addTag(TAG_ROUND)
@@ -190,19 +194,19 @@ object ChannelIndexScheduler {
      * User-triggered round wake (approve/add/manual retry). Runs immediately with
      * CONNECTED network constraint only.
      */
-    fun triggerRoundNow(context: Context) {
+    fun triggerRoundNow(context: Context, channelKey: String? = null) {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
-            triggerRoundNowSync(appContext)
+            triggerRoundNowSync(appContext, channelKey)
         }
     }
 
-    private fun triggerRoundNowSync(appContext: Context) {
+    private fun triggerRoundNowSync(appContext: Context, channelKey: String? = null) {
         cancelLegacyAndEnsurePeriodic(appContext)
-        enqueueManualRoundNow(appContext)
+        enqueueManualRoundNow(appContext, channelKey)
     }
 
-    private fun enqueueManualRoundNow(appContext: Context) {
+    private fun enqueueManualRoundNow(appContext: Context, channelKey: String? = null) {
         val wm = WorkManager.getInstance(appContext)
         runCatching {
             val a = wm.getWorkInfosForUniqueWork(ROUND_WORK_A).get()
@@ -252,7 +256,13 @@ object ChannelIndexScheduler {
                 wm.enqueueUniqueWork(
                     targetName,
                     policy,
-                    roundRequest(targetSlot, 0L, manual = true)
+                    roundRequest(
+                        targetSlot,
+                        0L,
+                        manual = true,
+                        bypassCircuit = true,
+                        targetChannelKey = channelKey
+                    )
                 )
             }
         }
@@ -289,7 +299,7 @@ object ChannelIndexScheduler {
                 enqueueReconcileOnce(appContext)
             } else {
                 // Incomplete channel: never a silent no-op; run a round instead.
-                triggerRoundNowSync(appContext)
+                triggerRoundNowSync(appContext, channelKey)
             }
         }
     }

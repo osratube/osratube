@@ -59,7 +59,15 @@ class ChannelIndexWorker(
             return Result.success()
         }
 
-        val result = runCatching { engine.runRound() }.getOrNull()
+        val bypassCircuit = inputData.getBoolean(KEY_BYPASS_CIRCUIT, false)
+        val targetChannelKey = inputData.getString(KEY_TARGET_CHANNEL_KEY)
+            ?.takeIf { it.isNotBlank() }
+        val result = runCatching {
+            engine.runRound(
+                bypassCircuit = bypassCircuit,
+                targetChannelKey = targetChannelKey
+            )
+        }.getOrNull()
         if (result == null) {
             if (hasIncompleteChannels(database)) {
                 ChannelIndexScheduler.scheduleNextRound(
@@ -78,6 +86,18 @@ class ChannelIndexWorker(
             val circuitUntil = result.circuitOpenUntil
             val delayMs = when {
                 result.paused -> FetchConfig.INDEX_PAUSED_RESCHEDULE_MS
+                result.systemicSlowdown -> {
+                    val systemicDelay = FetchConfig.INDEX_SYSTEMIC_FAILURE_DELAY_MS
+                    if (circuitUntil != null) {
+                        val remaining = circuitUntil - System.currentTimeMillis()
+                        maxOf(
+                            systemicDelay,
+                            remaining.coerceAtLeast(FetchConfig.INDEX_ROUND_DELAY_MIN_MS)
+                        )
+                    } else {
+                        systemicDelay
+                    }
+                }
                 circuitUntil != null -> {
                     val remaining = circuitUntil - System.currentTimeMillis()
                     remaining.coerceAtLeast(FetchConfig.INDEX_ROUND_DELAY_MIN_MS)
@@ -87,7 +107,7 @@ class ChannelIndexWorker(
                     FetchConfig.INDEX_ROUND_DELAY_MAX_MS + 1
                 )
             }
-            osraIndexLog("round scheduled slot=$slot delayMs=$delayMs")
+            osraIndexLog("round scheduled slot=$slot delayMs=$delayMs systemic=${result.systemicSlowdown}")
             ChannelIndexScheduler.scheduleNextRound(applicationContext, slot, delayMs)
         }
         return Result.success()
@@ -164,6 +184,8 @@ class ChannelIndexWorker(
         const val KEY_SYNC_MODE = "sync_mode"
         const val KEY_WORK_TYPE = "tv_work_type"
         const val KEY_SLOT = "tv_round_slot"
+        const val KEY_BYPASS_CIRCUIT = "bypass_circuit"
+        const val KEY_TARGET_CHANNEL_KEY = "target_channel_key"
 
         const val WORK_TYPE_ROUND = "round"
         const val WORK_TYPE_UPLOADS = "uploads"

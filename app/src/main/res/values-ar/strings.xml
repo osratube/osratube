@@ -112,9 +112,14 @@
     <string name="index_status_complete">✓ مفهرسة</string>
     <string name="index_status_partial">مكتملة جزئيًا</string>
     <string name="index_status_paused">متوقفة مؤقتًا</string>
+    <string name="index_status_waiting_turn">في انتظار دورها</string>
+    <string name="index_status_backoff_until">متوقفة مؤقتًا حتى %1$s</string>
+    <string name="index_status_failed_retry">فشلت — إعادة المحاولة</string>
+    <string name="index_status_paused_globally_until">الفهرسة متوقفة مؤقتًا حتى %1$s</string>
     <string name="index_status_failed">فشلت الفهرسة</string>
     <string name="index_retry">إعادة المحاولة</string>
     <string name="index_resume">استئناف</string>
+    <string name="index_retry_now">إعادة المحاولة الآن</string>
     <string name="btn_unblock">إلغاء الحظر</string>
     <string name="daily_screen_time_title">وقت المشاهدة اليومي</string>
     <string name="time_unlimited">بدون حد</string>

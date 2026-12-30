@@ -209,10 +209,17 @@
     <string name="tv_btn_refresh">Refresh</string>
     <string name="tv_btn_full_sync">Sync</string>
     <string name="tv_index_status_pending">Paused</string>
+    <string name="tv_index_status_waiting_turn">Waiting for its turn</string>
+    <string name="tv_index_status_backoff_until">Paused / backoff until %1$s</string>
+    <string name="tv_index_status_failed_retry">Failed — retry</string>
+    <string name="tv_index_status_paused_globally_until">Paused globally until %1$s</string>
     <string name="tv_index_status_indexing">Indexing… %1$d videos</string>
     <string name="tv_index_status_complete">✓ %1$d videos indexed</string>
     <string name="tv_index_status_complete_partial">✓ %1$d videos indexed (partial)</string>
     <string name="tv_index_status_failed">Index failed — press Refresh to retry</string>
+    <string name="tv_index_retry">Retry</string>
+    <string name="tv_index_resume">Resume</string>
+    <string name="tv_index_retry_now">Retry now</string>
     <string name="parent_play_video">Play Video</string>
     <string name="dialog_add_child_title">Add Child Profile</string>
     <string name="default_quality_title">Default Quality</string>

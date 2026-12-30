@@ -2,6 +2,7 @@ package com.osratube.data.repository
 
 import com.osratube.core.config.FetchConfig
 import com.osratube.core.extractor.ChannelIndexSource
+import com.osratube.core.extractor.PlatformIoException
 import com.osratube.core.extractor.RateLimitException
 import com.osratube.core.extractor.StalePageTokenException
 import com.osratube.core.log.osraIndexLog
@@ -31,8 +32,47 @@ data class IndexRoundResult(
     val paused: Boolean = false,
     val circuitOpenUntil: Long? = null,
     val processedChannels: Int = 0,
-    val completedChannels: Int = 0
+    val completedChannels: Int = 0,
+    val failedChannels: Int = 0,
+    val succeededChannels: Int = 0,
+    val systemicSlowdown: Boolean = false,
+    val manualBypassCooldownUntil: Long? = null
 )
+
+internal object ManualBypassGate {
+    private var lastBypassAtMs: Long = 0L
+
+    fun cooldownUntil(now: Long, cooldownMs: Long): Long {
+        if (lastBypassAtMs <= 0L) return 0L
+        return lastBypassAtMs + cooldownMs
+    }
+
+    fun markStarted(now: Long) {
+        lastBypassAtMs = now
+    }
+
+    fun resetForTest() {
+        lastBypassAtMs = 0L
+    }
+}
+
+private object CircuitReasonTracker {
+    private var lastOpenUntil: Long = 0L
+    private var lastReason: String = "unknown"
+
+    fun record(openUntil: Long, reason: String) {
+        lastOpenUntil = openUntil
+        lastReason = reason
+    }
+
+    fun reasonFor(openUntil: Long): String =
+        if (lastOpenUntil == openUntil) lastReason else "unknown"
+
+    fun clear() {
+        lastOpenUntil = 0L
+        lastReason = "unknown"
+    }
+}
 
 data class OnboardingChannelProgress(
     val channelKey: String,
@@ -90,7 +130,10 @@ class ChannelIndexEngine(
     private val requestDelayMs: LongRange = FetchConfig.REQUEST_DELAY_MIN_MS..FetchConfig.REQUEST_DELAY_MAX_MS
 ) {
 
-    suspend fun runRound(): IndexRoundResult {
+    suspend fun runRound(
+        bypassCircuit: Boolean = false,
+        targetChannelKey: String? = null
+    ): IndexRoundResult {
         val now = clock()
         if (isPlaying()) {
             osraIndexLog("round paused-for-playback")
@@ -98,12 +141,52 @@ class ChannelIndexEngine(
         }
 
         var roundState = store.getRoundState()
-        if (roundState.circuitOpenUntil > now) {
-            osraIndexLog("round skipped circuit-open until=${roundState.circuitOpenUntil}")
+        val resolvedTarget = targetChannelKey?.takeIf { it.isNotBlank() }
+        val manualBypass = bypassCircuit || resolvedTarget != null
+        if (manualBypass) {
+            val cooldownUntil = ManualBypassGate.cooldownUntil(
+                now,
+                FetchConfig.INDEX_MANUAL_BYPASS_COOLDOWN_MS
+            )
+            if (cooldownUntil > now) {
+                val remainingMs = cooldownUntil - now
+                val circuitActive = roundState.circuitOpenUntil > now
+                osraIndexLog(
+                    "round skipped manual-cooldown remainingMs=$remainingMs circuitOpen=$circuitActive"
+                )
+                return IndexRoundResult(
+                    circuitOpenUntil = roundState.circuitOpenUntil.takeIf { it > now },
+                    manualBypassCooldownUntil = cooldownUntil
+                )
+            }
+        }
+
+        val circuitActive = roundState.circuitOpenUntil > now
+        if (circuitActive && !manualBypass) {
+            val remainingMs = (roundState.circuitOpenUntil - now).coerceAtLeast(0L)
+            val reason = CircuitReasonTracker.reasonFor(roundState.circuitOpenUntil)
+            osraIndexLog(
+                "round skipped circuit-open until=${roundState.circuitOpenUntil} " +
+                    "remainingMs=$remainingMs reason=$reason"
+            )
             return IndexRoundResult(circuitOpenUntil = roundState.circuitOpenUntil)
         }
-        if (roundState.circuitOpenUntil in 1 until now) {
+        if (!circuitActive && roundState.circuitOpenUntil in 1 until now) {
             roundState = roundState.copy(circuitOpenUntil = 0L, consecutiveRoundFailures = 0)
+            CircuitReasonTracker.clear()
+        }
+        if (manualBypass) {
+            ManualBypassGate.markStarted(now)
+            val remainingMs = (roundState.circuitOpenUntil - now).coerceAtLeast(0L)
+            osraIndexLog(
+                "round manual-bypass target=${resolvedTarget ?: "all"} " +
+                    "circuitOpen=$circuitActive remainingMs=$remainingMs"
+            )
+        }
+        val manualCooldownUntil = if (manualBypass) {
+            now + FetchConfig.INDEX_MANUAL_BYPASS_COOLDOWN_MS
+        } else {
+            null
         }
         roundState = roundState.copy(lastRoundStartedAt = now, updatedAt = now)
         store.upsertRoundState(roundState)
@@ -126,7 +209,9 @@ class ChannelIndexEngine(
 
         var processed = 0
         var completed = 0
-        var consecutiveFailures = 0
+        var failedChannels = 0
+        var succeededChannels = 0
+        var consecutiveNetworkFailures = 0
 
         for (channel in ordered) {
             if (isPlaying()) {
@@ -137,13 +222,17 @@ class ChannelIndexEngine(
                 return IndexRoundResult(
                     paused = true,
                     processedChannels = processed,
-                    completedChannels = completed
+                    completedChannels = completed,
+                    failedChannels = failedChannels,
+                    succeededChannels = succeededChannels,
+                    manualBypassCooldownUntil = manualCooldownUntil
                 )
             }
 
             val currentState = store.getIndexState(channel.channelKey)
             if (currentState?.isComplete == true) continue
-            if ((currentState?.nextAttemptAt ?: 0L) > clock()) continue
+            val bypassThisChannel = resolvedTarget != null && channel.channelKey == resolvedTarget
+            if (!bypassThisChannel && (currentState?.nextAttemptAt ?: 0L) > clock()) continue
 
             processed++
             when (val result = indexChannelChunk(channel, pagesPerChannelPerRound)) {
@@ -152,59 +241,119 @@ class ChannelIndexEngine(
                     return IndexRoundResult(
                         paused = true,
                         processedChannels = processed,
-                        completedChannels = completed
+                        completedChannels = completed,
+                        failedChannels = failedChannels,
+                        succeededChannels = succeededChannels,
+                        manualBypassCooldownUntil = manualCooldownUntil
                     )
                 }
-                ChunkOutcome.RateLimited -> {
-                    val openUntil = clock() + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
+                is ChunkOutcome.RateLimited -> {
+                    val openUntil = maxOf(
+                        roundState.circuitOpenUntil,
+                        clock() + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
+                    )
                     roundState = roundState.copy(
                         circuitOpenUntil = openUntil,
                         consecutiveRoundFailures = roundState.consecutiveRoundFailures + 1,
                         updatedAt = clock()
                     )
                     store.upsertRoundState(roundState)
-                    osraIndexLog("circuit opened until=$openUntil reason=rate-limit")
+                    CircuitReasonTracker.record(openUntil, "rate-limit")
+                    osraIndexLog(
+                        "circuit opened until=$openUntil reason=rate-limit " +
+                            "channel=${result.channelKey} " +
+                            "error=${result.error::class.simpleName} " +
+                            "message=${result.error.message} " +
+                            "consecutiveFailures=$consecutiveNetworkFailures " +
+                            "threshold=${FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD}"
+                    )
                     return IndexRoundResult(
                         circuitOpenUntil = openUntil,
                         processedChannels = processed,
-                        completedChannels = completed
+                        completedChannels = completed,
+                        failedChannels = failedChannels,
+                        succeededChannels = succeededChannels,
+                        manualBypassCooldownUntil = manualCooldownUntil
                     )
                 }
                 is ChunkOutcome.Failed -> {
-                    consecutiveFailures++
-                    if (consecutiveFailures >= FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD) {
-                        val openUntil = clock() + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
-                        roundState = roundState.copy(
-                            circuitOpenUntil = openUntil,
-                            consecutiveRoundFailures = roundState.consecutiveRoundFailures + 1,
-                            updatedAt = clock()
+                    failedChannels++
+                    if (result.globalNetworkFailure) {
+                        consecutiveNetworkFailures++
+                        osraIndexLog(
+                            "round network-failure consecutive=$consecutiveNetworkFailures " +
+                                "threshold=${FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD} " +
+                                "channel=${result.channelKey} " +
+                                "error=${result.error::class.simpleName} " +
+                                "message=${result.error.message}"
                         )
-                        store.upsertRoundState(roundState)
-                        osraIndexLog("circuit opened until=$openUntil reason=consecutive-failures")
-                        return IndexRoundResult(
-                            circuitOpenUntil = openUntil,
-                            processedChannels = processed,
-                            completedChannels = completed
-                        )
+                        if (consecutiveNetworkFailures >= FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD) {
+                            val openUntil = maxOf(
+                                roundState.circuitOpenUntil,
+                                clock() + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
+                            )
+                            roundState = roundState.copy(
+                                circuitOpenUntil = openUntil,
+                                consecutiveRoundFailures = roundState.consecutiveRoundFailures + 1,
+                                updatedAt = clock()
+                            )
+                            store.upsertRoundState(roundState)
+                            CircuitReasonTracker.record(openUntil, "network-io")
+                            osraIndexLog(
+                                "circuit opened until=$openUntil reason=network-io " +
+                                    "channel=${result.channelKey} " +
+                                    "error=${result.error::class.simpleName} " +
+                                    "message=${result.error.message} " +
+                                    "consecutiveFailures=$consecutiveNetworkFailures " +
+                                    "threshold=${FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD}"
+                            )
+                            return IndexRoundResult(
+                                circuitOpenUntil = openUntil,
+                                processedChannels = processed,
+                                completedChannels = completed,
+                                failedChannels = failedChannels,
+                                succeededChannels = succeededChannels,
+                                manualBypassCooldownUntil = manualCooldownUntil
+                            )
+                        }
                     }
                 }
                 is ChunkOutcome.Success -> {
-                    consecutiveFailures = 0
+                    succeededChannels++
+                    consecutiveNetworkFailures = 0
                     if (result.completed) completed++
                 }
             }
         }
 
+        val systemicSlowdown = failedChannels >= FetchConfig.INDEX_CIRCUIT_FAILURE_THRESHOLD &&
+            succeededChannels == 0 &&
+            processed > 0
+        if (systemicSlowdown) {
+            osraIndexLog(
+                "round systemic-failure failures=$failedChannels successes=$succeededChannels " +
+                    "delayMs=${FetchConfig.INDEX_SYSTEMIC_FAILURE_DELAY_MS} action=slowdown"
+            )
+        }
+        val preservedCircuitUntil = roundState.circuitOpenUntil.takeIf { it > clock() }
         roundState = roundState.copy(
             lastRoundCompletedAt = clock(),
             consecutiveRoundFailures = 0,
             updatedAt = clock()
         )
         store.upsertRoundState(roundState)
-        osraIndexLog("round end processed=$processed completed=$completed")
+        osraIndexLog(
+            "round end processed=$processed completed=$completed " +
+                "failed=$failedChannels succeeded=$succeededChannels"
+        )
         return IndexRoundResult(
+            circuitOpenUntil = preservedCircuitUntil,
             processedChannels = processed,
-            completedChannels = completed
+            completedChannels = completed,
+            failedChannels = failedChannels,
+            succeededChannels = succeededChannels,
+            systemicSlowdown = systemicSlowdown,
+            manualBypassCooldownUntil = manualCooldownUntil
         )
     }
 
@@ -770,35 +919,65 @@ class ChannelIndexEngine(
                     continue
                 }
                 val failures = state.consecutiveFailures + 1
+                val nextAttemptAt = clock() + FetchConfig.backoffDelayMs(failures)
                 state = state.copy(
                     status = ChannelIndexStatus.FAILED,
                     consecutiveFailures = failures,
-                    nextAttemptAt = clock() + FetchConfig.backoffDelayMs(failures),
+                    nextAttemptAt = nextAttemptAt,
                     lastError = e.message ?: "Stale page token",
                     updatedAt = clock()
                 )
                 store.upsertIndexState(state)
-                return ChunkOutcome.Failed(e.message)
+                osraIndexLog(
+                    "channel=$effectiveKey failed kind=stale-token " +
+                        "error=${e::class.simpleName} message=${e.message} " +
+                        "consecutiveFailures=$failures nextAttemptAt=$nextAttemptAt"
+                )
+                return ChunkOutcome.Failed(
+                    channelKey = effectiveKey,
+                    error = e,
+                    kind = "stale-token",
+                    globalNetworkFailure = false
+                )
             } catch (e: RateLimitException) {
                 state = state.copy(
+                    status = ChannelIndexStatus.PENDING,
                     lastError = e.message ?: "Rate limited",
                     updatedAt = clock()
                 )
                 store.upsertIndexState(state)
-                return ChunkOutcome.RateLimited
+                osraIndexLog(
+                    "channel=$effectiveKey failed kind=rate-limit " +
+                        "error=${e::class.simpleName} message=${e.message} " +
+                        "retryAfterMs=${e.retryAfterMs} " +
+                        "consecutiveFailures=${state.consecutiveFailures}"
+                )
+                return ChunkOutcome.RateLimited(effectiveKey, e)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 val failures = state.consecutiveFailures + 1
+                val nextAttemptAt = clock() + FetchConfig.backoffDelayMs(failures)
+                val kind = if (e is PlatformIoException) "network-io" else "extraction"
                 state = state.copy(
                     status = ChannelIndexStatus.FAILED,
                     consecutiveFailures = failures,
-                    nextAttemptAt = clock() + FetchConfig.backoffDelayMs(failures),
+                    nextAttemptAt = nextAttemptAt,
                     lastError = e.message ?: e::class.simpleName ?: "Index failed",
                     updatedAt = clock()
                 )
                 store.upsertIndexState(state)
-                return ChunkOutcome.Failed(state.lastError)
+                osraIndexLog(
+                    "channel=$effectiveKey failed kind=$kind " +
+                        "error=${e::class.simpleName} message=${e.message} " +
+                        "consecutiveFailures=$failures nextAttemptAt=$nextAttemptAt"
+                )
+                return ChunkOutcome.Failed(
+                    channelKey = effectiveKey,
+                    error = e,
+                    kind = kind,
+                    globalNetworkFailure = e is PlatformIoException
+                )
             }
 
             val resolvedKey = page.channelKey.ifBlank { effectiveKey }
@@ -878,7 +1057,10 @@ class ChannelIndexEngine(
 
     private suspend fun openCircuit(now: Long, error: Throwable) {
         val roundState = store.getRoundState()
-        val openUntil = now + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
+        val openUntil = maxOf(
+            roundState.circuitOpenUntil,
+            now + FetchConfig.INDEX_CIRCUIT_OPEN_DURATION_MS
+        )
         store.upsertRoundState(
             roundState.copy(
                 circuitOpenUntil = openUntil,
@@ -886,7 +1068,12 @@ class ChannelIndexEngine(
                 updatedAt = now
             )
         )
-        osraIndexLog("circuit opened until=$openUntil reason=${error.message ?: error::class.simpleName}")
+        val reason = if (error is RateLimitException) "rate-limit" else "network-io"
+        CircuitReasonTracker.record(openUntil, reason)
+        osraIndexLog(
+            "circuit opened until=$openUntil reason=$reason " +
+                "error=${error::class.simpleName} message=${error.message}"
+        )
     }
 
     private fun AllowedChannel.toIndexKey(): ChannelKeyInfo = ChannelKeyInfo(
@@ -908,7 +1095,12 @@ class ChannelIndexEngine(
     private sealed interface ChunkOutcome {
         data class Success(val pagesFetched: Int, val completed: Boolean) : ChunkOutcome
         data object Paused : ChunkOutcome
-        data object RateLimited : ChunkOutcome
-        data class Failed(val error: String?) : ChunkOutcome
+        data class RateLimited(val channelKey: String, val error: Throwable) : ChunkOutcome
+        data class Failed(
+            val channelKey: String,
+            val error: Throwable,
+            val kind: String,
+            val globalNetworkFailure: Boolean
+        ) : ChunkOutcome
     }
 }

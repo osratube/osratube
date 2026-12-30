@@ -112,9 +112,14 @@
     <string name="index_status_complete">✓ Indexed</string>
     <string name="index_status_partial">Partially indexed</string>
     <string name="index_status_paused">Paused</string>
+    <string name="index_status_waiting_turn">Waiting for its turn</string>
+    <string name="index_status_backoff_until">Paused / backoff until %1$s</string>
+    <string name="index_status_failed_retry">Failed — retry</string>
+    <string name="index_status_paused_globally_until">Paused globally until %1$s</string>
     <string name="index_status_failed">Index failed</string>
     <string name="index_retry">Retry</string>
     <string name="index_resume">Resume</string>
+    <string name="index_retry_now">Retry now</string>
     <string name="btn_unblock">Unblock</string>
     <string name="daily_screen_time_title">Daily Screen Time</string>
     <string name="time_unlimited">Unlimited</string>
