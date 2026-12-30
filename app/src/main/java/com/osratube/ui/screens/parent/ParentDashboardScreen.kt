@@ -2,6 +2,7 @@ package com.osratube.ui.screens.parent
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ fun ParentDashboardScreen(
     var isApproveChannelsOpen by remember { mutableStateOf(false) }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelChildId by remember { mutableStateOf<String?>(null) }
+    val channelVideoListStates = remember { mutableMapOf<String, LazyListState>() }
 
     var showAddProfileDialog by remember { mutableStateOf(false) }
     var isAddingChild by remember { mutableStateOf(false) }
@@ -194,11 +196,16 @@ fun ParentDashboardScreen(
         ) {
             val channelTarget = selectedChannelTarget
             if (channelTarget != null) {
+                val channelListKey = "${channelTarget.channelKey ?: channelTarget.channelUrl}:${selectedChannelChildId.orEmpty()}"
+                val channelVideoListState = remember(channelListKey) {
+                    channelVideoListStates.getOrPut(channelListKey) { LazyListState() }
+                }
                 ChannelScreen(
                     target = channelTarget,
                     mode = ChannelScreenMode.Parent(
                         initialChildId = selectedChannelChildId
                     ),
+                    videoListState = channelVideoListState,
                     onBack = {
                         selectedChannelTarget = null
                         selectedChannelChildId = null

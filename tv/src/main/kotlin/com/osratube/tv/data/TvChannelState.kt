@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val CACHE_PAGE_SIZE = 50
+
 class TvChannelState(
     private val profileId: String,
     val target: ChannelTarget,
@@ -62,11 +64,19 @@ class TvChannelState(
 
     private var videoSource by mutableStateOf<PageToken?>(null)
     private var playlistsSource by mutableStateOf<PageToken?>(null)
+    private var cachedVideoOffset: Int = 0
+    private var usingCachedVideos: Boolean = false
+    private var cachedVideosExhausted: Boolean = true
     private var loadJob: Job? = null
     private var blockedJob: Job? = null
     private var moreJob: Job? = null
 
-    val canLoadMore: Boolean get() = videoSource != null
+    val canLoadMore: Boolean
+        get() = if (usingCachedVideos) {
+            !cachedVideosExhausted
+        } else {
+            videoSource != null
+        }
     val canLoadMorePlaylists: Boolean get() = playlistsSource != null
 
     init {
@@ -92,8 +102,21 @@ class TvChannelState(
             }
 
             val initialKey = header.channelKey
-            val cached = repository.cachedVideos(initialKey)
-            if (cached.isNotEmpty()) videos = cached
+            val cached = repository.cachedVideos(
+                channelKey = initialKey,
+                limit = CACHE_PAGE_SIZE,
+                offset = 0,
+            )
+            if (cached.isNotEmpty()) {
+                videos = cached
+                usingCachedVideos = true
+                cachedVideoOffset = cached.size
+                cachedVideosExhausted = cached.size < CACHE_PAGE_SIZE
+            } else {
+                usingCachedVideos = false
+                cachedVideoOffset = 0
+                cachedVideosExhausted = true
+            }
             isLoading = cached.isEmpty()
             errorMessage = null
 
@@ -101,6 +124,9 @@ class TvChannelState(
                 val result = repository.fetchInitial(target = target, includePlaylists = true)
                 header = result.header
                 videos = result.videos
+                usingCachedVideos = false
+                cachedVideoOffset = 0
+                cachedVideosExhausted = true
                 playlists = result.playlists
                 videoSource = result.source
                 playlistsSource = result.playlistsSource
@@ -115,8 +141,34 @@ class TvChannelState(
     }
 
     fun loadMore() {
-        val source = videoSource ?: return
         if (isLoadingMore) return
+        if (usingCachedVideos) {
+            if (cachedVideosExhausted) return
+            isLoadingMore = true
+            moreJob = scope.launch {
+                try {
+                    val page = repository.cachedVideos(
+                        channelKey = header.channelKey,
+                        limit = CACHE_PAGE_SIZE,
+                        offset = cachedVideoOffset,
+                    )
+                    videos = (videos + page).distinctBy { it.videoId }
+                    cachedVideoOffset += page.size
+                    if (page.size < CACHE_PAGE_SIZE) {
+                        cachedVideosExhausted = true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errorMessage = e.localizedMessage
+                } finally {
+                    isLoadingMore = false
+                }
+            }
+            return
+        }
+
+        val source = videoSource ?: return
         isLoadingMore = true
         moreJob = scope.launch {
             try {

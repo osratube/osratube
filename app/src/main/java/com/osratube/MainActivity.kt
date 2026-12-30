@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -255,6 +256,7 @@ fun AppRoot(
     var selectedChannelUrl by rememberSaveable { mutableStateOf("") }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
+    val channelVideoListStates = remember { mutableMapOf<String, LazyListState>() }
     var selectedPlaylist by remember { mutableStateOf<ChannelPlaylistUi?>(null) }
     var selectedPlaylistHeader by remember { mutableStateOf<ChannelHeaderUi?>(null) }
     var selectedPlaylistReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
@@ -615,12 +617,17 @@ fun AppRoot(
                 val target = selectedChannelTarget
                 val profile = activeProfile
                 if (target != null && profile != null) {
+                    val channelListKey = "${target.channelKey ?: target.channelUrl}:${profile.id}"
+                    val channelVideoListState = remember(channelListKey) {
+                        channelVideoListStates.getOrPut(channelListKey) { LazyListState() }
+                    }
                     PlayerOverlay {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f)) {
                                 ChannelScreen(
                                     target = target,
                                     mode = ChannelScreenMode.Child(profile),
+                                    videoListState = channelVideoListState,
                                     onBack = {
                                         val returningToPlayer =
                                             selectedChannelReturnScreen == AppScreenState.VIDEO_PLAYER &&

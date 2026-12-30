@@ -103,14 +103,44 @@ class RoomChildFeedStore(
     }
 
     override suspend fun loadMoreNewVideos(profileId: String, cursor: FeedCursor?): FeedPage {
-        val candidates = videoLibraryDao.getFeedCandidates(
-            profileId = profileId,
-            cursorPublishedAt = cursor?.publishedAtEpochMs,
-            cursorCachedAt = cursor?.cachedAt,
-            cursorVideoId = cursor?.videoId,
-            limit = 40
+        val channelKeys = getChannels(profileId)
+            .map { it.channelKey }
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (channelKeys.isEmpty()) {
+            return FeedInterleaver.interleave(emptyList(), targetCount = 20, maxPerChannel = 2)
+        }
+
+        val perChannelLimit = 8
+        val candidates = mutableListOf<FeedCardItem>()
+        var hasMoreChannels = false
+        for (channelKey in channelKeys) {
+            val page = videoLibraryDao.getFeedCandidatesForChannelAfterCursor(
+                profileId = profileId,
+                channelKey = channelKey,
+                cursorPublishedAt = cursor?.publishedAtEpochMs,
+                cursorCachedAt = cursor?.cachedAt,
+                cursorVideoId = cursor?.videoId,
+                limit = perChannelLimit
+            )
+            if (page.size >= perChannelLimit) {
+                hasMoreChannels = true
+            }
+            candidates += page
+        }
+        val sortedCandidates = candidates
+            .distinctBy { "${it.channelKey}:${it.videoId}" }
+            .sortedWith(
+                compareByDescending<FeedCardItem> { it.publishedAtEpochMs }
+                    .thenByDescending { it.cachedAt }
+                    .thenByDescending { it.videoId }
+            )
+        return FeedInterleaver.interleave(
+            candidates = sortedCandidates,
+            targetCount = 20,
+            maxPerChannel = 2,
+            hasMoreOverride = hasMoreChannels
         )
-        return FeedInterleaver.interleave(candidates, targetCount = 20, maxPerChannel = 2)
     }
 
     override suspend fun refreshChannel(channel: FeedChannel): PageToken? {

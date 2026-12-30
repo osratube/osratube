@@ -138,6 +138,43 @@ interface VideoLibraryDao {
         limit: Int
     ): List<FeedCardItem>
 
+    @Query(
+        """
+        SELECT cv.videoId, cv.channelKey, cv.videoUrl, cv.title, cv.channelName, cv.channelUrl,
+               cv.thumbnailUrl, cv.durationSeconds, cv.publishedAtEpochMs, cv.cachedAt,
+               cv.uploadDateText, cv.viewCount
+        FROM channel_videos cv
+        WHERE cv.channelKey = :channelKey
+          AND cv.deletedAt IS NULL
+          AND EXISTS (
+              SELECT 1 FROM allowed_channels ac
+              WHERE ac.profileId = :profileId
+                AND ac.channelKey = cv.channelKey
+                AND ac.channelKey != ''
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM blocked_videos bv
+              WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
+          )
+          AND (
+              :cursorPublishedAt IS NULL OR
+              cv.publishedAtEpochMs < :cursorPublishedAt OR
+              (cv.publishedAtEpochMs = :cursorPublishedAt AND cv.cachedAt < :cursorCachedAt) OR
+              (cv.publishedAtEpochMs = :cursorPublishedAt AND cv.cachedAt = :cursorCachedAt AND cv.videoId < :cursorVideoId)
+          )
+        ORDER BY cv.publishedAtEpochMs DESC, cv.cachedAt DESC, cv.videoId DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getFeedCandidatesForChannelAfterCursor(
+        profileId: String,
+        channelKey: String,
+        cursorPublishedAt: Long?,
+        cursorCachedAt: Long?,
+        cursorVideoId: String?,
+        limit: Int
+    ): List<FeedCardItem>
+
     /**
      * Per-channel top-N candidates inside one transaction, then interleaved by callers.
      * Avoids global top-40 being dominated by a single channel. No window functions used.

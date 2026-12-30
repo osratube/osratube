@@ -24,7 +24,8 @@ object FeedInterleaver {
     fun interleave(
         candidates: List<FeedCardItem>,
         targetCount: Int = 20,
-        maxPerChannel: Int = 2
+        maxPerChannel: Int = 2,
+        hasMoreOverride: Boolean? = null
     ): FeedPage {
         if (candidates.isEmpty()) {
             return FeedPage(emptyList(), null, hasMore = false)
@@ -51,7 +52,7 @@ object FeedInterleaver {
         }
 
         val lastCandidate = candidates.last()
-        val hasMore = candidates.size >= 40
+        val hasMore = hasMoreOverride ?: (candidates.size >= 40)
         val nextCursor = if (hasMore) {
             FeedCursor(
                 publishedAtEpochMs = lastCandidate.publishedAtEpochMs,

@@ -1220,7 +1220,11 @@ fun VideoPlayerScreen(
                     val channelKey = resolveChannelKey("", "", channelUrl)
                     val channelDao = database.channelDao()
                     val allowed = if (channelKey.isNotBlank()) {
-                        videoLibraryDao.getVideos(channelKey)
+                        videoLibraryDao.getVideosPaged(
+                            channelKey = channelKey,
+                            limit = 50,
+                            offset = 0
+                        )
                     } else emptyList()
                     allowed
                         .filter { cv ->

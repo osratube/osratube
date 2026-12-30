@@ -35,8 +35,12 @@ class ChannelScreenRepository(
 ) {
     private val whitelist = VideoWhitelist(channelDao)
 
-    suspend fun cachedVideos(channelKey: String): List<ChannelVideoUi> {
-        return videoLibraryDao.getVideos(channelKey).map { it.toUi() }
+    suspend fun cachedVideos(
+        channelKey: String,
+        limit: Int = 50,
+        offset: Int = 0
+    ): List<ChannelVideoUi> {
+        return videoLibraryDao.getVideosPaged(channelKey, limit, offset).map { it.toUi() }
     }
 
     suspend fun getSyncState(channelKey: String): ChannelSyncState? {

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -39,6 +40,23 @@ fun TvVideoRow(
     onLoadMore: () -> Unit = {},
 ) {
     val listState = rememberLazyListState()
+    val lastVisibleIndex = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+
+    LaunchedEffect(
+        lastVisibleIndex,
+        videos.size,
+        showLoadMore,
+        isLoadingMore,
+    ) {
+        if (
+            showLoadMore &&
+            !isLoadingMore &&
+            videos.isNotEmpty() &&
+            lastVisibleIndex >= videos.size - 3
+        ) {
+            onLoadMore()
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
