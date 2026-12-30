@@ -28,22 +28,13 @@ class RoomChannelIndexStore(
         avatarUrl: String
     ) {
         val resolvedKey = newKey.ifBlank { oldKey }
-        if (oldKey.isNotBlank() && resolvedKey != oldKey) {
-            channelDao.adoptChannelKey(oldKey, resolvedKey)
-            val oldState = videoLibraryDao.getIndexState(oldKey)
-            if (oldState != null && videoLibraryDao.getIndexState(resolvedKey) == null) {
-                videoLibraryDao.upsertIndexState(
-                    oldState.copy(channelKey = resolvedKey, channelId = channelId.ifBlank { resolvedKey })
-                )
-            }
-            videoLibraryDao.deleteIndexState(oldKey)
-        }
-        if (channelName.isNotBlank()) {
-            channelDao.updateChannelNameIfAvatarBlank(oldKey, resolvedKey, channelName)
-        }
-        if (avatarUrl.isNotBlank()) {
-            channelDao.updateChannelAvatarIfBlank(oldKey, resolvedKey, avatarUrl)
-        }
+        videoLibraryDao.adoptResolvedChannelData(
+            oldKey = oldKey,
+            resolvedKey = resolvedKey,
+            channelId = channelId,
+            channelName = channelName,
+            avatarUrl = avatarUrl
+        )
     }
 
     override suspend fun getIndexState(channelKey: String): ChannelIndexState? =

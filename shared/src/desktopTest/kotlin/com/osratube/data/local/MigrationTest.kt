@@ -529,6 +529,10 @@ class MigrationTest {
             row("C_at199", "COMPLETED", 199, null)
             row("D_with_token", "COMPLETED", 50, "old-in-memory-uuid")
             row("E_running", "RUNNING", 10, null)
+            connection.execSQL(
+                "INSERT INTO channel_videos (channelKey, videoId, publishedAtEpochMs) " +
+                    "VALUES ('A_below100', 'vid_keep', 1234)"
+            )
 
             val migration = AppDatabase.MIGRATIONS.first {
                 it.startVersion == 13 && it.endVersion == 14
@@ -543,26 +547,46 @@ class MigrationTest {
             try {
                 assertTrue(stmt.step())
                 assertEquals("A_below100", stmt.getText(0))
+                assertEquals("COMPLETED", stmt.getText(1))
                 assertEquals(1L, stmt.getLong(2))
                 assertEquals(0L, stmt.getLong(3))
                 assertTrue(stmt.isNull(4))
+                assertEquals(0L, stmt.getLong(5))
+                assertEquals(0L, stmt.getLong(6))
+                assertEquals(0L, stmt.getLong(7))
 
                 assertTrue(stmt.step())
                 assertEquals("B_at100", stmt.getText(0))
+                assertEquals("COMPLETED", stmt.getText(1))
                 assertEquals(0L, stmt.getLong(2))
                 assertTrue(stmt.step())
                 assertEquals("C_at199", stmt.getText(0))
+                assertEquals("COMPLETED", stmt.getText(1))
                 assertEquals(0L, stmt.getLong(2))
                 assertTrue(stmt.step())
                 assertEquals("D_with_token", stmt.getText(0))
+                assertEquals("COMPLETED", stmt.getText(1))
                 assertEquals(0L, stmt.getLong(2))
                 assertTrue(stmt.isNull(4), "Old in-memory token must be cleared")
                 assertTrue(stmt.step())
                 assertEquals("E_running", stmt.getText(0))
                 assertEquals("PENDING", stmt.getText(1))
                 assertEquals(0L, stmt.getLong(2))
+                assertEquals(0L, stmt.getLong(3))
+                assertTrue(stmt.isNull(4))
             } finally {
                 stmt.close()
+            }
+
+            val videoStmt = connection.prepare(
+                "SELECT videoId, publishedAtEpochMs FROM channel_videos WHERE channelKey = 'A_below100'"
+            )
+            try {
+                assertTrue(videoStmt.step())
+                assertEquals("vid_keep", videoStmt.getText(0))
+                assertEquals(1234L, videoStmt.getLong(1))
+            } finally {
+                videoStmt.close()
             }
 
             val tableStmt = connection.prepare(

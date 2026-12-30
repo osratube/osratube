@@ -252,6 +252,117 @@ class ChannelIndexEngineTest {
         assertEquals(0, store.videoCount(channelKey))
     }
 
+    @Test
+    fun fakeStoreAdoptionConflictPreservesResolvedStateAndMergesVideos() = runBlocking {
+        val oldKey = "UC_TEMP"
+        val newKey = "UC_REAL"
+        val store = FakeStore(oldKey)
+        store.states[oldKey] = ChannelIndexState(
+            channelKey = oldKey,
+            channelId = oldKey,
+            channelUrl = "https://youtube.com/@temp",
+            channelName = "Temp",
+            status = ChannelIndexStatus.COMPLETED,
+            indexedVideosCount = 2,
+            totalVideosEstimate = 10,
+            lastSyncedAt = 100L,
+            indexVersion = 2,
+            newestVideoId = "old_video",
+            newestVideoPublishedAt = 50L,
+            lastSuccessfulSyncAt = 120L,
+            isComplete = true,
+            updatedAt = 500L
+        )
+        store.states[newKey] = ChannelIndexState(
+            channelKey = newKey,
+            channelId = newKey,
+            channelUrl = "https://youtube.com/@real",
+            channelName = "Real",
+            status = ChannelIndexStatus.RUNNING,
+            indexedVideosCount = 1,
+            totalVideosEstimate = 20,
+            lastSyncedAt = 80L,
+            nextPageToken = "page_2",
+            isPartial = true,
+            lastUploadCheckAt = 70L,
+            updatedAt = 400L
+        )
+        store.seedVideo(oldKey, video("old_video", publishedAt = 100L))
+        store.seedVideo(oldKey, video("dup_video", publishedAt = 200L))
+        store.seedVideo(newKey, video("new_video", publishedAt = 300L))
+        store.seedVideo(
+            newKey,
+            video("dup_video", publishedAt = 400L).copy(title = "New Dup")
+        )
+
+        store.adoptResolvedChannel(
+            oldKey = oldKey,
+            newKey = newKey,
+            channelId = newKey,
+            channelName = "Real Updated",
+            avatarUrl = "https://avatar/real.png"
+        )
+
+        assertNull(store.states[oldKey])
+        assertEquals(0, store.videoCount(oldKey))
+        assertEquals(3, store.videoCount(newKey))
+        assertEquals("New Dup", store.getVideo(newKey, "dup_video")?.title)
+        assertNotNull(store.getVideo(newKey, "old_video"))
+        assertNotNull(store.getVideo(newKey, "new_video"))
+        val merged = store.states.getValue(newKey)
+        assertEquals(newKey, merged.channelKey)
+        assertEquals(newKey, merged.channelId)
+        assertEquals(ChannelIndexStatus.RUNNING, merged.status)
+        assertEquals("page_2", merged.nextPageToken)
+        assertEquals(3, merged.indexedVideosCount)
+        assertEquals(20, merged.totalVideosEstimate)
+        assertEquals(100L, merged.lastSyncedAt)
+        assertEquals(120L, merged.lastSuccessfulSyncAt)
+        assertEquals(70L, merged.lastUploadCheckAt)
+        assertEquals("old_video", merged.newestVideoId)
+        assertEquals(500L, merged.updatedAt)
+        assertEquals(newKey, store.getAllowedChannels().single().channelKey)
+    }
+
+    @Test
+    fun engineAdoptionMovesTemporaryKeyIntoResolvedKey() = runBlocking {
+        val oldKey = "UC_TEMP_ENGINE"
+        val newKey = "UC_REAL_ENGINE"
+        val store = FakeStore(oldKey)
+        store.states[oldKey] = ChannelIndexState(
+            channelKey = oldKey,
+            channelId = oldKey,
+            channelUrl = "https://youtube.com/@temp_engine",
+            channelName = "Temp",
+            indexedVideosCount = 0
+        )
+        store.seedVideo(oldKey, video("old_video", publishedAt = 10L))
+        val source = FakeSource(
+            pages = mapOf(
+                null to ChannelIndexPage(
+                    channelKey = newKey,
+                    channelName = "Resolved",
+                    avatarUrl = "https://avatar/resolved.png",
+                    videos = listOf(video("page_video", publishedAt = 20L)),
+                    nextPageToken = null
+                )
+            )
+        )
+
+        val result = engine(source, store).runRound()
+
+        assertNull(result.circuitOpenUntil)
+        assertNull(store.states[oldKey])
+        assertEquals(0, store.videoCount(oldKey))
+        assertEquals(2, store.videoCount(newKey))
+        assertNotNull(store.getVideo(newKey, "old_video"))
+        assertNotNull(store.getVideo(newKey, "page_video"))
+        val state = store.states.getValue(newKey)
+        assertEquals(ChannelIndexStatus.COMPLETED, state.status)
+        assertEquals(2, state.indexedVideosCount)
+        assertEquals(newKey, store.getAllowedChannels().single().channelKey)
+    }
+
     private class FakeSource(
         private val pages: Map<String?, ChannelIndexPage>,
         private val staleTokens: Set<String> = emptySet()
@@ -285,7 +396,7 @@ class ChannelIndexEngineTest {
         private val videosByChannel = mutableMapOf<String, MutableMap<String, IndexableVideo>>()
         private val deletedByChannel = mutableMapOf<String, MutableSet<String>>()
         val logs = mutableListOf<ChannelSyncLog>()
-        private val channels = channelKeys.mapIndexed { index, key ->
+        private var channels = channelKeys.mapIndexed { index, key ->
             AllowedChannel(
                 id = (index + 1).toLong(),
                 profileId = "child",
@@ -314,16 +425,102 @@ class ChannelIndexEngineTest {
         ) {
             val resolved = newKey.ifBlank { oldKey }
             if (oldKey.isNotBlank() && resolved != oldKey) {
-                states[oldKey]?.let { oldState ->
-                    if (states[resolved] == null) {
-                        states[resolved] = oldState.copy(channelKey = resolved, channelId = channelId.ifBlank { resolved })
-                    }
-                    states.remove(oldKey)
-                }
+                // Videos: move old rows, keeping the resolved row when the PK conflicts.
+                val oldDeleted = deletedByChannel.remove(oldKey).orEmpty()
+                val targetDeleted = deletedByChannel.getOrPut(resolved) { mutableSetOf() }
                 videosByChannel.remove(oldKey)?.let { videoMap ->
                     val target = videosByChannel.getOrPut(resolved) { linkedMapOf() }
-                    videoMap.forEach { (id, video) -> target.putIfAbsent(id, video) }
+                    videoMap.forEach { (id, video) ->
+                        val hadResolved = target.containsKey(id)
+                        if (!hadResolved) {
+                            target[id] = video
+                            if (id in oldDeleted) {
+                                targetDeleted.add(id)
+                            }
+                        } else if (id !in oldDeleted) {
+                            targetDeleted.remove(id)
+                        }
+                    }
                 }
+
+                // State: merge progress into an existing resolved state without losing it.
+                val oldState = states.remove(oldKey)
+                if (oldState != null) {
+                    val existing = states[resolved]
+                    states[resolved] = if (existing == null) {
+                        oldState.copy(
+                            channelKey = resolved,
+                            channelId = when {
+                                oldState.channelId.isBlank() || oldState.channelId == oldKey ->
+                                    channelId.ifBlank { resolved }
+                                else -> oldState.channelId
+                            },
+                            indexedVideosCount = videoCount(resolved)
+                        )
+                    } else {
+                        val actualCount = videoCount(resolved)
+                        existing.copy(
+                            channelKey = resolved,
+                            channelId = when {
+                                existing.channelId.isBlank() || existing.channelId == oldKey ->
+                                    channelId.ifBlank { resolved }
+                                else -> existing.channelId
+                            },
+                            indexedVideosCount = if (actualCount > 0) {
+                                actualCount
+                            } else {
+                                maxOf(existing.indexedVideosCount, oldState.indexedVideosCount)
+                            },
+                            totalVideosEstimate = maxOf(
+                                existing.totalVideosEstimate,
+                                oldState.totalVideosEstimate
+                            ),
+                            lastSyncedAt = maxOf(existing.lastSyncedAt, oldState.lastSyncedAt),
+                            indexVersion = maxOf(existing.indexVersion, oldState.indexVersion),
+                            newestVideoId = existing.newestVideoId ?: oldState.newestVideoId,
+                            newestVideoPublishedAt = maxOf(
+                                existing.newestVideoPublishedAt,
+                                oldState.newestVideoPublishedAt
+                            ),
+                            lastSuccessfulSyncAt = maxOf(
+                                existing.lastSuccessfulSyncAt,
+                                oldState.lastSuccessfulSyncAt
+                            ),
+                            lastUploadCheckAt = maxOf(
+                                existing.lastUploadCheckAt,
+                                oldState.lastUploadCheckAt
+                            ),
+                            updatedAt = maxOf(existing.updatedAt, oldState.updatedAt)
+                        )
+                    }
+                }
+
+                // Allowed channels: migrate old references and dedupe per profile.
+                val migrated = channels.map { channel ->
+                    if (channel.channelKey == oldKey || channel.channelId == oldKey) {
+                        channel.copy(
+                            channelKey = resolved,
+                            channelId = when {
+                                channel.channelId.isBlank() || channel.channelId == oldKey ->
+                                    resolved
+                                else -> channel.channelId
+                            },
+                            channelName = if (channel.thumbnailUrl.isBlank() && channelName.isNotBlank()) {
+                                channelName
+                            } else {
+                                channel.channelName
+                            },
+                            thumbnailUrl = if (channel.thumbnailUrl.isBlank() && avatarUrl.isNotBlank()) {
+                                avatarUrl
+                            } else {
+                                channel.thumbnailUrl
+                            }
+                        )
+                    } else {
+                        channel
+                    }
+                }
+                channels = migrated.distinctBy { it.profileId to it.channelKey }
             }
         }
 
