@@ -89,6 +89,7 @@ import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.repository.PlaybackActivityTracker
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.extractor.AppDownloader
 import com.osratube.extractor.NewPipeVideoExtractor
@@ -233,8 +234,32 @@ fun VideoPlayerScreen(
     var initialSeekPosition by remember(video.url) { mutableStateOf(initialPositionMs) }
     val hasNextPlaylistVideo = playlistVideos.isNotEmpty() && playlistIndex in 0 until playlistVideos.lastIndex
     val showReplay = isEnded && !hasNextPlaylistVideo
+    val isPlaybackActive = isPlayerActive &&
+        isPlaying &&
+        !isLoading &&
+        !isEnded &&
+        errorMessage == null
     val sleepTimerRemainingMs = sleepTimerEndAtMs?.let {
         (it - sleepTimerNowMs).coerceAtLeast(0L)
+    }
+
+    DisposableEffect(isPlaybackActive) {
+        PlaybackActivityTracker.setPlaying(isPlaybackActive)
+        onDispose {
+            if (isPlaybackActive) {
+                PlaybackActivityTracker.setPlaying(false)
+            }
+        }
+    }
+
+    // Heartbeat keeps the shared boolean tracker fresh during very long playback.
+    LaunchedEffect(isPlaybackActive) {
+        if (isPlaybackActive) {
+            while (isActive) {
+                PlaybackActivityTracker.setPlaying(true)
+                delay(15 * 60 * 1000L)
+            }
+        }
     }
     val audioSelectable = availableAudioTracks.size > 1 &&
         availableQualities.any { it.isVideoOnly }
@@ -310,6 +335,7 @@ fun VideoPlayerScreen(
                 }
                 override fun onPlayerError(error: PlaybackException) {
                     if (!isCasting) {
+                        isPlaying = false
                         currentOnPlayerError(error)
                     }
                 }
@@ -338,6 +364,7 @@ fun VideoPlayerScreen(
         castRetryCount = 0
         isBuffering = false
         isPlaying = false
+        PlaybackActivityTracker.setPlaying(false)
         currentOnPlaybackPositionChanged(currentVideoUrl, finalPosition)
         exoPlayer.seekTo(finalPosition)
         // Always pause on return to local player — never auto-resume.
@@ -388,6 +415,7 @@ fun VideoPlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 if (isDisposed || !currentIsCasting) return
                 Log.e("Cast", "Cast player error code=${error.errorCode}: ${error.message}")
+                isPlaying = false
                 if (isCastRetrying) return
 
                 if (castRetryCount >= 1) {
@@ -583,8 +611,8 @@ fun VideoPlayerScreen(
     DisposableEffect(activity) {
         val owner = activity as? LifecycleOwner
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && currentIsCasting) {
-                if (activeProfile != null) {
+            if (event == Lifecycle.Event.ON_STOP) {
+                if (currentIsCasting && activeProfile != null) {
                     // Child mode: end cast session immediately when app goes to background.
                     // The screen-time counter stops in background, so we must stop the session
                     // to prevent the child from bypassing the daily limit via Chromecast.
@@ -598,7 +626,16 @@ fun VideoPlayerScreen(
                     isStoppingCastForBackground = true
                     Cast.getSingletonInstance(context).endCurrentSession(true)
                 }
-                // Parent mode (activeProfile == null): allow cast to continue in background.
+                // Parent cast and local playback may continue in background; only clear
+                // tracking when the active player is actually not playing.
+                val stillPlaying = if (currentIsCasting) {
+                    remoteCastPlayer.isPlaying
+                } else {
+                    exoPlayer.isPlaying
+                }
+                PlaybackActivityTracker.setPlaying(
+                    stillPlaying && !isEnded && currentIsPlayerActive
+                )
             }
         }
         owner?.lifecycle?.addObserver(observer)
@@ -748,6 +785,7 @@ fun VideoPlayerScreen(
                 // End session before exoPlayer is released (order guaranteed by LIFO)
                 Cast.getSingletonInstance(context).endCurrentSession(true)
             }
+            PlaybackActivityTracker.setPlaying(false)
             diagnostics.finish()
             exoPlayer.release()
         }

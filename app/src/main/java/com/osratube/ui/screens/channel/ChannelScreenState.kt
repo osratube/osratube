@@ -32,7 +32,8 @@ class ChannelScreenState(
     val mode: ChannelScreenMode,
     private val repository: ChannelScreenRepository,
     private val channelDao: ChannelDao,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onChannelApproved: () -> Unit = {}
 ) {
     var header by mutableStateOf(
         ChannelHeaderUi(
@@ -346,6 +347,7 @@ class ChannelScreenState(
                 )
                 approvedForSelected = true
                 errorMessage = null
+                onChannelApproved()
             } catch (e: Exception) {
                 errorMessage = e.localizedMessage
             } finally {

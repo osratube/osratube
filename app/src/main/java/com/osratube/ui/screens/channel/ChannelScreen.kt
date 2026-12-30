@@ -76,6 +76,7 @@ import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
 import com.osratube.ui.theme.TextSecondary
 import com.osratube.ui.theme.TextWhite
+import com.osratube.worker.ChannelIndexScheduler
 
 @Composable
 fun ChannelScreen(
@@ -105,7 +106,10 @@ fun ChannelScreen(
             mode = mode,
             repository = repository,
             channelDao = channelDao,
-            scope = scope
+            scope = scope,
+            onChannelApproved = {
+                ChannelIndexScheduler.triggerRoundNow(context)
+            }
         )
     }
 
