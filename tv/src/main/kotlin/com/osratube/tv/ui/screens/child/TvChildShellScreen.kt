@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -113,6 +114,7 @@ internal fun TvChildShellScreen(
     val currentRoute = backStack.last()
     val contentFocusRequester = remember { FocusRequester() }
     val railSelectedFocusRequester = remember { FocusRequester() }
+    val homeListState = rememberLazyListState()
 
     val railWidth by animateDpAsState(
         targetValue = if (railHasFocus) TvRail.Width else 0.dp,
@@ -128,14 +130,18 @@ internal fun TvChildShellScreen(
     }
 
     LaunchedEffect(videoLibraryDao, homeState) {
-        var lastSeenCompletedAt = System.currentTimeMillis()
+        var lastSeenUpdatedAt = System.currentTimeMillis()
         videoLibraryDao.observeAllIndexStates().collect { states ->
-            val newestCompletedAt = states
-                .filter { it.status == com.osratube.core.model.ChannelIndexStatus.COMPLETED }
-                .maxOfOrNull { it.updatedAt } ?: 0L
-            if (newestCompletedAt > lastSeenCompletedAt) {
-                lastSeenCompletedAt = newestCompletedAt
-                homeState.markNewVideosAvailable()
+            val newestUpdatedAt = states.maxOfOrNull { it.updatedAt } ?: 0L
+            if (newestUpdatedAt > lastSeenUpdatedAt) {
+                lastSeenUpdatedAt = newestUpdatedAt
+                if (homeState.newVideos.size < 5) {
+                    // Empty/near-empty Home: safe to refresh automatically.
+                    homeState.refresh()
+                } else {
+                    // Keep current focus/scroll; apply on next return to Home.
+                    homeState.markNewVideosAvailable()
+                }
             }
         }
     }
@@ -280,6 +286,7 @@ internal fun TvChildShellScreen(
                                 TvChildRoute.Home -> TvChildHomeScreen(
                                     profile = profile,
                                     state = homeState,
+                                    listState = homeListState,
                                     railVisible = railHasFocus,
                                     initialFocusRequester = contentFocusRequester,
                                     onOpenRail = { openRail() },

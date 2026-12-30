@@ -13,6 +13,13 @@ import com.osratube.data.entity.IndexRoundState
  */
 interface ChannelIndexStore {
     suspend fun getAllowedChannels(): List<AllowedChannel>
+    suspend fun adoptResolvedChannel(
+        oldKey: String,
+        newKey: String,
+        channelId: String,
+        channelName: String,
+        avatarUrl: String
+    )
     suspend fun getIndexState(channelKey: String): ChannelIndexState?
     suspend fun upsertIndexState(state: ChannelIndexState)
     suspend fun getRoundState(): IndexRoundState

@@ -4,6 +4,7 @@ import com.osratube.core.config.FetchConfig
 import com.osratube.core.extractor.ChannelIndexSource
 import com.osratube.core.extractor.RateLimitException
 import com.osratube.core.extractor.StalePageTokenException
+import com.osratube.core.log.osraIndexLog
 import com.osratube.core.model.ChannelIndexPage
 import com.osratube.core.model.ChannelIndexStatus
 import com.osratube.core.util.nowMillis
@@ -13,6 +14,8 @@ import com.osratube.data.entity.ChannelSyncLog
 import com.osratube.data.entity.IndexRoundState
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 
 data class IndexChannelChunkResult(
@@ -31,11 +34,26 @@ data class IndexRoundResult(
     val completedChannels: Int = 0
 )
 
+data class OnboardingChannelProgress(
+    val channelKey: String,
+    val channelName: String,
+    val percent: Int,
+    val failed: Boolean = false
+)
+
+data class OnboardingProgress(
+    val channels: List<OnboardingChannelProgress>,
+    val overallPercent: Int
+)
+
 data class OnboardingIndexResult(
     val enteredHome: Boolean,
     val readyChannelKey: String? = null,
     val timedOut: Boolean = false,
-    val attemptedChannels: Int = 0
+    val attemptedChannels: Int = 0,
+    val completedChannels: Int = 0,
+    val failedChannels: Int = 0,
+    val abortedByRateLimit: Boolean = false
 )
 
 data class NewUploadsCheckResult(
@@ -75,11 +93,13 @@ class ChannelIndexEngine(
     suspend fun runRound(): IndexRoundResult {
         val now = clock()
         if (isPlaying()) {
+            osraIndexLog("round paused-for-playback")
             return IndexRoundResult(paused = true)
         }
 
         var roundState = store.getRoundState()
         if (roundState.circuitOpenUntil > now) {
+            osraIndexLog("round skipped circuit-open until=${roundState.circuitOpenUntil}")
             return IndexRoundResult(circuitOpenUntil = roundState.circuitOpenUntil)
         }
         if (roundState.circuitOpenUntil in 1 until now) {
@@ -87,6 +107,7 @@ class ChannelIndexEngine(
         }
         roundState = roundState.copy(lastRoundStartedAt = now, updatedAt = now)
         store.upsertRoundState(roundState)
+        osraIndexLog("round start")
 
         val states = store.getAllowedChannels()
             .map { it.toIndexKey() }
@@ -109,6 +130,7 @@ class ChannelIndexEngine(
 
         for (channel in ordered) {
             if (isPlaying()) {
+                osraIndexLog("round paused-for-playback")
                 store.upsertRoundState(
                     roundState.copy(updatedAt = clock())
                 )
@@ -141,6 +163,7 @@ class ChannelIndexEngine(
                         updatedAt = clock()
                     )
                     store.upsertRoundState(roundState)
+                    osraIndexLog("circuit opened until=$openUntil reason=rate-limit")
                     return IndexRoundResult(
                         circuitOpenUntil = openUntil,
                         processedChannels = processed,
@@ -157,6 +180,7 @@ class ChannelIndexEngine(
                             updatedAt = clock()
                         )
                         store.upsertRoundState(roundState)
+                        osraIndexLog("circuit opened until=$openUntil reason=consecutive-failures")
                         return IndexRoundResult(
                             circuitOpenUntil = openUntil,
                             processedChannels = processed,
@@ -177,6 +201,7 @@ class ChannelIndexEngine(
             updatedAt = clock()
         )
         store.upsertRoundState(roundState)
+        osraIndexLog("round end processed=$processed completed=$completed")
         return IndexRoundResult(
             processedChannels = processed,
             completedChannels = completed
@@ -184,49 +209,224 @@ class ChannelIndexEngine(
     }
 
     /**
-     * Sequential onboarding preparation: returns as soon as the first selected channel page is ready,
-     * or when [maxWaitMs] elapses. A failing channel never blocks; remaining channels continue in rounds.
+     * Sequential onboarding preparation with a global video budget (default 60) distributed
+     * across the selected channels. Progress is reported as percentages only. A failing channel
+     * never blocks the rest.
      */
     suspend fun indexOnboardingInitial(
         channels: List<AllowedChannel>,
-        maxWaitMs: Long = 15_000L
+        totalBudget: Int = FetchConfig.INDEX_ONBOARDING_TOTAL_VIDEO_BUDGET,
+        maxWaitMs: Long = Long.MAX_VALUE,
+        onProgress: suspend (OnboardingProgress) -> Unit = {}
     ): OnboardingIndexResult {
-        val startedAt = clock()
+        val keyed = channels
+            .map { it.toIndexKey() }
+            .filter { it.channelKey.isNotBlank() }
+            .distinctBy { it.channelKey }
+        if (keyed.isEmpty()) {
+            onProgress(OnboardingProgress(emptyList(), 100))
+            return OnboardingIndexResult(enteredHome = true)
+        }
+        val n = keyed.size
+        val base = totalBudget / n
+        val remainder = totalBudget % n
+        val progress = keyed.map { info ->
+            OnboardingChannelProgress(
+                channelKey = info.channelKey,
+                channelName = info.channelName,
+                percent = 0
+            )
+        }.toMutableList()
+
+        suspend fun emitProgress() {
+            val overall = if (progress.isEmpty()) 100 else progress.sumOf { it.percent } / progress.size
+            onProgress(OnboardingProgress(progress.toList(), overall.coerceIn(0, 100)))
+        }
+        emitProgress()
+
+        var completed = 0
+        var failed = 0
         var attempted = 0
-        for (channel in channels) {
-            if (isPlaying()) {
-                return OnboardingIndexResult(
-                    enteredHome = false,
-                    timedOut = false,
-                    attemptedChannels = attempted
-                )
+        var abortedByRateLimit = false
+        for ((index, info) in keyed.withIndex()) {
+            if (store.getRoundState().circuitOpenUntil > clock()) {
+                abortedByRateLimit = true
+                osraIndexLog("onboarding aborted circuit-open")
+                break
             }
-            if (clock() - startedAt >= maxWaitMs) {
-                return OnboardingIndexResult(
-                    enteredHome = false,
-                    timedOut = true,
-                    attemptedChannels = attempted
-                )
+            val quota = base + if (index < remainder) 1 else 0
+            if (quota <= 0) {
+                progress[index] = progress[index].copy(percent = 100)
+                completed++
+                emitProgress()
+                continue
             }
             attempted++
-            val keyInfo = channel.toIndexKey()
-            val result = indexChannelChunk(keyInfo, pagesPerChannelPerRound = 1)
-            if (result is ChunkOutcome.Success) {
-                val state = store.getIndexState(keyInfo.channelKey)
-                if (result.pagesFetched > 0 || state?.indexedVideosCount ?: 0 > 0) {
-                    return OnboardingIndexResult(
-                        enteredHome = true,
-                        readyChannelKey = keyInfo.channelKey,
-                        timedOut = false,
-                        attemptedChannels = attempted
-                    )
-                }
+            val result = indexOnboardingChannel(info, quota) { inserted ->
+                val pct = ((inserted * 100) / quota).coerceIn(0, 100)
+                progress[index] = progress[index].copy(percent = pct, failed = false)
+                emitProgress()
+            }
+            if (result.success) {
+                completed++
+                progress[index] = progress[index].copy(percent = 100, failed = false)
+            } else {
+                failed++
+                val pct = ((result.inserted * 100) / quota).coerceIn(0, 100)
+                progress[index] = progress[index].copy(percent = pct, failed = true)
+            }
+            emitProgress()
+            if (result.rateLimited) {
+                abortedByRateLimit = true
+                osraIndexLog("onboarding aborted rate-limit channel=${info.channelKey}")
+                break
             }
         }
         return OnboardingIndexResult(
-            enteredHome = false,
-            timedOut = clock() - startedAt >= maxWaitMs,
-            attemptedChannels = attempted
+            enteredHome = abortedByRateLimit || failed == 0,
+            timedOut = false,
+            attemptedChannels = attempted,
+            completedChannels = completed,
+            failedChannels = failed,
+            abortedByRateLimit = abortedByRateLimit
+        )
+    }
+
+    private data class OnboardingChannelResult(
+        val success: Boolean,
+        val inserted: Int,
+        val error: String? = null,
+        val rateLimited: Boolean = false
+    )
+
+    private suspend fun indexOnboardingChannel(
+        channel: ChannelKeyInfo,
+        quota: Int,
+        onIndexed: suspend (Int) -> Unit
+    ): OnboardingChannelResult {
+        var effectiveKey = channel.channelKey
+        var state = store.getIndexState(effectiveKey) ?: ChannelIndexState(
+            channelKey = effectiveKey,
+            channelId = channel.channelId.ifBlank { effectiveKey },
+            channelUrl = channel.channelUrl,
+            channelName = channel.channelName
+        )
+        var inserted = 0
+        var pagesRead = 0
+        var lastSavedNextToken: String? = null
+        var pageExhausted = false
+        var cutMidPage = false
+        var failed = false
+        var rateLimited = false
+        var errorMessage: String? = null
+        var currentToken: String? = null
+        var latestName = state.channelName.ifBlank { channel.channelName }
+        var latestAvatar = state.avatarUrl.ifBlank { channel.avatarUrl }
+
+        try {
+            while (inserted < quota) {
+                if (isPlaying()) break
+                delayForRequest()
+                osraIndexLog(
+                    "onboarding channel=$effectiveKey ${if (currentToken != null) "resume-from-token" else "initial-page"}"
+                )
+                val page = source.fetchIndexPage(effectiveKey, channel.channelUrl, currentToken)
+                pagesRead++
+                val resolvedKey = page.channelKey.ifBlank { effectiveKey }
+                if (page.channelName.isNotBlank()) latestName = page.channelName
+                if (page.avatarUrl.isNotBlank()) latestAvatar = page.avatarUrl
+                if (resolvedKey != effectiveKey || page.channelName.isNotBlank() || page.avatarUrl.isNotBlank()) {
+                    store.adoptResolvedChannel(
+                        oldKey = effectiveKey,
+                        newKey = resolvedKey,
+                        channelId = resolvedKey,
+                        channelName = latestName,
+                        avatarUrl = latestAvatar
+                    )
+                    if (resolvedKey != effectiveKey) {
+                        effectiveKey = resolvedKey
+                        state = state.copy(channelKey = effectiveKey, channelId = effectiveKey)
+                    }
+                }
+                val remaining = quota - inserted
+                val take = page.videos.take(remaining)
+                if (take.isNotEmpty()) {
+                    for (video in take) {
+                        val now = clock()
+                        store.upsertVideos(effectiveKey, listOf(video), now, now)
+                        inserted++
+                        onIndexed(inserted)
+                        // Let the UI render the progress step before saving the next video.
+                        kotlinx.coroutines.yield()
+                    }
+                }
+                if (take.size < page.videos.size) {
+                    cutMidPage = true
+                    lastSavedNextToken = null
+                    break
+                }
+                if (page.nextPageToken == null) {
+                    pageExhausted = true
+                    lastSavedNextToken = null
+                    break
+                }
+                lastSavedNextToken = page.nextPageToken
+                currentToken = page.nextPageToken
+                if (inserted >= quota) break
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RateLimitException) {
+            failed = true
+            rateLimited = true
+            errorMessage = e.message ?: "Rate limited"
+            openCircuit(clock(), e)
+        } catch (e: Exception) {
+            if (currentCoroutineContext()[Job]?.isActive == false) {
+                throw CancellationException("Onboarding cancelled", e)
+            }
+            failed = true
+            errorMessage = e.message ?: e::class.simpleName ?: "Index failed"
+        }
+
+        val now = clock()
+        val dbCount = store.getVideoCount(effectiveKey)
+        val failures = if (failed) state.consecutiveFailures + 1 else 0
+        val isComplete = !failed && pageExhausted && !cutMidPage
+        val nextToken = when {
+            failed -> lastSavedNextToken
+            pageExhausted -> null
+            cutMidPage -> null // background round will refetch page 1 and recover un-taken videos
+            else -> lastSavedNextToken
+        }
+        state = state.copy(
+            channelId = effectiveKey,
+            channelUrl = state.channelUrl.ifBlank { channel.channelUrl },
+            channelName = latestName,
+            avatarUrl = latestAvatar,
+            status = when {
+                failed -> ChannelIndexStatus.FAILED
+                isComplete -> ChannelIndexStatus.COMPLETED
+                else -> ChannelIndexStatus.PENDING
+            },
+            indexedVideosCount = dbCount,
+            nextPageToken = nextToken,
+            isComplete = isComplete,
+            isPartial = false,
+            consecutiveFailures = failures,
+            nextAttemptAt = if (failed) now + FetchConfig.backoffDelayMs(failures) else 0L,
+            lastError = errorMessage,
+            lastSyncedAt = if (!failed && inserted > 0) now else state.lastSyncedAt,
+            lastSuccessfulSyncAt = if (!failed && inserted > 0) now else state.lastSuccessfulSyncAt,
+            updatedAt = now
+        )
+        store.upsertIndexState(state)
+        osraIndexLog("onboarding channel=$effectiveKey pages=$pagesRead count=$dbCount complete=$isComplete failed=$failed")
+        return OnboardingChannelResult(
+            success = !failed,
+            inserted = inserted,
+            error = errorMessage,
+            rateLimited = rateLimited
         )
     }
 
@@ -514,9 +714,10 @@ class ChannelIndexEngine(
         channel: ChannelKeyInfo,
         pagesPerChannelPerRound: Int
     ): ChunkOutcome {
-        var state = store.getIndexState(channel.channelKey) ?: ChannelIndexState(
-            channelKey = channel.channelKey,
-            channelId = channel.channelId.ifBlank { channel.channelKey },
+        var effectiveKey = channel.channelKey
+        var state = store.getIndexState(effectiveKey) ?: ChannelIndexState(
+            channelKey = effectiveKey,
+            channelId = channel.channelId.ifBlank { effectiveKey },
             channelUrl = channel.channelUrl,
             channelName = channel.channelName
         )
@@ -534,10 +735,16 @@ class ChannelIndexEngine(
             val token = state.nextPageToken
             val page: ChannelIndexPage = try {
                 delayForRequest()
-                source.fetchIndexPage(channel.channelKey, channel.channelUrl, token)
+                if (token == null) {
+                    osraIndexLog("channel=$effectiveKey page=${pages + 1} initial-page")
+                } else {
+                    osraIndexLog("channel=$effectiveKey page=${pages + 1} resume-from-token")
+                }
+                source.fetchIndexPage(effectiveKey, channel.channelUrl, token)
             } catch (e: StalePageTokenException) {
                 if (token != null && !staleRetried) {
                     staleRetried = true
+                    osraIndexLog("channel=$effectiveKey restart-from-page-1 after stale-token")
                     state = state.copy(nextPageToken = null, updatedAt = clock())
                     store.upsertIndexState(state)
                     continue
@@ -574,18 +781,36 @@ class ChannelIndexEngine(
                 return ChunkOutcome.Failed(state.lastError)
             }
 
+            val resolvedKey = page.channelKey.ifBlank { effectiveKey }
+            if (resolvedKey != effectiveKey || page.channelName.isNotBlank() || page.avatarUrl.isNotBlank()) {
+                store.adoptResolvedChannel(
+                    oldKey = effectiveKey,
+                    newKey = resolvedKey,
+                    channelId = resolvedKey,
+                    channelName = page.channelName.ifBlank {
+                        state.channelName.ifBlank { channel.channelName }
+                    },
+                    avatarUrl = page.avatarUrl.ifBlank {
+                        state.avatarUrl.ifBlank { channel.avatarUrl }
+                    }
+                )
+                if (resolvedKey != effectiveKey) {
+                    effectiveKey = resolvedKey
+                    state = state.copy(channelKey = effectiveKey, channelId = effectiveKey)
+                }
+            }
             val now = clock()
-            var count = store.upsertVideos(channel.channelKey, page.videos, now, now)
+            var count = store.upsertVideos(effectiveKey, page.videos, now, now)
             val reachedCapBeforeTrim = count >= safetyMaxVideosPerChannel
             if (reachedCapBeforeTrim) {
-                count = store.trimVideosToLimit(channel.channelKey, safetyMaxVideosPerChannel)
+                count = store.trimVideosToLimit(effectiveKey, safetyMaxVideosPerChannel)
             }
             val completeByFeed = page.nextPageToken == null
             val completeByCap = count >= safetyMaxVideosPerChannel
             val isComplete = completeByFeed || completeByCap
             val newestVideo = page.videos.maxByOrNull { it.publishedAtEpochMs }
             val nextState = state.copy(
-                channelId = state.channelId.ifBlank { channel.channelId.ifBlank { channel.channelKey } },
+                channelId = effectiveKey,
                 channelUrl = state.channelUrl.ifBlank { channel.channelUrl },
                 channelName = page.channelName.ifBlank {
                     state.channelName.ifBlank { channel.channelName }
@@ -614,6 +839,7 @@ class ChannelIndexEngine(
             state = nextState
             store.upsertIndexState(nextState)
             pages++
+            osraIndexLog("channel=$effectiveKey page=$pages count=$count complete=$isComplete")
             if (isComplete) return ChunkOutcome.Success(pages, completed = true)
         }
         if (state.status == ChannelIndexStatus.RUNNING) {
@@ -640,6 +866,7 @@ class ChannelIndexEngine(
                 updatedAt = now
             )
         )
+        osraIndexLog("circuit opened until=$openUntil reason=${error.message ?: error::class.simpleName}")
     }
 
     private fun AllowedChannel.toIndexKey(): ChannelKeyInfo = ChannelKeyInfo(

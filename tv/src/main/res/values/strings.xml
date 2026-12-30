@@ -70,6 +70,13 @@
     <string name="onboarding_create_profile">Create profile</string>
     <string name="onboarding_creating_profile">Creating profile…</string>
     <string name="onboarding_setup_failed">Could not finish setup. Try again.</string>
+    <string name="tv_onboarding_preparing_title">Preparing your channels…</string>
+    <string name="tv_onboarding_preparing_subtitle">We index a first batch of videos for every selected channel before entering Home.</string>
+    <string name="tv_onboarding_preparing_failed_title">Some channels could not be prepared</string>
+    <string name="tv_onboarding_preparing_failed_subtitle">The rest were prepared. You can retry or skip now.</string>
+    <string name="tv_onboarding_skip">Skip now</string>
+    <string name="tv_onboarding_retry">Retry</string>
+    <string name="tv_onboarding_channel_failed">Failed</string>
 
     <string name="picker_title">Who is watching?</string>
     <string name="picker_subtitle">Choose a child profile to continue.</string>
@@ -201,9 +208,10 @@
     <string name="btn_remove_channel">Remove Channel</string>
     <string name="tv_btn_refresh">Refresh</string>
     <string name="tv_btn_full_sync">Sync</string>
-    <string name="tv_index_status_pending">Pending index</string>
+    <string name="tv_index_status_pending">Paused</string>
     <string name="tv_index_status_indexing">Indexing… %1$d videos</string>
     <string name="tv_index_status_complete">✓ %1$d videos indexed</string>
+    <string name="tv_index_status_complete_partial">✓ %1$d videos indexed (partial)</string>
     <string name="tv_index_status_failed">Index failed — press Refresh to retry</string>
     <string name="parent_play_video">Play Video</string>
     <string name="dialog_add_child_title">Add Child Profile</string>

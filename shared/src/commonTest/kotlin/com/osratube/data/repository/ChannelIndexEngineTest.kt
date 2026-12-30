@@ -305,6 +305,28 @@ class ChannelIndexEngineTest {
 
         override suspend fun getAllowedChannels(): List<AllowedChannel> = channels
 
+        override suspend fun adoptResolvedChannel(
+            oldKey: String,
+            newKey: String,
+            channelId: String,
+            channelName: String,
+            avatarUrl: String
+        ) {
+            val resolved = newKey.ifBlank { oldKey }
+            if (oldKey.isNotBlank() && resolved != oldKey) {
+                states[oldKey]?.let { oldState ->
+                    if (states[resolved] == null) {
+                        states[resolved] = oldState.copy(channelKey = resolved, channelId = channelId.ifBlank { resolved })
+                    }
+                    states.remove(oldKey)
+                }
+                videosByChannel.remove(oldKey)?.let { videoMap ->
+                    val target = videosByChannel.getOrPut(resolved) { linkedMapOf() }
+                    videoMap.forEach { (id, video) -> target.putIfAbsent(id, video) }
+                }
+            }
+        }
+
         override suspend fun getIndexState(channelKey: String): ChannelIndexState? = states[channelKey]
 
         override suspend fun upsertIndexState(state: ChannelIndexState) {

@@ -101,9 +101,11 @@ object NewPipeChannelIndexSource : ChannelIndexSource {
             }
             val downloader = AppDownloader.active()
                 ?: throw IllegalStateException("AppDownloader is not initialized")
-            val xml = downloader.fetchText(
-                "https://www.youtube.com/feeds/videos.xml?channel_id=$channelKey"
-            )
+            val xml = NetworkCallCancellation.withCancellableCalls {
+                downloader.fetchText(
+                    "https://www.youtube.com/feeds/videos.xml?channel_id=$channelKey"
+                )
+            }
             parseRssEntries(xml)
         }
     }

@@ -81,6 +81,7 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.repository.ChannelScreenRepository
+import com.osratube.data.repository.PlaybackActivityTracker
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
@@ -341,6 +342,18 @@ fun TvPlayerScreen(
     // Suggestions panel — open state + which button to return focus to on close
     var isSuggestionsPanelOpen by remember { mutableStateOf(false) }
     var panelReturnFocus by remember { mutableStateOf(playPauseFocusRequester) }
+
+    // Pause background indexing while a video is actively playing.
+    DisposableEffect(isPlaying) {
+        if (isPlaying) {
+            PlaybackActivityTracker.startPlayback()
+        }
+        onDispose {
+            if (isPlaying) {
+                PlaybackActivityTracker.stopPlayback()
+            }
+        }
+    }
 
     // ── Screen-on lifecycle ────────────────────────────────────────────────────
     DisposableEffect(exoPlayer) {

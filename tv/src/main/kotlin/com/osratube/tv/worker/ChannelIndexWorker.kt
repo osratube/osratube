@@ -3,15 +3,19 @@ package com.osratube.tv.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.osratube.core.config.FetchConfig
+import com.osratube.core.log.osraIndexLog
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
-import com.osratube.data.repository.ChannelIndexCoordinator
-import com.osratube.data.repository.IndexSyncMode
+import com.osratube.data.repository.ChannelIndexEngine
+import com.osratube.data.repository.PlaybackActivityTracker
+import com.osratube.data.repository.RoomChannelIndexStore
 import com.osratube.extractor.NewPipeChannelIndexSource
-import kotlinx.coroutines.delay
+import kotlin.random.Random
 
 /**
- * Background worker for indexing approved channels on Android TV.
+ * Background indexing worker for Android TV using the round-based engine.
+ * When a video is playing, the worker exits immediately and schedules a retry instead of waiting.
  */
 class ChannelIndexWorker(
     appContext: Context,
@@ -19,57 +23,150 @@ class ChannelIndexWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
-        val channelKey = inputData.getString(KEY_CHANNEL_KEY)
-        val channelUrl = inputData.getString(KEY_CHANNEL_URL)
-        val modeStr = inputData.getString(KEY_SYNC_MODE) ?: IndexSyncMode.INITIAL.name
-        val mode = runCatching { IndexSyncMode.valueOf(modeStr) }.getOrDefault(IndexSyncMode.INITIAL)
-
+        val workType = inputData.getString(KEY_WORK_TYPE) ?: WORK_TYPE_ROUND
         val database = AppDatabase.getDatabase(applicationContext)
-        val coordinator = ChannelIndexCoordinator(
-            indexSource = NewPipeChannelIndexSource,
+        val store = RoomChannelIndexStore(
             videoLibraryDao = database.videoLibraryDao(),
-            channelDao = database.channelDao()
+            channelDao = database.channelDao(),
+            roundStateDao = database.indexRoundStateDao()
         )
+        val engine = ChannelIndexEngine(
+            source = NewPipeChannelIndexSource,
+            store = store
+        )
+        return when (workType) {
+            WORK_TYPE_UPLOADS -> runUploadsCheck(database, engine)
+            WORK_TYPE_RECONCILE -> runReconcile(database, engine)
+            else -> runRound(database, engine)
+        }
+    }
 
-        // If no channelKey is provided, run batch loop over all approved channels
-        if (channelKey.isNullOrBlank()) {
-            val channels = database.channelDao().getAllUniqueAllowedChannels()
-            for (channel in channels) {
-                if (isStopped) break
-                try {
-                    coordinator.syncChannel(
-                        channelKey = channel.channelKey,
-                        channelUrl = channel.channelUrl,
-                        mode = mode
+    private suspend fun runRound(database: AppDatabase, engine: ChannelIndexEngine): Result {
+        val slot = inputData.getString(KEY_SLOT) ?: ChannelIndexScheduler.SLOT_A
+        val incomplete = hasIncompleteChannels(database)
+        if (!incomplete) {
+            osraIndexLog("round end no-incomplete-channels")
+            return Result.success()
+        }
+
+        if (PlaybackActivityTracker.isPlaying()) {
+            osraIndexLog("round paused-for-playback reschedule=${FetchConfig.INDEX_PAUSED_RESCHEDULE_MS}ms")
+            ChannelIndexScheduler.scheduleNextRound(
+                applicationContext,
+                slot,
+                FetchConfig.INDEX_PAUSED_RESCHEDULE_MS
+            )
+            return Result.success()
+        }
+
+        val result = runCatching { engine.runRound() }.getOrNull()
+        if (result == null) {
+            if (hasIncompleteChannels(database)) {
+                ChannelIndexScheduler.scheduleNextRound(
+                    applicationContext,
+                    slot,
+                    Random.nextLong(
+                        FetchConfig.INDEX_ROUND_DELAY_MIN_MS,
+                        FetchConfig.INDEX_ROUND_DELAY_MAX_MS + 1
                     )
-                } catch (_: Exception) {
-                    // Continue to next channel on error
-                }
-                delay(3000L)
+                )
             }
             return Result.success()
         }
 
-        val url = channelUrl ?: return Result.failure()
-        val result = coordinator.syncChannel(
-            channelKey = channelKey,
-            channelUrl = url,
-            mode = mode
-        )
-
-        return if (result.success) {
-            if (mode == IndexSyncMode.INITIAL) {
-                ChannelIndexScheduler.enqueueArchivePass(applicationContext, channelKey, url)
+        if (hasIncompleteChannels(database)) {
+            val circuitUntil = result.circuitOpenUntil
+            val delayMs = when {
+                result.paused -> FetchConfig.INDEX_PAUSED_RESCHEDULE_MS
+                circuitUntil != null -> {
+                    val remaining = circuitUntil - System.currentTimeMillis()
+                    remaining.coerceAtLeast(FetchConfig.INDEX_ROUND_DELAY_MIN_MS)
+                }
+                else -> Random.nextLong(
+                    FetchConfig.INDEX_ROUND_DELAY_MIN_MS,
+                    FetchConfig.INDEX_ROUND_DELAY_MAX_MS + 1
+                )
             }
-            Result.success()
-        } else {
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            osraIndexLog("round scheduled slot=$slot delayMs=$delayMs")
+            ChannelIndexScheduler.scheduleNextRound(applicationContext, slot, delayMs)
         }
+        return Result.success()
+    }
+
+    private suspend fun runUploadsCheck(database: AppDatabase, engine: ChannelIndexEngine): Result {
+        if (PlaybackActivityTracker.isPlaying()) {
+            osraIndexLog("uploads paused-for-playback reschedule")
+            ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_UPLOADS)
+            return Result.success()
+        }
+        val channels = database.channelDao().getAllUniqueAllowedChannels()
+            .map { it.channelKey.ifBlank { it.channelId }.ifBlank { it.channelUrl } to it }
+            .distinctBy { it.first }
+        for ((channelKey, channel) in channels) {
+            if (PlaybackActivityTracker.isPlaying()) {
+                ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_UPLOADS)
+                break
+            }
+            val state = database.videoLibraryDao().getIndexState(channelKey) ?: continue
+            if (!state.isComplete) continue
+            val res = runCatching {
+                engine.checkNewUploads(channelKey, channel.channelUrl)
+            }.getOrNull() ?: continue
+            if (res.paused) {
+                ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_UPLOADS)
+                break
+            }
+            if (res.rateLimited) break
+        }
+        return Result.success()
+    }
+
+    private suspend fun runReconcile(database: AppDatabase, engine: ChannelIndexEngine): Result {
+        if (PlaybackActivityTracker.isPlaying()) {
+            osraIndexLog("reconcile paused-for-playback reschedule")
+            ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_RECONCILE)
+            return Result.success()
+        }
+        val channels = database.channelDao().getAllUniqueAllowedChannels()
+            .map { it.channelKey.ifBlank { it.channelId }.ifBlank { it.channelUrl } to it }
+            .distinctBy { it.first }
+        for ((channelKey, channel) in channels) {
+            if (PlaybackActivityTracker.isPlaying()) {
+                ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_RECONCILE)
+                break
+            }
+            val state = database.videoLibraryDao().getIndexState(channelKey) ?: continue
+            if (!state.isComplete) continue
+            val res = engine.reconcileChannel(channelKey, channel.channelUrl)
+            if (res.aborted && res.error?.startsWith("Paused") == true) {
+                ChannelIndexScheduler.schedulePausedRetry(applicationContext, WORK_TYPE_RECONCILE)
+                break
+            }
+        }
+        return Result.success()
+    }
+
+    private suspend fun hasIncompleteChannels(database: AppDatabase): Boolean {
+        val channels = database.channelDao().getAllUniqueAllowedChannels()
+            .map { it.channelKey.ifBlank { it.channelId }.ifBlank { it.channelUrl } }
+            .distinct()
+        for (key in channels) {
+            if (key.isBlank()) continue
+            val state = database.videoLibraryDao().getIndexState(key)
+            if (state?.isComplete != true) return true
+        }
+        return false
     }
 
     companion object {
         const val KEY_CHANNEL_KEY = "channel_key"
         const val KEY_CHANNEL_URL = "channel_url"
         const val KEY_SYNC_MODE = "sync_mode"
+        const val KEY_WORK_TYPE = "tv_work_type"
+        const val KEY_SLOT = "tv_round_slot"
+
+        const val WORK_TYPE_ROUND = "round"
+        const val WORK_TYPE_UPLOADS = "uploads"
+        const val WORK_TYPE_RECONCILE = "reconcile"
     }
 }

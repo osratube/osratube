@@ -70,6 +70,13 @@
     <string name="onboarding_create_profile">إنشاء الملف</string>
     <string name="onboarding_creating_profile">جارٍ إنشاء الملف…</string>
     <string name="onboarding_setup_failed">تعذّر إكمال الإعداد. حاول مرة أخرى.</string>
+    <string name="tv_onboarding_preparing_title">نجهّز لك قنواتك…</string>
+    <string name="tv_onboarding_preparing_subtitle">نفهرس أول مجموعة فيديوهات لكل القنوات المختارة قبل الدخول إلى الرئيسية.</string>
+    <string name="tv_onboarding_preparing_failed_title">تعذّر تجهيز بعض القنوات</string>
+    <string name="tv_onboarding_preparing_failed_subtitle">تم تجهيز البقية. يمكنك إعادة المحاولة أو تخطي الآن.</string>
+    <string name="tv_onboarding_skip">تخطي الآن</string>
+    <string name="tv_onboarding_retry">إعادة المحاولة</string>
+    <string name="tv_onboarding_channel_failed">فشلت</string>
 
     <string name="picker_title">من يشاهد؟</string>
     <string name="picker_subtitle">اختر ملف طفل للمتابعة.</string>
@@ -201,9 +208,10 @@
     <string name="btn_remove_channel">إزالة القناة</string>
     <string name="tv_btn_refresh">تحديث</string>
     <string name="tv_btn_full_sync">مطابقة</string>
-    <string name="tv_index_status_pending">في انتظار الفهرسة</string>
+    <string name="tv_index_status_pending">متوقف مؤقتًا</string>
     <string name="tv_index_status_indexing">جارٍ الفهرسة… %1$d مقطع</string>
     <string name="tv_index_status_complete">✓ %1$d مقطع مفهرس</string>
+    <string name="tv_index_status_complete_partial">✓ %1$d مقطع مفهرس (جزئي)</string>
     <string name="tv_index_status_failed">فشلت الفهرسة — اضغط تحديث للمحاولة</string>
     <string name="parent_play_video">تشغيل الفيديو</string>
     <string name="dialog_add_child_title">إضافة ملف طفل</string>

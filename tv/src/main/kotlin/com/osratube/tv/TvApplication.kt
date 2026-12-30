@@ -12,14 +12,10 @@ class TvApplication : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
-        val database = com.osratube.data.local.AppDatabase.getDatabase(this)
-        com.osratube.tv.worker.ChannelIndexScheduler.enqueueDailyLoop(this)
-        com.osratube.tv.worker.ChannelIndexScheduler.enqueueBiweeklyReconcileLoop(this)
-        com.osratube.tv.worker.ChannelIndexScheduler.bootstrapOldChannels(
-            this,
-            database,
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default)
+        com.osratube.extractor.NewPipeInitializer.initialize(
+            com.osratube.tv.core.TvLocaleManager.currentLanguage(this)
         )
+        com.osratube.tv.worker.ChannelIndexScheduler.ensureIndexingScheduled(this)
     }
 
     override fun newImageLoader(): ImageLoader {

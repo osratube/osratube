@@ -759,7 +759,11 @@ private fun ApprovedChannelsTabContent(
                                 }
                                 ChannelIndexStatus.COMPLETED -> Text(
                                     text = stringResource(
-                                        R.string.tv_index_status_complete,
+                                        if (indexState?.isPartial == true) {
+                                            R.string.tv_index_status_complete_partial
+                                        } else {
+                                            R.string.tv_index_status_complete
+                                        },
                                         indexState?.indexedVideosCount ?: 0,
                                     ),
                                     style = MaterialTheme.typography.labelSmall,

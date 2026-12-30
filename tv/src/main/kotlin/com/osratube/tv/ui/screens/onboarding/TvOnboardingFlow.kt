@@ -22,19 +22,27 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.data.entity.ChildGender
+import com.osratube.data.repository.ChannelIndexEngine
+import com.osratube.data.repository.RoomChannelIndexStore
+import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvChildDraft
+import com.osratube.tv.data.TvCreatedProfile
 import com.osratube.tv.data.TvPresetChannels
 import com.osratube.tv.data.TvSetupRepository
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import com.osratube.tv.worker.ChannelIndexScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val SelectedUrlsSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -45,7 +53,7 @@ private val SelectedUrlsSaver = listSaver<Set<String>, String>(
 fun TvOnboardingFlow(
     services: TvServices,
     setupRepository: TvSetupRepository,
-    onFinished: () -> Unit,
+    onFinished: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -58,6 +66,85 @@ fun TvOnboardingFlow(
     }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var preparing by remember { mutableStateOf(false) }
+    var createdProfile by remember { mutableStateOf<TvCreatedProfile?>(null) }
+    var prepareJob by remember { mutableStateOf<Job?>(null) }
+    var prepareAttempt by remember { mutableIntStateOf(0) }
+    var preparingChannels by remember { mutableStateOf<List<TvPreparingChannelUi>>(emptyList()) }
+    var preparingOverall by remember { mutableIntStateOf(0) }
+    var preparingFailed by remember { mutableStateOf(false) }
+
+    fun finishOnboarding(created: TvCreatedProfile) {
+        if (!preparing && createdProfile == null) return
+        preparing = false
+        prepareJob = null
+        ChannelIndexScheduler.ensureIndexingScheduled(context)
+        onFinished(created.profileId)
+    }
+
+    fun startPreparing(created: TvCreatedProfile) {
+        prepareJob?.cancel()
+        preparing = true
+        createdProfile = created
+        errorMessage = null
+        preparingFailed = false
+        preparingOverall = 0
+        preparingChannels = created.channels.map { TvPreparingChannelUi(it.channelName, 0) }
+        ChannelIndexScheduler.ensureIndexingScheduled(context)
+        if (created.channels.isEmpty()) {
+            finishOnboarding(created)
+            return
+        }
+        val attempt = ++prepareAttempt
+        prepareJob = scope.launch {
+            val engine = ChannelIndexEngine(
+                source = NewPipeChannelIndexSource,
+                store = RoomChannelIndexStore(
+                    videoLibraryDao = services.database.videoLibraryDao(),
+                    channelDao = services.channelDao,
+                    roundStateDao = services.database.indexRoundStateDao()
+                )
+            )
+            var preparationError = false
+            val result = withTimeoutOrNull(30_000L) {
+                try {
+                    engine.indexOnboardingInitial(created.channels) { progress ->
+                        if (attempt == prepareAttempt) {
+                            preparingChannels = progress.channels.map { channel ->
+                                TvPreparingChannelUi(
+                                    name = channel.channelName,
+                                    percent = channel.percent,
+                                    failed = channel.failed
+                                )
+                            }
+                            preparingOverall = progress.overallPercent
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    preparationError = true
+                    null
+                }
+            }
+            if (attempt != prepareAttempt || createdProfile?.profileId != created.profileId) {
+                return@launch
+            }
+            if (result == null) {
+                if (preparationError) {
+                    preparingFailed = true
+                    preparingChannels = preparingChannels.map { it.copy(failed = true) }
+                } else {
+                    // Hard 30s timeout: enter Home with whatever has been indexed so far.
+                    finishOnboarding(created)
+                }
+            } else if (result.enteredHome || result.abortedByRateLimit) {
+                finishOnboarding(created)
+            } else {
+                preparingFailed = true
+            }
+        }
+    }
 
     val gender = runCatching { ChildGender.valueOf(genderName) }
         .getOrDefault(ChildGender.BOY)
@@ -89,8 +176,9 @@ fun TvOnboardingFlow(
                 setupRepository.createProfile(draft, selectedPresets)
             }
 
-            if (result.isSuccess) {
-                onFinished()
+            val created = result.getOrNull()
+            if (created != null) {
+                startPreparing(created)
             } else {
                 isSaving = false
                 errorMessage = context.getString(R.string.onboarding_setup_failed)
@@ -134,7 +222,19 @@ fun TvOnboardingFlow(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            when (step) {
+            if (preparing && createdProfile != null) {
+                val created = createdProfile!!
+                TvPreparingStep(
+                    channels = preparingChannels,
+                    overallPercent = preparingOverall,
+                    failed = preparingFailed,
+                    onSkip = {
+                        prepareJob?.cancel()
+                        finishOnboarding(created)
+                    },
+                    onRetry = { startPreparing(created) },
+                )
+            } else when (step) {
                 0 -> TvParentPinStep(
                     pinManager = services.pinManager,
                     onCompleted = { step = 1 },

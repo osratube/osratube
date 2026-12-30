@@ -70,7 +70,9 @@ object ChannelVideoPager {
         channelUrl: String,
         includePlaylists: Boolean = false
     ): ChannelVideosPage {
-        return fetchInitialInternal(channelUrl, includePlaylists)
+        return NetworkCallCancellation.withCancellableCalls {
+            fetchInitialInternal(channelUrl, includePlaylists)
+        }
     }
 
     private suspend fun fetchInitialInternal(
@@ -160,7 +162,9 @@ object ChannelVideoPager {
 
     /** Same as [fetchMore] but without ExtractorFetchPolicy delay; caller controls pacing. */
     suspend fun fetchMoreForIndexing(source: ChannelVideoSource): Pair<List<StreamInfoItem>, ChannelVideoSource?> {
-        return fetchMoreInternal(source)
+        return NetworkCallCancellation.withCancellableCalls {
+            fetchMoreInternal(source)
+        }
     }
 
     private suspend fun fetchMoreInternal(source: ChannelVideoSource): Pair<List<StreamInfoItem>, ChannelVideoSource?> {

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -67,6 +68,7 @@ import kotlinx.coroutines.launch
 internal fun TvChildHomeScreen(
     profile: ChildProfile,
     state: TvChildHomeState,
+    listState: LazyListState,
     railVisible: Boolean,
     initialFocusRequester: FocusRequester?,
     onOpenRail: () -> Unit,
@@ -111,8 +113,10 @@ internal fun TvChildHomeScreen(
         channelShelves.isNotEmpty() ||
         discoverVideos.isNotEmpty()
 
-    LaunchedEffect(hasAnyContent, railVisible) {
-        if (!initialFocusApplied && initialFocusRequester != null && !railVisible && hasAnyContent) {
+    LaunchedEffect(hasAnyContent, railVisible, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) {
+        if (!initialFocusApplied && initialFocusRequester != null && !railVisible && hasAnyContent &&
+            listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+        ) {
             withFrameNanos { }
             val result = runCatching { initialFocusRequester.requestFocus() }
             if (result.isSuccess) {
@@ -147,6 +151,7 @@ internal fun TvChildHomeScreen(
         else -> {
             HomeRows(
                 profile = profile,
+                listState = listState,
                 avatarPreset = avatar,
                 continueWatching = continueWatching,
                 channels = channels,
@@ -173,6 +178,7 @@ internal fun TvChildHomeScreen(
 @Composable
 private fun HomeRows(
     profile: ChildProfile,
+    listState: LazyListState,
     avatarPreset: TvAvatarPreset?,
     continueWatching: List<TvVideoItem>,
     channels: List<FeedChannel>,
@@ -193,6 +199,7 @@ private fun HomeRows(
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

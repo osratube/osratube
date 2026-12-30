@@ -8,7 +8,7 @@ class RateLimitException(
     message: String = "Rate limited",
     val retryAfterMs: Long? = null,
     cause: Throwable? = null
-) : Exception(message, cause)
+) : PlatformIoException(message, cause)
 
 /**
  * Thrown when a persisted page token cannot be parsed or was rejected by the source.

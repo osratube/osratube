@@ -117,6 +117,52 @@ interface VideoLibraryDao {
         FROM channel_videos cv
         WHERE cv.channelKey = :channelKey
           AND cv.deletedAt IS NULL
+          AND EXISTS (
+              SELECT 1 FROM allowed_channels ac
+              WHERE ac.profileId = :profileId
+                AND ac.channelKey = cv.channelKey
+                AND ac.channelKey != ''
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM blocked_videos bv
+              WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId
+          )
+        ORDER BY cv.publishedAtEpochMs DESC, cv.cachedAt DESC, cv.videoId DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getFeedCandidatesForChannel(
+        profileId: String,
+        channelKey: String,
+        limit: Int
+    ): List<FeedCardItem>
+
+    /**
+     * Per-channel top-N candidates inside one transaction, then interleaved by callers.
+     * Avoids global top-40 being dominated by a single channel. No window functions used.
+     */
+    @Transaction
+    suspend fun getDiverseFeedCandidates(
+        profileId: String,
+        channelKeys: List<String>,
+        perChannelLimit: Int = 8
+    ): List<FeedCardItem> {
+        val out = mutableListOf<FeedCardItem>()
+        for (key in channelKeys.distinct()) {
+            if (key.isBlank()) continue
+            out += getFeedCandidatesForChannel(profileId, key, perChannelLimit)
+        }
+        return out.distinctBy { "${it.channelKey}:${it.videoId}" }
+    }
+
+    @Query(
+        """
+        SELECT cv.videoId, cv.channelKey, cv.videoUrl, cv.title, cv.channelName, cv.channelUrl,
+               cv.thumbnailUrl, cv.durationSeconds, cv.publishedAtEpochMs, cv.cachedAt,
+               cv.uploadDateText, cv.viewCount
+        FROM channel_videos cv
+        WHERE cv.channelKey = :channelKey
+          AND cv.deletedAt IS NULL
           AND NOT EXISTS (
               SELECT 1 FROM blocked_videos bv
               WHERE bv.profileId = :profileId AND bv.videoId = cv.videoId

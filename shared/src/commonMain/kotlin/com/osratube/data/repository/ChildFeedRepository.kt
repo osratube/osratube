@@ -81,12 +81,10 @@ class RoomChildFeedStore(
     override suspend fun loadHomeSnapshot(profileId: String): ChildHomeSnapshot {
         val channels = getChannels(profileId)
         val continueWatching = watchHistoryDao?.getContinueWatching(profileId, limit = 10).orEmpty()
-        val firstBatchCandidates = videoLibraryDao.getFeedCandidates(
+        val firstBatchCandidates = videoLibraryDao.getDiverseFeedCandidates(
             profileId = profileId,
-            cursorPublishedAt = null,
-            cursorCachedAt = null,
-            cursorVideoId = null,
-            limit = 40
+            channelKeys = channels.map { it.channelKey },
+            perChannelLimit = 8
         )
         val newVideosPage = FeedInterleaver.interleave(firstBatchCandidates, targetCount = 20, maxPerChannel = 2)
         val channelShelves = channels.take(2).mapNotNull { channel ->

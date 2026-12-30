@@ -5,19 +5,28 @@ import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.manager.OnboardingManager
-import com.osratube.extractor.NewPipeVideoExtractor
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+
+data class TvCreatedProfile(
+    val profileId: String,
+    val channels: List<AllowedChannel>
+)
 
 class TvSetupRepository(
     private val channelDao: ChannelDao,
     private val onboardingManager: OnboardingManager,
 ) {
 
+    /**
+     * Creates the profile and inserts the selected preset channels immediately without
+     * blocking on per-channel network resolution; the indexing engine resolves and caches
+     * channel metadata/videos in the background.
+     */
     suspend fun createProfile(
         draft: TvChildDraft,
         presets: List<TvPresetChannel>,
-    ): Result<Unit> {
+    ): Result<TvCreatedProfile> {
         return try {
             require(draft.name.isNotBlank()) { "Child name must not be blank" }
 
@@ -36,44 +45,28 @@ class TvSetupRepository(
             )
             channelDao.insertProfile(profile)
 
+            val insertedChannels = mutableListOf<AllowedChannel>()
             presets.forEach { preset ->
-                val info = try {
-                    NewPipeVideoExtractor.resolveChannel(preset.url)
-                } catch (error: Throwable) {
-                    if (error is CancellationException) throw error
-                    null
-                }
-
-                val channelUrl = info?.channelUrl?.takeIf { it.isNotBlank() } ?: preset.url
-                val channelName = info?.channelName?.takeIf { it.isNotBlank() } ?: preset.name
-                val channelKey = if (info == null) {
-                    resolveChannelKey(channelUrl = channelUrl)
-                } else {
-                    resolveChannelKey(
-                        channelKey = info.channelKey,
-                        channelId = info.channelKey,
-                        channelUrl = channelUrl,
-                    )
-                }.ifBlank { channelUrl }
-
+                val channelUrl = preset.url
+                val channelKey = resolveChannelKey(channelUrl = channelUrl).ifBlank { channelUrl }
+                val channel = AllowedChannel(
+                    profileId = profile.id,
+                    channelId = channelKey,
+                    channelName = preset.name,
+                    channelUrl = channelUrl,
+                    thumbnailUrl = "",
+                    channelKey = channelKey,
+                )
                 try {
-                    channelDao.insertChannel(
-                        AllowedChannel(
-                            profileId = profile.id,
-                            channelId = info?.channelKey?.takeIf { it.isNotBlank() } ?: channelName,
-                            channelName = channelName,
-                            channelUrl = channelUrl,
-                            thumbnailUrl = info?.avatarUrl.orEmpty(),
-                            channelKey = channelKey,
-                        )
-                    )
+                    channelDao.insertChannel(channel)
+                    insertedChannels += channel
                 } catch (error: Throwable) {
                     if (error is CancellationException) throw error
                 }
             }
 
             onboardingManager.setCompleted(true)
-            Result.success(Unit)
+            Result.success(TvCreatedProfile(profile.id, insertedChannels))
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
             Result.failure(error)

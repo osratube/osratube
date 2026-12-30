@@ -123,9 +123,9 @@ fun TvApp(services: TvServices) {
                 TvOnboardingFlow(
                     services = services,
                     setupRepository = setupRepository,
-                    onFinished = {
+                    onFinished = { profileId ->
                         onboardingComplete = services.onboardingManager.isCompleted()
-                        activeProfileId = null
+                        activeProfileId = profileId
                     },
                 )
             }

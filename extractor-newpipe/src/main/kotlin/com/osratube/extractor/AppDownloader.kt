@@ -57,15 +57,21 @@ class AppDownloader private constructor(builder: OkHttpClient.Builder) : Downloa
             .header("User-Agent", USER_AGENT)
             .get()
             .build()
-        val response = client.newCall(request).execute()
-        throwIfRateLimited(response.code, response.header("Retry-After"))
-        if (!response.isSuccessful) {
-            val code = response.code
-            val message = response.message
-            response.close()
-            throw IOException("HTTP $code: $message")
+        val call = client.newCall(request)
+        NetworkCallCancellation.register(call)
+        try {
+            val response = call.execute()
+            throwIfRateLimited(response.code, response.header("Retry-After"))
+            if (!response.isSuccessful) {
+                val code = response.code
+                val message = response.message
+                response.close()
+                throw IOException("HTTP $code: $message")
+            }
+            return response.use { it.body?.string().orEmpty() }
+        } finally {
+            NetworkCallCancellation.unregister(call)
         }
-        return response.use { it.body?.string().orEmpty() }
     }
 
     private fun throwIfRateLimited(code: Int, retryAfterHeader: String? = null) {
@@ -100,16 +106,22 @@ class AppDownloader private constructor(builder: OkHttpClient.Builder) : Downloa
             }
             .build()
 
-        val okHttpResponse = client.newCall(okHttpRequest).execute()
-        throwIfRateLimited(okHttpResponse.code, okHttpResponse.header("Retry-After"))
-        val responseBody = okHttpResponse.body?.string()
+        val call = client.newCall(okHttpRequest)
+        NetworkCallCancellation.register(call)
+        try {
+            val okHttpResponse = call.execute()
+            throwIfRateLimited(okHttpResponse.code, okHttpResponse.header("Retry-After"))
+            val responseBody = okHttpResponse.body?.string()
 
-        return Response(
-            okHttpResponse.code,
-            okHttpResponse.message,
-            okHttpResponse.headers.toMultimap(),
-            responseBody,
-            okHttpResponse.request.url.toString()
-        )
+            return Response(
+                okHttpResponse.code,
+                okHttpResponse.message,
+                okHttpResponse.headers.toMultimap(),
+                responseBody,
+                okHttpResponse.request.url.toString()
+            )
+        } finally {
+            NetworkCallCancellation.unregister(call)
+        }
     }
 }
