@@ -52,6 +52,11 @@ class SuggestionRepository(
         val channelByNormalizedUrl = allowedChannels.associate { channel ->
             normalizeChannelUrl(channel.channelUrl) to channel.channelKey
         }
+        val resolvedCurrentChannelKey = resolveCurrentChannelKey(
+            rawChannel = currentChannelKey,
+            allowedKeys = allowedKeys,
+            channelByNormalizedUrl = channelByNormalizedUrl
+        ) ?: currentChannelKey
         val historyRows = watchHistoryDao.getRecentForProfile(profileId, HISTORY_LIMIT)
         val resolvedHistoryKeys = historyRows.map { row ->
             resolveHistoryChannelKey(
@@ -121,7 +126,7 @@ class SuggestionRepository(
             SuggestionRequest(
                 profileId = profileId,
                 currentVideoId = currentVideoId,
-                currentChannelKey = currentChannelKey,
+                currentChannelKey = resolvedCurrentChannelKey,
                 currentTitle = currentTitle,
                 currentDurationSeconds = currentDurationSeconds,
                 currentPublishedAtEpochMs = currentPublishedAtEpochMs,
@@ -185,6 +190,12 @@ class SuggestionRepository(
     }
 
     private fun resolveHistoryChannelKey(
+        rawChannel: String,
+        allowedKeys: Set<String>,
+        channelByNormalizedUrl: Map<String, String>
+    ): String? = resolveCurrentChannelKey(rawChannel, allowedKeys, channelByNormalizedUrl)
+
+    private fun resolveCurrentChannelKey(
         rawChannel: String,
         allowedKeys: Set<String>,
         channelByNormalizedUrl: Map<String, String>

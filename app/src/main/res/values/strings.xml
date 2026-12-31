@@ -37,6 +37,10 @@
     <string name="quality_auto">Auto</string>
     <string name="quality_auto_only">Only auto quality available for this video</string>
     <string name="loop_video">Loop video</string>
+    <string name="player_repeat">Repeat</string>
+    <string name="player_repeat_on">Repeat: On</string>
+    <string name="player_repeat_off">Repeat: Off</string>
+    <string name="player_repeat_next">Repeat: Next suggestion</string>
     <string name="player_settings_title">Player settings</string>
     <string name="playback_speed_title">Playback speed</string>
     <string name="audio_track_title">Audio track</string>

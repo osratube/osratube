@@ -37,6 +37,10 @@
     <string name="quality_auto">تلقائي</string>
     <string name="quality_auto_only">جودة تلقائية فقط متاحة لهذا الفيديو</string>
     <string name="loop_video">تكرار الفيديو</string>
+    <string name="player_repeat">التكرار</string>
+    <string name="player_repeat_on">التكرار: مفعل</string>
+    <string name="player_repeat_off">التكرار: معطل</string>
+    <string name="player_repeat_next">التكرار: الانتقال للتالي</string>
     <string name="player_settings_title">إعدادات المشغل</string>
     <string name="playback_speed_title">سرعة التشغيل</string>
     <string name="audio_track_title">مسار الصوت</string>

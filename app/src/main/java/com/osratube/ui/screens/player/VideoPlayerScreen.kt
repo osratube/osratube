@@ -79,6 +79,7 @@ import com.osratube.core.model.QualityTrack
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.player.PlaybackQualityPolicy
 import com.osratube.core.player.PlayerCodecSupport
+import com.osratube.core.suggestions.SuggestedVideo
 import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.resolveChannelKey
 import com.osratube.core.util.findActivity
@@ -90,6 +91,7 @@ import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.repository.PlaybackActivityTracker
+import com.osratube.data.repository.SuggestionRepository
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.extractor.AppDownloader
 import com.osratube.extractor.NewPipeVideoExtractor
@@ -99,6 +101,7 @@ import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.screens.parent.childdetails.components.ChannelAvatar
 import com.osratube.ui.screens.parent.childdetails.components.formatCompactCount
 import com.osratube.ui.theme.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -112,6 +115,39 @@ private data class SuggestedVideoUi(
     val channelUrl: String,
     val channelAvatarUrl: String
 )
+
+private fun SuggestedVideo.toSuggestedVideoUi(fallbackAvatarUrl: String): SuggestedVideoUi {
+    val videoCandidate = this.candidate
+    val item = StreamInfoItem(
+        org.schabi.newpipe.extractor.ServiceList.YouTube.serviceId,
+        "https://www.youtube.com/watch?v=${videoCandidate.videoId}",
+        videoCandidate.title,
+        org.schabi.newpipe.extractor.stream.StreamType.VIDEO_STREAM
+    ).apply {
+        duration = videoCandidate.durationSeconds
+        uploaderName = videoCandidate.channelName
+        uploaderUrl = videoCandidate.channelUrl
+        viewCount = videoCandidate.viewCount
+        textualUploadDate = videoCandidate.uploadDateText
+        thumbnails = if (videoCandidate.thumbnailUrl.isNotBlank()) {
+            listOf(
+                org.schabi.newpipe.extractor.Image(
+                    videoCandidate.thumbnailUrl,
+                    0,
+                    0,
+                    org.schabi.newpipe.extractor.Image.ResolutionLevel.UNKNOWN
+                )
+            )
+        } else {
+            emptyList()
+        }
+    }
+    return SuggestedVideoUi(
+        video = item,
+        channelUrl = videoCandidate.channelUrl,
+        channelAvatarUrl = videoCandidate.channelAvatarUrl.ifBlank { fallbackAvatarUrl }
+    )
+}
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -142,6 +178,13 @@ fun VideoPlayerScreen(
     val database = remember(context) { AppDatabase.getDatabase(context) }
     val videoLibraryDao = remember(database) { database.videoLibraryDao() }
     val watchHistoryDao = remember(database) { database.watchHistoryDao() }
+    val suggestionRepository = remember(database) {
+        SuggestionRepository(
+            channelDao = database.channelDao(),
+            videoLibraryDao = videoLibraryDao,
+            watchHistoryDao = watchHistoryDao
+        )
+    }
     val settingsStore = remember(context) {
         SharedPreferencesKeyValueStore(context.applicationContext, "osratube_settings")
     }
@@ -161,7 +204,7 @@ fun VideoPlayerScreen(
     var showQualitySheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var playbackSpeed by rememberSaveable { mutableStateOf(1f) }
-    var isLooping by rememberSaveable { mutableStateOf(false) }
+    var repeatMode by rememberSaveable { mutableStateOf(PhoneRepeatMode.Next) }
     var sleepTimerMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
     var sleepTimerEndAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var sleepTimerNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -207,6 +250,8 @@ fun VideoPlayerScreen(
     var suggestionsHeader by remember(video.url) { mutableStateOf<ChannelHeaderUi?>(null) }
     var suggestedChannelUrl by remember(video.url) { mutableStateOf(channelUrl) }
     var suggestedChannelAvatarUrl by remember(video.url) { mutableStateOf("") }
+    var bestAutoplaySuggestion by remember(video.url) { mutableStateOf<SuggestedVideoUi?>(null) }
+    val sessionPlayedVideoIds = remember(activeProfile?.id) { mutableSetOf<String>() }
     var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
     var suggestionsLoadMoreError by remember { mutableStateOf(false) }
     var selectedContentTab by rememberSaveable {
@@ -233,7 +278,7 @@ fun VideoPlayerScreen(
     var showDescription by remember(video.url) { mutableStateOf(false) }
     var initialSeekPosition by remember(video.url) { mutableStateOf(initialPositionMs) }
     val hasNextPlaylistVideo = playlistVideos.isNotEmpty() && playlistIndex in 0 until playlistVideos.lastIndex
-    val showReplay = isEnded && !hasNextPlaylistVideo
+    val showReplay = isEnded && (repeatMode == PhoneRepeatMode.Off || !hasNextPlaylistVideo)
     val isPlaybackActive = isPlayerActive &&
         isPlaying &&
         !isLoading &&
@@ -281,14 +326,27 @@ fun VideoPlayerScreen(
     val currentIsPlayerActive by rememberUpdatedState(isPlayerActive)
     val currentIsCastAllowed by rememberUpdatedState(isCastAllowed)
     val currentIsCasting by rememberUpdatedState(isCasting)
-    val currentIsLooping by rememberUpdatedState(isLooping)
+    val currentRepeatMode by rememberUpdatedState(repeatMode)
     val currentOnPlaybackPositionChanged by rememberUpdatedState(onPlaybackPositionChanged)
     val currentOnPlaylistAdvance by rememberUpdatedState(onPlaylistAdvance)
+    val currentAutoplayNext by rememberUpdatedState(bestAutoplaySuggestion)
+    val currentOnSelectSuggestedVideo by rememberUpdatedState(onSelectSuggestedVideo)
     val currentDisplayTitle by rememberUpdatedState(displayTitle)
     val currentVideo by rememberUpdatedState(video)
     var endedVideoUrl by remember { mutableStateOf<String?>(null) }
     var onPlayerErrorCallback by remember { mutableStateOf<(PlaybackException) -> Unit>({}) }
     val currentOnPlayerError by rememberUpdatedState(onPlayerErrorCallback)
+
+    fun advanceToNextOnEnded() {
+        val playlistAdvance = currentOnPlaylistAdvance
+        if (playlistAdvance != null) {
+            playlistAdvance()
+        } else {
+            currentAutoplayNext?.let { suggested ->
+                currentOnSelectSuggestedVideo(suggested.video, suggested.channelUrl)
+            }
+        }
+    }
 
     fun userAgentForStream(url: String): String {
         return when {
@@ -301,26 +359,38 @@ fun VideoPlayerScreen(
     }
 
     val exoPlayer = remember(context, qualityCapHeight) {
-        ExoPlayer.Builder(context)
+        val player = ExoPlayer.Builder(context)
             .setLoadControl(createPlayerLoadControl())
             .build()
-            .apply {
-                if (qualityCapHeight != null) {
-                    trackSelectionParameters = trackSelectionParameters.buildUpon()
-                        .setMaxVideoSize(Int.MAX_VALUE, qualityCapHeight)
-                        .build()
-                }
-                addAnalyticsListener(diagnostics.analyticsListener)
-                addListener(object : Player.Listener {
+        if (qualityCapHeight != null) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, qualityCapHeight)
+                .build()
+        }
+        player.addAnalyticsListener(diagnostics.analyticsListener)
+        player.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     if (isCasting) return
                     isBuffering = (playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_ENDED) {
                         isEnded = true
-                        val url = currentVideoUrl
-                        if (!currentIsLooping && endedVideoUrl != url) {
-                            endedVideoUrl = url
-                            currentOnPlaylistAdvance?.invoke()
+                        when (currentRepeatMode) {
+                            PhoneRepeatMode.One -> {
+                                isEnded = false
+                                endedVideoUrl = null
+                                player.seekTo(0L)
+                                player.play()
+                            }
+                            PhoneRepeatMode.Next -> {
+                                val url = currentVideoUrl
+                                if (endedVideoUrl != url) {
+                                    endedVideoUrl = url
+                                    advanceToNextOnEnded()
+                                }
+                            }
+                            PhoneRepeatMode.Off -> {
+                                endedVideoUrl = null
+                            }
                         }
                     } else if (playbackState == Player.STATE_READY ||
                         playbackState == Player.STATE_BUFFERING
@@ -340,7 +410,7 @@ fun VideoPlayerScreen(
                     }
                 }
             })
-        }
+        player
     }
 
     val remoteCastPlayer = remember(context) {
@@ -394,10 +464,24 @@ fun VideoPlayerScreen(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     isEnded = true
-                    val url = currentVideoUrl
-                    if (endedVideoUrl != url) {
-                        endedVideoUrl = url
-                        currentOnPlaylistAdvance?.invoke()
+                    when (currentRepeatMode) {
+                        PhoneRepeatMode.One -> {
+                            isEnded = false
+                            endedVideoUrl = null
+                            remoteCastPlayer.seekTo(0L)
+                            remoteCastPlayer.play()
+                        }
+                        PhoneRepeatMode.Next -> {
+                            val url = currentVideoUrl
+                            if (endedVideoUrl != url) {
+                                endedVideoUrl = url
+                                advanceToNextOnEnded()
+                            }
+                        }
+                        PhoneRepeatMode.Off -> {
+                            endedVideoUrl = null
+                            remoteCastPlayer.pause()
+                        }
                     }
                 } else if (playbackState == Player.STATE_READY ||
                     playbackState == Player.STATE_BUFFERING
@@ -732,9 +816,9 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(isLooping) {
+    LaunchedEffect(repeatMode) {
         if (!isCasting) {
-            exoPlayer.repeatMode = if (isLooping) {
+            exoPlayer.repeatMode = if (repeatMode == PhoneRepeatMode.One) {
                 Player.REPEAT_MODE_ONE
             } else {
                 Player.REPEAT_MODE_OFF
@@ -1072,15 +1156,19 @@ fun VideoPlayerScreen(
         }
     }
 
-    fun toggleLoop() {
-        val enabling = !isLooping
-        isLooping = enabling
-        if (enabling && isEnded) {
-            endedVideoUrl = null
-            isEnded = false
-            exoPlayer.seekTo(0L)
-            exoPlayer.play()
+    fun toggleRepeat() {
+        val nextMode = when (repeatMode) {
+            PhoneRepeatMode.Off -> PhoneRepeatMode.One
+            PhoneRepeatMode.One -> PhoneRepeatMode.Next
+            PhoneRepeatMode.Next -> PhoneRepeatMode.Off
         }
+        repeatMode = nextMode
+        val messageRes = when (nextMode) {
+            PhoneRepeatMode.Off -> R.string.player_repeat_off
+            PhoneRepeatMode.One -> R.string.player_repeat_on
+            PhoneRepeatMode.Next -> R.string.player_repeat_next
+        }
+        Toast.makeText(context, context.getString(messageRes), Toast.LENGTH_SHORT).show()
     }
 
     fun selectQuality(track: QualityTrack) {
@@ -1213,8 +1301,72 @@ fun VideoPlayerScreen(
         }
 
         val previousCaptionLanguage = selectedCaptionLanguage
+        bestAutoplaySuggestion = null
+        if (videoId.isNotBlank()) {
+            sessionPlayedVideoIds.add(videoId)
+        }
+        val playedSnapshot = sessionPlayedVideoIds.toSet()
+        val currentChannelKey = resolveChannelKey("", "", channelUrl)
+            .ifBlank { channelUrl.ifBlank { video.uploaderUrl.orEmpty() } }
+        var engineSuggestionsUsed = false
+        val engineSuggestions = if (activeProfile != null) {
+            val result = withContext(Dispatchers.Default) {
+                val startedAt = SystemClock.elapsedRealtime()
+                try {
+                    val suggestionResult = suggestionRepository.suggest(
+                        profileId = activeProfile.id,
+                        currentVideoId = videoId,
+                        currentChannelKey = currentChannelKey,
+                        currentTitle = video.name,
+                        currentDurationSeconds = video.duration.coerceAtLeast(0L),
+                        currentPublishedAtEpochMs = -1L,
+                        sessionPlayedVideoIds = playedSnapshot,
+                        maxResults = 10
+                    )
+                    val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    val summary = suggestionResult.items.joinToString(" | ") { item ->
+                        val shortTitle = item.candidate.title
+                            .replace('\n', ' ')
+                            .replace('\r', ' ')
+                            .take(36)
+                        "${item.category.name} ${(item.score * 1000).toInt() / 1000.0} $shortTitle"
+                    }
+                    Log.d(
+                        "OsraSuggest",
+                        "ms=$elapsedMs count=${suggestionResult.items.size} " +
+                            "best=${suggestionResult.bestForAutoplay?.candidate?.videoId ?: "none"} :: $summary"
+                    )
+                    suggestionResult
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val elapsedMs = SystemClock.elapsedRealtime() - startedAt
+                    Log.w(
+                        "OsraSuggest",
+                        "ms=$elapsedMs failed error=${e::class.simpleName} fallback-to-legacy"
+                    )
+                    null
+                }
+            }
+            if (result != null && result.items.isNotEmpty()) {
+                engineSuggestionsUsed = true
+                bestAutoplaySuggestion = result.bestForAutoplay
+                    ?.toSuggestedVideoUi(currentChannelAvatarUrl)
+                result.items.map { it.toSuggestedVideoUi(currentChannelAvatarUrl) }
+            } else {
+                emptyList()
+            }
+        } else {
+            emptyList()
+        }
+        if (engineSuggestionsUsed) {
+            dynamicSuggestedVideos = engineSuggestions
+            suggestionsSource = null
+            suggestionsHeader = null
+            isSuggestionsLoading = false
+        }
 
-        val cachedChildSuggestions = if (activeProfile != null) {
+        val cachedChildSuggestions = if (activeProfile != null && !engineSuggestionsUsed) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val channelKey = resolveChannelKey("", "", channelUrl)
@@ -1266,6 +1418,7 @@ fun VideoPlayerScreen(
             dynamicSuggestedVideos = cachedChildSuggestions
             isSuggestionsLoading = false
         }
+        val useEngineSuggestions = engineSuggestionsUsed
 
         withContext(Dispatchers.IO) {
             if (sponsorBlockManager.isEnabled) {
@@ -1353,8 +1506,10 @@ fun VideoPlayerScreen(
                                     avatar
                                 )
                             }
+                    } else if (useEngineSuggestions) {
+                        emptyList()
                     } else {
-                        // وضع الطفل: جلب الفيديوهات المعتمدة من قناة الفيديو
+                        // وضع الطفل: fallback القديم عند فشل/فراغ محرك الاقتراحات
                         val safeChannelUrl = details.uploaderUrl ?: channelUrl
                         val page = NewPipeVideoExtractor.fetchChannel(
                             safeChannelUrl,
@@ -1656,8 +1811,8 @@ fun VideoPlayerScreen(
                         onBack = { isFullscreen = false },
                         qualityLabel = if (isCasting) null else currentQuality?.label,
                         onQuality = { showQualitySheet = true },
-                        isLooping = isLooping && !isCasting,
-                        onToggleLoop = { toggleLoop() },
+                        repeatMode = repeatMode,
+                        onToggleRepeat = { toggleRepeat() },
                         onSettings = { showSettingsSheet = true },
                         onTogglePlayback = { togglePlayback() },
                         onSeekBackward = { seekBy(-10_000) },
@@ -1782,8 +1937,8 @@ fun VideoPlayerScreen(
                             onBack = onClose,
                             qualityLabel = if (isCasting) null else currentQuality?.label,
                             onQuality = { showQualitySheet = true },
-                            isLooping = isLooping && !isCasting,
-                            onToggleLoop = { toggleLoop() },
+                            repeatMode = repeatMode,
+                            onToggleRepeat = { toggleRepeat() },
                             onSettings = { showSettingsSheet = true },
                             onTogglePlayback = { togglePlayback() },
                             onSeekBackward = { seekBy(-10_000) },
