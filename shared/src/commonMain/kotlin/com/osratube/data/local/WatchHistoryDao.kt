@@ -31,6 +31,16 @@ interface WatchHistoryDao {
     @Query("SELECT * FROM watch_history WHERE profileId = :profileId AND videoId = :videoId LIMIT 1")
     suspend fun getEntry(profileId: String, videoId: String): WatchHistory?
 
+    @Query(
+        """
+        SELECT * FROM watch_history
+        WHERE profileId = :profileId
+        ORDER BY lastWatchedAt DESC
+        LIMIT :limit
+        """
+    )
+    suspend fun getRecentForProfile(profileId: String, limit: Int = 200): List<WatchHistory>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(history: WatchHistory)
 
