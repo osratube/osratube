@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.net.Uri
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
@@ -77,11 +78,13 @@ import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
 import com.osratube.core.player.PlaybackQualityPolicy
+import com.osratube.core.suggestions.SuggestedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.PlaybackActivityTracker
+import com.osratube.data.repository.SuggestionRepository
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
@@ -99,6 +102,7 @@ import com.osratube.tv.ui.theme.TvSurface
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -121,6 +125,24 @@ private fun extractVideoId(url: String): String {
         url.contains("/shorts/") -> url.substringAfter("/shorts/").substringBefore("?")
         else -> url
     }
+}
+
+private fun SuggestedVideo.toTvVideoItem(): TvVideoItem {
+    val candidate = this.candidate
+    return TvVideoItem(
+        videoId = candidate.videoId,
+        videoUrl = "https://www.youtube.com/watch?v=${candidate.videoId}",
+        title = candidate.title,
+        channelName = candidate.channelName,
+        channelUrl = candidate.channelUrl,
+        channelKey = candidate.channelKey,
+        channelAvatarUrl = candidate.channelAvatarUrl,
+        thumbnailUrl = candidate.thumbnailUrl,
+        durationSeconds = candidate.durationSeconds,
+        uploadDateText = candidate.uploadDateText,
+        viewCount = candidate.viewCount,
+        publishedAtEpochMs = candidate.publishedAtEpochMs,
+    )
 }
 
 private fun streamDataSourceFactory(url: String): DefaultHttpDataSource.Factory {
@@ -184,6 +206,13 @@ fun TvPlayerScreen(
     val currentVideoId by rememberUpdatedState(videoId)
     val currentVideoUrl by rememberUpdatedState(video.videoUrl)
     val videoLibraryDao = remember(services) { services.database.videoLibraryDao() }
+    val suggestionRepository = remember(services) {
+        SuggestionRepository(
+            channelDao = services.channelDao,
+            videoLibraryDao = videoLibraryDao,
+            watchHistoryDao = services.database.watchHistoryDao(),
+        )
+    }
     val channelRepository = remember(services) {
         ChannelScreenRepository(
             channelDao = services.channelDao,
@@ -250,6 +279,7 @@ fun TvPlayerScreen(
     var suggestionsHeader by remember { mutableStateOf<ChannelHeaderUi?>(null) }
     var suggestionsPageToken by remember { mutableStateOf<PageToken?>(null) }
     var isLoadingMoreSuggestions by remember { mutableStateOf(false) }
+    var bestAutoplaySuggestion by remember { mutableStateOf<TvVideoItem?>(null) }
 
     // Session navigation history / visited videos to avoid A ↔ B ping-pong
     var sessionHistory by remember { mutableStateOf<List<TvVideoItem>>(emptyList()) }
@@ -273,9 +303,13 @@ fun TvPlayerScreen(
     } else {
         null
     }
-    val nextSuggestion = suggestions.firstOrNull { candidate ->
-        candidate.videoId != video.videoId && candidate.videoId !in visitedVideoIds
-    }
+    val nextSuggestion = bestAutoplaySuggestion
+        ?.takeIf { candidate ->
+            candidate.videoId != video.videoId && candidate.videoId !in visitedVideoIds
+        }
+        ?: suggestions.firstOrNull { candidate ->
+            candidate.videoId != video.videoId && candidate.videoId !in visitedVideoIds
+        }
     val nextTargetVideo = if (isParentMode) null else playlistNextVideo ?: nextSuggestion
     val previousTargetVideo = if (isParentMode) {
         null
@@ -452,7 +486,8 @@ fun TvPlayerScreen(
         exoPlayer.pause()
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
-        visitedVideoIds = visitedVideoIds + video.videoId
+        val playedSnapshot = visitedVideoIds + video.videoId
+        visitedVideoIds = playedSnapshot
         selectedCaptionTrack = null
         selectedAudioTrack = null
         usingHls = false
@@ -461,6 +496,56 @@ fun TvPlayerScreen(
         suggestionsHeader = null
         suggestionsPageToken = null
         isLoadingMoreSuggestions = false
+        bestAutoplaySuggestion = null
+        var engineSuggestionsUsed = false
+        if (!isParentMode) {
+            val result = withContext(Dispatchers.Default) {
+                val startedAt = System.currentTimeMillis()
+                try {
+                    val suggestionResult = suggestionRepository.suggest(
+                        profileId = profile.id,
+                        currentVideoId = videoId,
+                        currentChannelKey = video.channelKey.ifBlank { video.channelUrl },
+                        currentTitle = video.title,
+                        currentDurationSeconds = video.durationSeconds.coerceAtLeast(0L),
+                        currentPublishedAtEpochMs = video.publishedAtEpochMs,
+                        sessionPlayedVideoIds = playedSnapshot,
+                        maxResults = 10
+                    )
+                    val elapsedMs = System.currentTimeMillis() - startedAt
+                    val summary = suggestionResult.items.joinToString(" | ") { item ->
+                        val shortTitle = item.candidate.title
+                            .replace('\n', ' ')
+                            .replace('\r', ' ')
+                            .take(36)
+                        "${item.category.name} ${(item.score * 1000).toInt() / 1000.0} $shortTitle"
+                    }
+                    Log.d(
+                        "OsraSuggest",
+                        "ms=$elapsedMs count=${suggestionResult.items.size} " +
+                            "best=${suggestionResult.bestForAutoplay?.candidate?.videoId ?: "none"} :: $summary"
+                    )
+                    suggestionResult
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val elapsedMs = System.currentTimeMillis() - startedAt
+                    Log.w(
+                        "OsraSuggest",
+                        "ms=$elapsedMs failed error=${e::class.simpleName} fallback-to-legacy"
+                    )
+                    null
+                }
+            }
+            if (result != null && result.items.isNotEmpty()) {
+                engineSuggestionsUsed = true
+                suggestions = result.items.map { it.toTvVideoItem() }
+                bestAutoplaySuggestion = result.bestForAutoplay?.toTvVideoItem()
+                suggestionsHeader = null
+                suggestionsPageToken = null
+            }
+        }
+        val useEngineSuggestions = engineSuggestionsUsed
 
         val fetchedDetails = withContext(Dispatchers.IO) {
             runCatching { NewPipeVideoExtractor.fetchVideoDetails(video.videoUrl) }.getOrNull()
@@ -529,42 +614,44 @@ fun TvPlayerScreen(
                 exoPlayer.play()
             }
 
-            // Load suggestions:
-            // 1. Initial cached suggestions from local DB (instant)
-            val channelDao = services.database.channelDao()
-            val cachedSuggestions = withContext(Dispatchers.IO) {
-                runCatching<List<TvVideoItem>> {
-                    videoLibraryDao.getVideos(video.channelKey)
-                        .filter { cv ->
-                            cv.videoId != videoId &&
-                                channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
-                        }
-                        .map { cv -> cv.toTvVideo(video.channelAvatarUrl) }
-                }.getOrElse { emptyList() }
-            }
-            if (cachedSuggestions.isNotEmpty()) {
-                suggestions = cachedSuggestions
-            }
+            if (!useEngineSuggestions) {
+                // Legacy fallback: cached same-channel suggestions + channel page.
+                // 1. Initial cached suggestions from local DB (instant)
+                val channelDao = services.database.channelDao()
+                val cachedSuggestions = withContext(Dispatchers.IO) {
+                    runCatching<List<TvVideoItem>> {
+                        videoLibraryDao.getVideos(video.channelKey)
+                            .filter { cv ->
+                                cv.videoId != videoId &&
+                                    channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                            }
+                            .map { cv -> cv.toTvVideo(video.channelAvatarUrl) }
+                    }.getOrElse { emptyList() }
+                }
+                if (cachedSuggestions.isNotEmpty()) {
+                    suggestions = cachedSuggestions
+                }
 
-            // 2. Fetch fresh channel page and pagination token from repository
-            val target = ChannelTarget(
-                channelUrl = video.channelKey.ifBlank { video.channelUrl },
-                channelName = video.channelName,
-                avatarUrl = video.channelAvatarUrl,
-            )
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val initialResult = channelRepository.fetchInitial(target = target, includePlaylists = false)
-                    suggestionsHeader = initialResult.header
-                    suggestionsPageToken = initialResult.source
-                    val freshVideos = initialResult.videos
-                        .filter { cv ->
-                            cv.videoId != videoId &&
-                                channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                // 2. Fetch fresh channel page and pagination token from repository
+                val target = ChannelTarget(
+                    channelUrl = video.channelKey.ifBlank { video.channelUrl },
+                    channelName = video.channelName,
+                    avatarUrl = video.channelAvatarUrl,
+                )
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val initialResult = channelRepository.fetchInitial(target = target, includePlaylists = false)
+                        suggestionsHeader = initialResult.header
+                        suggestionsPageToken = initialResult.source
+                        val freshVideos = initialResult.videos
+                            .filter { cv ->
+                                cv.videoId != videoId &&
+                                    channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                            }
+                            .map { cv -> cv.toTvVideo(initialResult.header) }
+                        if (freshVideos.isNotEmpty()) {
+                            suggestions = (suggestions + freshVideos).distinctBy { it.videoId }
                         }
-                        .map { cv -> cv.toTvVideo(initialResult.header) }
-                    if (freshVideos.isNotEmpty()) {
-                        suggestions = (suggestions + freshVideos).distinctBy { it.videoId }
                     }
                 }
             }
