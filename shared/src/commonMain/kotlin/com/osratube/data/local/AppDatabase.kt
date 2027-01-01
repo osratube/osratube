@@ -39,7 +39,7 @@ import com.osratube.data.entity.WatchHistory
         ChannelVideoFts::class,
         ChannelSyncLog::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = true
 )
 @ConstructedBy(AppDatabaseConstructor::class)
@@ -460,6 +460,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(connection: SQLiteConnection) {
+                connection.execSQL(
+                    "ALTER TABLE watch_history ADD COLUMN completedAtEpochMs INTEGER NOT NULL DEFAULT 0"
+                )
+                connection.execSQL(
+                    """
+                    UPDATE watch_history
+                    SET completedAtEpochMs = lastWatchedAt
+                    WHERE durationSeconds > 0
+                      AND lastPositionMs >= durationSeconds * 1000 - 5000
+                    """.trimIndent()
+                )
+            }
+        }
+
         internal val MIGRATIONS = arrayOf(
             MIGRATION_3_4,
             MIGRATION_4_5,
@@ -471,7 +487,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_10_11,
             MIGRATION_11_12,
             MIGRATION_12_13,
-            MIGRATION_13_14
+            MIGRATION_13_14,
+            MIGRATION_14_15
         )
     }
 }

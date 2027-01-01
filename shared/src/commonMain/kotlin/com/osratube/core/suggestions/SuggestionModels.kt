@@ -30,7 +30,8 @@ data class SuggestionHistoryItem(
     val channelUrl: String = "",
     val lastPositionMs: Long = 0L,
     val durationSeconds: Long = 0L,
-    val lastWatchedAt: Long = 0L
+    val lastWatchedAt: Long = 0L,
+    val completedAtEpochMs: Long = 0L
 )
 
 data class SuggestionRequest(

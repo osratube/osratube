@@ -118,7 +118,8 @@ class SuggestionRepository(
                 channelUrl = row.channelUrl,
                 lastPositionMs = row.lastPositionMs,
                 durationSeconds = row.durationSeconds,
-                lastWatchedAt = row.lastWatchedAt
+                lastWatchedAt = row.lastWatchedAt,
+                completedAtEpochMs = row.completedAtEpochMs
             )
         }
 

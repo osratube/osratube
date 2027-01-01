@@ -129,7 +129,12 @@ class SuggestionEngine(
             var recentlyFullyWatched = false
             val watchedPenalty = if (historyItem != null) {
                 val fullyWatched = isFullyWatched(historyItem)
-                val age = ageDays(request.nowMs, historyItem.lastWatchedAt)
+                val watchedAtMs = if (historyItem.completedAtEpochMs > 0L) {
+                    historyItem.completedAtEpochMs
+                } else {
+                    historyItem.lastWatchedAt
+                }
+                val age = ageDays(request.nowMs, watchedAtMs)
                 val decay = 0.5.pow(age / weights.recencyHalfLifeDays.coerceAtLeast(0.1))
                 if (fullyWatched && age <= weights.recencyHalfLifeDays * 2.0) {
                     recentlyFullyWatched = true
@@ -354,6 +359,7 @@ class SuggestionEngine(
     }
 
     private fun isFullyWatched(item: SuggestionHistoryItem): Boolean {
+        if (item.completedAtEpochMs > 0L) return true
         if (item.durationSeconds <= 0L) return false
         return item.lastPositionMs >= item.durationSeconds * 1000L - 5_000L
     }

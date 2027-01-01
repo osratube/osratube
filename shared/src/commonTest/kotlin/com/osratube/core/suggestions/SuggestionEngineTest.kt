@@ -420,4 +420,108 @@ class SuggestionEngineTest {
         assertFalse(query.contains("2"))
         assertFalse(query.contains("Episode"))
     }
+
+    @Test
+    fun completedMarkerWithZeroPositionMatchesNearEndPenaltyAndOrdering() {
+        val watched = candidate(
+            id = "watched",
+            channel = "UC_A",
+            title = "نفس العنوان",
+            duration = 120L
+        )
+        val fresh = candidate(
+            id = "fresh",
+            channel = "UC_B",
+            title = "نفس العنوان",
+            duration = 120L
+        )
+        val watchedAt = now - SuggestionRequest.MILLIS_PER_DAY
+        val candidates = listOf(watched, fresh)
+        val allowed = setOf(currentChannel, "UC_A", "UC_B")
+
+        val nearEndResult = engine.suggest(
+            request(
+                candidates = candidates,
+                allowed = allowed,
+                history = listOf(
+                    SuggestionHistoryItem(
+                        videoId = "watched",
+                        channelKey = "UC_A",
+                        lastPositionMs = 120_000L,
+                        durationSeconds = 120L,
+                        lastWatchedAt = watchedAt
+                    )
+                ),
+                title = "عنوان مختلف"
+            )
+        )
+        val completedResult = engine.suggest(
+            request(
+                candidates = candidates,
+                allowed = allowed,
+                history = listOf(
+                    SuggestionHistoryItem(
+                        videoId = "watched",
+                        channelKey = "UC_A",
+                        lastPositionMs = 0L,
+                        durationSeconds = 120L,
+                        lastWatchedAt = watchedAt,
+                        completedAtEpochMs = watchedAt
+                    )
+                ),
+                title = "عنوان مختلف"
+            )
+        )
+
+        val nearEndWatchedScore = nearEndResult.items.first { it.candidate.videoId == "watched" }.score
+        val completedWatchedScore = completedResult.items.first { it.candidate.videoId == "watched" }.score
+        assertEquals(nearEndWatchedScore, completedWatchedScore, 0.0)
+        assertNotEquals("watched", completedResult.bestForAutoplay?.candidate?.videoId)
+        assertEquals("fresh", completedResult.bestForAutoplay?.candidate?.videoId)
+        assertEquals(
+            nearEndResult.items.map { it.candidate.videoId },
+            completedResult.items.map { it.candidate.videoId }
+        )
+    }
+
+    @Test
+    fun recentlyFullyWatchedAgeUsesCompletedAtEpochMsWhenPresent() {
+        val watched = candidate(
+            id = "watched",
+            channel = "UC_A",
+            title = "نفس العنوان",
+            duration = 120L
+        )
+        val fresh = candidate(
+            id = "fresh",
+            channel = "UC_B",
+            title = "نفس العنوان",
+            duration = 120L
+        )
+        val allowed = setOf(currentChannel, "UC_A", "UC_B", "UC_HISTORY_ONLY")
+        fun scoreForCompletedAt(completedAt: Long): Double {
+            val result = engine.suggest(
+                request(
+                    candidates = listOf(watched, fresh),
+                    allowed = allowed,
+                    history = listOf(
+                        SuggestionHistoryItem(
+                            videoId = "watched",
+                            channelKey = "UC_HISTORY_ONLY",
+                            lastPositionMs = 0L,
+                            durationSeconds = 120L,
+                            lastWatchedAt = now,
+                            completedAtEpochMs = completedAt
+                        )
+                    ),
+                    title = "عنوان مختلف"
+                )
+            )
+            return result.items.first { it.candidate.videoId == "watched" }.score
+        }
+
+        val recentCompletionScore = scoreForCompletedAt(now - SuggestionRequest.MILLIS_PER_DAY)
+        val oldCompletionScore = scoreForCompletedAt(now - 60L * SuggestionRequest.MILLIS_PER_DAY)
+        assertTrue(recentCompletionScore < oldCompletionScore)
+    }
 }

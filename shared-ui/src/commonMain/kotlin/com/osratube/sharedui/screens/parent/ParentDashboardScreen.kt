@@ -1042,8 +1042,13 @@ private fun HistoryRow(
                 color = TextPrimary,
                 maxLines = 1
             )
+            val positionLabel = if (entry.completedAtEpochMs > 0L) {
+                stringResource(Res.string.history_completed)
+            } else {
+                formatPosition(entry.lastPositionMs)
+            }
             Text(
-                text = listOf(childName, formatPosition(entry.lastPositionMs))
+                text = listOf(childName, positionLabel)
                     .filter { it.isNotBlank() }
                     .joinToString(" · "),
                 fontSize = 11.sp,

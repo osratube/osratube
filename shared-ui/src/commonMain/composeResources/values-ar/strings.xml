@@ -185,4 +185,5 @@
     <string name="pin_mismatch">الرقمان غير متطابقين.</string>
     <string name="pin_length_error">أدخل 4 أرقام بالضبط.</string>
     <string name="btn_change">تغيير</string>
+    <string name="history_completed">مكتمل</string>
 </resources>

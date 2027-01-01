@@ -617,4 +617,63 @@ class MigrationTest {
             connection.close()
         }
     }
+
+    @Test
+    fun testMigration14To15AddsCompletionMarkerAndBackfillsFinishedRows() {
+        val driver = BundledSQLiteDriver()
+        val connection = driver.open(":memory:")
+        try {
+            connection.execSQL(
+                """
+                CREATE TABLE watch_history (
+                    videoId TEXT NOT NULL,
+                    profileId TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    channelName TEXT NOT NULL,
+                    channelUrl TEXT NOT NULL,
+                    thumbnailUrl TEXT NOT NULL,
+                    durationSeconds INTEGER NOT NULL,
+                    lastPositionMs INTEGER NOT NULL,
+                    lastWatchedAt INTEGER NOT NULL,
+                    PRIMARY KEY(profileId, videoId)
+                )
+                """.trimIndent()
+            )
+            connection.execSQL(
+                """
+                INSERT INTO watch_history (
+                    videoId, profileId, title, channelName, channelUrl, thumbnailUrl,
+                    durationSeconds, lastPositionMs, lastWatchedAt
+                ) VALUES
+                    ('finished', 'child-1', 'Finished', 'Channel', 'https://youtube.com/@c', '', 120, 118000, 555),
+                    ('in_progress', 'child-1', 'Progress', 'Channel', 'https://youtube.com/@c', '', 120, 40000, 666)
+                """.trimIndent()
+            )
+
+            val migration = AppDatabase.MIGRATIONS.first {
+                it.startVersion == 14 && it.endVersion == 15
+            }
+            migration.migrate(connection)
+
+            val stmt = connection.prepare(
+                "SELECT videoId, lastPositionMs, completedAtEpochMs " +
+                    "FROM watch_history ORDER BY videoId"
+            )
+            try {
+                assertTrue(stmt.step())
+                assertEquals("finished", stmt.getText(0))
+                assertEquals(118000L, stmt.getLong(1))
+                assertEquals(555L, stmt.getLong(2))
+
+                assertTrue(stmt.step())
+                assertEquals("in_progress", stmt.getText(0))
+                assertEquals(40000L, stmt.getLong(1))
+                assertEquals(0L, stmt.getLong(2))
+            } finally {
+                stmt.close()
+            }
+        } finally {
+            connection.close()
+        }
+    }
 }

@@ -185,4 +185,5 @@
     <string name="pin_mismatch">PINs do not match.</string>
     <string name="pin_length_error">Enter exactly 4 digits.</string>
     <string name="btn_change">Change</string>
+    <string name="history_completed">Completed</string>
 </resources>
