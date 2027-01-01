@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -34,8 +35,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -64,6 +65,7 @@ import com.osratube.ui.theme.PastelLavender
 import com.osratube.ui.theme.PastelMint
 import com.osratube.ui.theme.PastelYellow
 import com.osratube.ui.theme.TextMuted
+import com.osratube.ui.search.PhoneChildSearchState
 import com.osratube.ui.theme.TextPrimary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -87,32 +89,70 @@ fun ChildSearchScreen(
     channelDao: ChannelDao,
     videoLibraryDao: VideoLibraryDao,
     activeProfile: ChildProfile?,
+    searchState: PhoneChildSearchState,
     onVideoClick: (StreamInfoItem, String) -> Unit,
     onOpenChannel: (ChannelTarget) -> Unit
 ) {
     val profileId = activeProfile?.id ?: ""
-    val channels by channelDao.getChannelsForProfile(profileId).collectAsState(initial = emptyList())
-    val blockedIds by channelDao.getBlockedVideoIds(profileId).collectAsState(initial = emptyList())
+    val channelsState by channelDao.getChannelsForProfile(profileId).collectAsState(initial = null)
+    val blockedIdsState by channelDao.getBlockedVideoIds(profileId).collectAsState(initial = null)
+    val channels = channelsState.orEmpty()
+    val blockedIds = blockedIdsState.orEmpty()
     val localSearchEngine = remember(videoLibraryDao) { LocalSearchEngine(videoLibraryDao) }
     val scope = rememberCoroutineScope()
 
-    var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf<List<ChildSearchResultItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var isSearchingOnline by remember { mutableStateOf(false) }
-    var hasSearched by rememberSaveable { mutableStateOf(false) }
-    var onlineSearchPerformed by remember { mutableStateOf(false) }
-    var searchError by remember { mutableStateOf(false) }
+
+    val gridState = rememberLazyGridState(
+        initialFirstVisibleItemIndex = searchState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = searchState.scrollOffset,
+    )
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                searchState.scrollIndex = index
+                searchState.scrollOffset = offset
+            }
+    }
+
+    val visibleResults = if (channelsState != null && blockedIdsState != null) {
+        val blocked = blockedIdsState.orEmpty().toSet()
+        searchState.results.filter { item ->
+            item.videoId !in blocked && channels.any { channel ->
+                channel.matchesChannelUrl(item.channelUrl) ||
+                    channel.matchesChannelUrl(item.channelTarget.channelUrl)
+            }
+        }.take(com.osratube.ui.search.MAX_CHILD_SEARCH_RESULTS)
+    } else {
+        emptyList()
+    }
+
+    LaunchedEffect(channelsState, blockedIdsState) {
+        if (channelsState == null || blockedIdsState == null) return@LaunchedEffect
+        val filtered = searchState.results.filter { item ->
+            item.videoId !in blockedIds && channels.any { channel ->
+                channel.matchesChannelUrl(item.channelUrl) ||
+                    channel.matchesChannelUrl(item.channelTarget.channelUrl)
+            }
+        }.take(com.osratube.ui.search.MAX_CHILD_SEARCH_RESULTS)
+        if (filtered != searchState.results) {
+            searchState.replaceResults(filtered)
+        }
+    }
 
     val pastels = listOf(PastelYellow, PastelMint, PastelLavender)
 
     fun submitSearch() {
-        val query = searchQuery.trim()
-        if (query.isBlank() || isSearching || channels.isEmpty()) return
+        val query = searchState.query.trim()
+        if (query.isBlank() || isSearching || channelsState == null || channels.isEmpty()) return
         isSearching = true
-        hasSearched = true
-        searchError = false
-        onlineSearchPerformed = false
+        searchState.hasSearched = true
+        searchState.searchError = false
+        searchState.onlineSearchPerformed = false
+        searchState.scrollIndex = 0
+        searchState.scrollOffset = 0
+        scope.launch { runCatching { gridState.scrollToItem(0) } }
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -136,31 +176,25 @@ fun ChildSearchScreen(
                 }
 
                 withContext(Dispatchers.Main) {
-                    searchResults = items
+                    searchState.replaceResults(items)
                     isSearching = false
                 }
             } catch (e: Exception) {
                 Log.e("OsraTube", "Child local search failed", e)
                 withContext(Dispatchers.Main) {
-                    searchResults = emptyList()
-                    searchError = true
+                    searchState.replaceResults(emptyList())
+                    searchState.searchError = true
                     isSearching = false
                 }
             }
         }
     }
 
-    LaunchedEffect(hasSearched, channels.isNotEmpty()) {
-        if (hasSearched && searchResults.isEmpty() && !isSearching && searchQuery.isNotBlank() && channels.isNotEmpty()) {
-            submitSearch()
-        }
-    }
-
     fun searchOnline() {
-        val query = searchQuery.trim()
-        if (query.isBlank() || isSearchingOnline || channels.isEmpty()) return
+        val query = searchState.query.trim()
+        if (query.isBlank() || isSearchingOnline || channelsState == null || channels.isEmpty()) return
         isSearchingOnline = true
-        onlineSearchPerformed = true
+        searchState.onlineSearchPerformed = true
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -187,9 +221,9 @@ fun ChildSearchScreen(
                     }
 
                 withContext(Dispatchers.Main) {
-                    val currentIds = searchResults.map { it.videoId }.toSet()
+                    val currentIds = searchState.results.map { it.videoId }.toSet()
                     val newUnique = onlineMatches.filterNot { it.videoId in currentIds }
-                    searchResults = searchResults + newUnique
+                    searchState.replaceResults(searchState.results + newUnique)
                     isSearchingOnline = false
                 }
             } catch (e: Exception) {
@@ -231,6 +265,17 @@ fun ChildSearchScreen(
                 }
             }
 
+            channelsState == null || blockedIdsState == null -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = BlueButton)
+                }
+            }
+
             channels.isEmpty() -> {
                 Box(
                     modifier = Modifier
@@ -249,8 +294,8 @@ fun ChildSearchScreen(
 
             else -> {
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    value = searchState.query,
+                    onValueChange = { searchState.query = it },
                     placeholder = {
                         Text(
                             text = stringResource(id = R.string.search_prompt),
@@ -267,7 +312,7 @@ fun ChildSearchScreen(
                     trailingIcon = {
                         IconButton(
                             onClick = { submitSearch() },
-                            enabled = searchQuery.isNotBlank() && !isSearching
+                            enabled = searchState.query.isNotBlank() && !isSearching
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_search),
@@ -297,7 +342,7 @@ fun ChildSearchScreen(
                     when {
                         isSearching -> CircularProgressIndicator(color = BlueButton)
 
-                        searchError -> Column(
+                        searchState.searchError -> Column(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -314,7 +359,7 @@ fun ChildSearchScreen(
                             }
                         }
 
-                        !hasSearched -> Column(
+                        !searchState.hasSearched -> Column(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(
@@ -331,7 +376,7 @@ fun ChildSearchScreen(
                             )
                         }
 
-                        searchResults.isEmpty() -> Column(
+                        visibleResults.isEmpty() -> Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                             modifier = Modifier.padding(20.dp)
@@ -341,7 +386,7 @@ fun ChildSearchScreen(
                                 color = TextMuted,
                                 textAlign = TextAlign.Center
                             )
-                            if (!onlineSearchPerformed) {
+                            if (!searchState.onlineSearchPerformed) {
                                 Spacer(modifier = Modifier.height(16.dp))
                                 Button(
                                     onClick = { searchOnline() },
@@ -373,6 +418,7 @@ fun ChildSearchScreen(
                         else -> Column(modifier = Modifier.fillMaxSize()) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),
+                                state = gridState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .weight(1f),
@@ -380,7 +426,7 @@ fun ChildSearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                itemsIndexed(searchResults, key = { _, item -> item.videoId }) { index, item ->
+                                itemsIndexed(visibleResults, key = { _, item -> item.videoId }) { index, item ->
                                     ChildVideoGridCard(
                                         video = item.stream,
                                         bgColor = pastels[index % pastels.size],
@@ -390,7 +436,7 @@ fun ChildSearchScreen(
                                 }
                             }
 
-                            if (!onlineSearchPerformed) {
+                            if (!searchState.onlineSearchPerformed) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -436,6 +482,14 @@ fun ChildSearchScreen(
             }
         }
     }
+}
+
+private fun AllowedChannel.matchesChannelUrl(url: String): Boolean {
+    if (url.isBlank()) return false
+    val urlKey = canonicalChannelKeyFromUrl(url)
+    val allowedKey = channelKey.ifBlank { canonicalChannelKeyFromUrl(channelUrl).orEmpty() }
+    if (urlKey != null && allowedKey.isNotBlank() && urlKey == allowedKey) return true
+    return normalizeChannelUrl(url) == normalizeChannelUrl(channelUrl)
 }
 
 private fun AllowedChannel.matches(video: SearchVideo): Boolean {

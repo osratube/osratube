@@ -82,12 +82,14 @@ import com.osratube.core.player.PlayerCodecSupport
 import com.osratube.core.suggestions.SuggestedVideo
 import com.osratube.core.util.extractVideoId
 import com.osratube.core.util.resolveChannelKey
+import com.osratube.core.util.resolveResumePositionMs
 import com.osratube.core.util.findActivity
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.getDatabase
+import com.osratube.data.local.saveProgressPreservingCompletion
 import com.osratube.data.manager.SponsorBlockManager
 import com.osratube.data.manager.TimeLimitManager
 import com.osratube.data.repository.PlaybackActivityTracker
@@ -103,6 +105,10 @@ import com.osratube.ui.screens.parent.childdetails.components.formatCompactCount
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -208,7 +214,9 @@ fun VideoPlayerScreen(
     var sleepTimerMinutes by rememberSaveable { mutableStateOf<Int?>(null) }
     var sleepTimerEndAtMs by rememberSaveable { mutableStateOf<Long?>(null) }
     var sleepTimerNowMs by remember { mutableStateOf(System.currentTimeMillis()) }
-    val historyWriteState = remember(video.url, activeProfile?.id) { longArrayOf(0L) }
+    val historyWriterJobRef = remember { arrayOfNulls<Job>(1) }
+    var historyWriterEpoch by remember(video.url, activeProfile?.id) { mutableIntStateOf(0) }
+    var completionHandledUrl by remember(video.url) { mutableStateOf<String?>(null) }
     val watchTickState = remember(video.url, activeProfile?.id) { longArrayOf(0L) }
 
     var isPlaying by remember { mutableStateOf(true) }
@@ -348,6 +356,42 @@ fun VideoPlayerScreen(
         }
     }
 
+    fun triggerNaturalCompletion(endedUrl: String, restartWriterAfterCompletion: Boolean) {
+        if (completionHandledUrl == endedUrl) return
+        completionHandledUrl = endedUrl
+        val prof = activeProfile
+        val completedAtMs = System.currentTimeMillis()
+        val history = WatchHistory(
+            videoId = videoId,
+            profileId = prof?.id.orEmpty(),
+            title = video.name,
+            channelName = video.uploaderName.orEmpty(),
+            channelUrl = channelUrl,
+            thumbnailUrl = video.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
+            durationSeconds = video.duration,
+            lastPositionMs = 0L,
+            lastWatchedAt = completedAtMs,
+            completedAtEpochMs = completedAtMs,
+        )
+        val writer = historyWriterJobRef[0]
+        historyWriterJobRef[0] = null
+        scope.launch {
+            writer?.cancelAndJoin()
+            if (prof != null) {
+                withContext(Dispatchers.IO + NonCancellable) {
+                    watchHistoryDao.upsert(history)
+                }
+            }
+            if (restartWriterAfterCompletion) {
+                historyWriterEpoch += 1
+            }
+        }
+    }
+
+    val latestTriggerNaturalCompletion = rememberUpdatedState<(String, Boolean) -> Unit> { endedUrl, restart ->
+        triggerNaturalCompletion(endedUrl, restart)
+    }
+
     fun userAgentForStream(url: String): String {
         return when {
             url.contains("c=ANDROID") -> "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip"
@@ -374,6 +418,8 @@ fun VideoPlayerScreen(
                     isBuffering = (playbackState == Player.STATE_BUFFERING)
                     if (playbackState == Player.STATE_ENDED) {
                         isEnded = true
+                        val url = currentVideoUrl
+                        latestTriggerNaturalCompletion.value(url, currentRepeatMode == PhoneRepeatMode.One)
                         when (currentRepeatMode) {
                             PhoneRepeatMode.One -> {
                                 isEnded = false
@@ -382,7 +428,6 @@ fun VideoPlayerScreen(
                                 player.play()
                             }
                             PhoneRepeatMode.Next -> {
-                                val url = currentVideoUrl
                                 if (endedVideoUrl != url) {
                                     endedVideoUrl = url
                                     advanceToNextOnEnded()
@@ -396,6 +441,7 @@ fun VideoPlayerScreen(
                         playbackState == Player.STATE_BUFFERING
                     ) {
                         isEnded = false
+                        completionHandledUrl = null
                     }
                 }
                 override fun onIsPlayingChanged(playing: Boolean) {
@@ -421,7 +467,9 @@ fun VideoPlayerScreen(
         if (!isCasting && !isCastConnecting) return
         // Read position directly from remoteCastPlayer if it is in a valid state,
         // avoiding the 500ms polling lag from lastCastPositionMs.
-        val finalPosition = if (remoteCastPlayer.playbackState == Player.STATE_READY ||
+        val finalPosition = if (isEnded) {
+            0L
+        } else if (remoteCastPlayer.playbackState == Player.STATE_READY ||
                 remoteCastPlayer.playbackState == Player.STATE_BUFFERING) {
             remoteCastPlayer.currentPosition.coerceAtLeast(0L)
         } else {
@@ -464,6 +512,8 @@ fun VideoPlayerScreen(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     isEnded = true
+                    val url = currentVideoUrl
+                    latestTriggerNaturalCompletion.value(url, currentRepeatMode == PhoneRepeatMode.One)
                     when (currentRepeatMode) {
                         PhoneRepeatMode.One -> {
                             isEnded = false
@@ -472,7 +522,6 @@ fun VideoPlayerScreen(
                             remoteCastPlayer.play()
                         }
                         PhoneRepeatMode.Next -> {
-                            val url = currentVideoUrl
                             if (endedVideoUrl != url) {
                                 endedVideoUrl = url
                                 advanceToNextOnEnded()
@@ -487,6 +536,7 @@ fun VideoPlayerScreen(
                     playbackState == Player.STATE_BUFFERING
                 ) {
                     isEnded = false
+                    completionHandledUrl = null
                 }
             }
 
@@ -731,8 +781,49 @@ fun VideoPlayerScreen(
     fun activePlayer(): Player = if (isCasting) remoteCastPlayer else exoPlayer
 
     fun savePlaybackPosition() {
-        val position = if (isCasting) lastCastPositionMs else exoPlayer.currentPosition
+        val position = if (isEnded) {
+            0L
+        } else if (isCasting) {
+            lastCastPositionMs
+        } else {
+            exoPlayer.currentPosition
+        }
         currentOnPlaybackPositionChanged(video.url, position)
+    }
+
+    LaunchedEffect(video.url, isLoading, isPlayerActive, isCasting, activeProfile?.id, historyWriterEpoch) {
+        val prof = activeProfile ?: return@LaunchedEffect
+        if (isLoading || !isPlayerActive) return@LaunchedEffect
+        val writerJob = currentCoroutineContext()[Job]
+        historyWriterJobRef[0] = writerJob
+        try {
+            while (isActive) {
+                val player = activePlayer()
+                if (player.isPlaying) {
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    val now = System.currentTimeMillis()
+                    val history = WatchHistory(
+                        videoId = videoId,
+                        profileId = prof.id,
+                        title = video.name,
+                        channelName = video.uploaderName.orEmpty(),
+                        channelUrl = channelUrl,
+                        thumbnailUrl = video.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
+                        durationSeconds = video.duration,
+                        lastPositionMs = position,
+                        lastWatchedAt = now,
+                    )
+                    withContext(Dispatchers.IO) {
+                        watchHistoryDao.saveProgressPreservingCompletion(history)
+                    }
+                }
+                delay(5_000L)
+            }
+        } finally {
+            if (historyWriterJobRef[0] === writerJob) {
+                historyWriterJobRef[0] = null
+            }
+        }
     }
 
     val sponsorSkippedText = stringResource(id = R.string.sponsorblock_skipped)
@@ -859,7 +950,9 @@ fun VideoPlayerScreen(
             if (isCasting) {
                 // This DisposableEffect runs first (LIFO) while remoteCastPlayer is still alive.
                 // Read the most accurate position directly from the cast player.
-                val finalPos = if (remoteCastPlayer.playbackState == Player.STATE_READY ||
+                val finalPos = if (isEnded) {
+                    0L
+                } else if (remoteCastPlayer.playbackState == Player.STATE_READY ||
                         remoteCastPlayer.playbackState == Player.STATE_BUFFERING) {
                     remoteCastPlayer.currentPosition.coerceAtLeast(0L)
                 } else {
@@ -1136,6 +1229,7 @@ fun VideoPlayerScreen(
     fun seekBy(deltaMs: Long) {
         isEnded = false
         endedVideoUrl = null
+        completionHandledUrl = null
         val player = activePlayer()
         val maxPosition = player.duration.takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = (player.currentPosition + deltaMs).coerceIn(0L, maxPosition)
@@ -1149,10 +1243,16 @@ fun VideoPlayerScreen(
             player.play()
             isEnded = false
             endedVideoUrl = null
+            completionHandledUrl = null
+            historyWriterEpoch += 1
         } else if (player.isPlaying) {
             player.pause()
         } else {
+            completionHandledUrl = null
             player.play()
+            if (historyWriterJobRef[0] == null) {
+                historyWriterEpoch += 1
+            }
         }
     }
 
@@ -1268,6 +1368,7 @@ fun VideoPlayerScreen(
         showQualitySheet = false
         showSettingsSheet = false
         endedVideoUrl = null
+        completionHandledUrl = null
         suggestionsSource = null
         suggestionsHeader = null
         isLoadingMoreSuggestions = false
@@ -1537,10 +1638,19 @@ fun VideoPlayerScreen(
                 val savedHistory = if (initialPositionMs <= 0L && videoId.isNotBlank()) {
                     watchHistoryDao.getEntry(activeProfile?.id ?: "", videoId)
                 } else null
-                val resolvedSeekPosition = if (savedHistory != null && savedHistory.lastPositionMs > 5_000L) {
-                    savedHistory.lastPositionMs
+                val resolvedSeekPosition = if (savedHistory != null) {
+                    val savedDurationSeconds = savedHistory.durationSeconds.takeIf { it > 0L } ?: video.duration
+                    resolveResumePositionMs(
+                        lastPositionMs = savedHistory.lastPositionMs,
+                        durationMs = savedDurationSeconds * 1000L,
+                    )
+                } else if (initialPositionMs > 0L) {
+                    resolveResumePositionMs(
+                        lastPositionMs = initialPositionMs,
+                        durationMs = video.duration.coerceAtLeast(0L) * 1000L,
+                    )
                 } else {
-                    initialPositionMs
+                    0L
                 }
 
                 withContext(Dispatchers.Main) {
@@ -1654,24 +1764,6 @@ fun VideoPlayerScreen(
                             val elapsedSeconds = elapsedMs / 1000L
                             watchTickState[0] += elapsedSeconds * 1000L
                             timeLimitManager.addWatchedSeconds(prof.id, elapsedSeconds)
-                        }
-                        val now = System.currentTimeMillis()
-                        if (historyWriteState[0] == 0L || now - historyWriteState[0] >= 5000L) {
-                            historyWriteState[0] = now
-                            val history = WatchHistory(
-                                videoId = extractVideoId(video.url),
-                                profileId = prof.id,
-                                title = video.name,
-                                channelName = video.uploaderName.orEmpty(),
-                                channelUrl = channelUrl,
-                                thumbnailUrl = video.thumbnails.maxByOrNull { it.width }?.url.orEmpty(),
-                                durationSeconds = video.duration,
-                                lastPositionMs = position,
-                                lastWatchedAt = now
-                            )
-                            withContext(Dispatchers.IO) {
-                                watchHistoryDao.upsert(history)
-                            }
                         }
                         if (timeLimitManager.hasReachedLimit(prof.id, prof.dailyLimitMinutes, prof.timeLimitEnabled)) {
                             player.pause()
@@ -1820,6 +1912,7 @@ fun VideoPlayerScreen(
                         onSeekTo = { ratio ->
                             isEnded = false
                             endedVideoUrl = null
+                            completionHandledUrl = null
                             activePlayer().seekTo((ratio * durationMs).toLong())
                         },
                         onPrevious = {
@@ -1946,6 +2039,7 @@ fun VideoPlayerScreen(
                             onSeekTo = { ratio ->
                                 isEnded = false
                                 endedVideoUrl = null
+                                completionHandledUrl = null
                                 activePlayer().seekTo((ratio * durationMs).toLong())
                             },
                             onPrevious = {

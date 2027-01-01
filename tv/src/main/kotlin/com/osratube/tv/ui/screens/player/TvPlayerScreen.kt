@@ -79,9 +79,11 @@ import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
 import com.osratube.core.player.PlaybackQualityPolicy
 import com.osratube.core.suggestions.SuggestedVideo
+import com.osratube.core.util.resolveResumePositionMs
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
+import com.osratube.data.local.saveProgressPreservingCompletion
 import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.PlaybackActivityTracker
 import com.osratube.data.repository.SuggestionRepository
@@ -104,6 +106,10 @@ import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -198,13 +204,16 @@ fun TvPlayerScreen(
     playlistIndex: Int = 0,
     onVideoChange: (TvVideoItem, List<TvVideoItem>, Int) -> Unit = { _, _, _ -> },
     isParentMode: Boolean = false,
+    onTimeLimitReached: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val videoId = remember(video.videoUrl) { extractVideoId(video.videoUrl) }
+    val currentVideo by rememberUpdatedState(video)
     val currentVideoId by rememberUpdatedState(videoId)
     val currentVideoUrl by rememberUpdatedState(video.videoUrl)
+    val currentOnTimeLimitReached by rememberUpdatedState(onTimeLimitReached)
     val videoLibraryDao = remember(services) { services.database.videoLibraryDao() }
     val suggestionRepository = remember(services) {
         SuggestionRepository(
@@ -268,6 +277,9 @@ fun TvPlayerScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var playbackSpeed by remember { mutableStateOf(1.0f) }
     var repeatMode by remember { mutableStateOf(TvRepeatMode.Next) }
+    val historyWriterJobRef = remember { arrayOfNulls<Job>(1) }
+    var historyWriterEpoch by remember { mutableIntStateOf(0) }
+    var completionHandledVideoId by remember { mutableStateOf<String?>(null) }
 
     // ── Sleep timer ───────────────────────────────────────────────────────────
     var sleepTimerMinutes by remember { mutableStateOf<Int?>(null) }
@@ -285,9 +297,14 @@ fun TvPlayerScreen(
     var sessionHistory by remember { mutableStateOf<List<TvVideoItem>>(emptyList()) }
     var visitedVideoIds by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    val isPlaylistActive = playlist.isNotEmpty() && playlistIndex in playlist.indices
+    val displayedSuggestions = if (isPlaylistActive) {
+        playlist.filterNot { it.videoId == video.videoId }
+    } else {
+        suggestions
+    }
     val playlistNextVideo = if (
-        playlist.isNotEmpty() &&
-        playlistIndex in playlist.indices &&
+        isPlaylistActive &&
         playlistIndex + 1 < playlist.size
     ) {
         playlist[playlistIndex + 1]
@@ -295,8 +312,7 @@ fun TvPlayerScreen(
         null
     }
     val playlistPreviousVideo = if (
-        playlist.isNotEmpty() &&
-        playlistIndex in playlist.indices &&
+        isPlaylistActive &&
         playlistIndex > 0
     ) {
         playlist[playlistIndex - 1]
@@ -323,7 +339,13 @@ fun TvPlayerScreen(
             sessionHistory = (sessionHistory + video).takeLast(50)
         }
         isEnded = false
-        onVideoChange(target, listOf(target), 0)
+        val targetIndex = playlist.indexOfFirst { it.videoId == target.videoId }
+        val nextIndex = when {
+            targetIndex >= 0 -> targetIndex
+            playlist.isNotEmpty() -> playlist.size
+            else -> 0
+        }
+        onVideoChange(target, playlist, nextIndex)
     }
 
     fun navigateToNext() {
@@ -377,6 +399,66 @@ fun TvPlayerScreen(
     var isSuggestionsPanelOpen by remember { mutableStateOf(false) }
     var panelReturnFocus by remember { mutableStateOf(playPauseFocusRequester) }
 
+    fun handleNaturalCompletion() {
+        val endedVideo = video
+        val endedVideoId = videoId
+        val endedProfile = profile
+        val endedParentMode = isParentMode
+        val completedAtEpochMs = System.currentTimeMillis()
+        val durationSecondsForHistory = if (durationMs > 0L) {
+            durationMs / 1000L
+        } else {
+            endedVideo.durationSeconds
+        }
+        val writer = historyWriterJobRef[0]
+        historyWriterJobRef[0] = null
+        scope.launch {
+            writer?.cancelAndJoin()
+            if (!endedParentMode) {
+                val history = WatchHistory(
+                    videoId = endedVideoId,
+                    profileId = endedProfile.id,
+                    title = endedVideo.title,
+                    channelName = endedVideo.channelName,
+                    channelUrl = endedVideo.channelKey,
+                    thumbnailUrl = endedVideo.thumbnailUrl,
+                    durationSeconds = durationSecondsForHistory,
+                    lastPositionMs = 0L,
+                    lastWatchedAt = completedAtEpochMs,
+                    completedAtEpochMs = completedAtEpochMs,
+                )
+                withContext(Dispatchers.IO + NonCancellable) {
+                    services.database.watchHistoryDao().upsert(history)
+                }
+            }
+            when (latestRepeatMode.value) {
+                TvRepeatMode.One -> {
+                    isEnded = false
+                    completionHandledVideoId = null
+                    exoPlayer.seekTo(0L)
+                    exoPlayer.play()
+                    historyWriterEpoch += 1
+                }
+                TvRepeatMode.Next -> {
+                    val next = latestNextTarget.value
+                    if (next != null) {
+                        latestNavigateTo.value(next, true)
+                    } else {
+                        isEnded = true
+                        exoPlayer.pause()
+                        controlsVisible = true
+                    }
+                }
+                TvRepeatMode.Off -> {
+                    isEnded = true
+                    exoPlayer.pause()
+                    controlsVisible = true
+                }
+            }
+        }
+    }
+    val latestHandleNaturalCompletion = rememberUpdatedState { handleNaturalCompletion() }
+
     // Pause background indexing while a video is actively playing.
     DisposableEffect(isPlaying) {
         if (isPlaying) {
@@ -400,27 +482,10 @@ fun TvPlayerScreen(
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_ENDED) {
-                    when (latestRepeatMode.value) {
-                        TvRepeatMode.One -> {
-                            isEnded = false
-                            exoPlayer.seekTo(0L)
-                            exoPlayer.play()
-                        }
-                        TvRepeatMode.Next -> {
-                            val next = latestNextTarget.value
-                            if (next != null) {
-                                latestNavigateTo.value(next, true)
-                            } else {
-                                isEnded = true
-                                exoPlayer.pause()
-                                controlsVisible = true
-                            }
-                        }
-                        TvRepeatMode.Off -> {
-                            isEnded = true
-                            exoPlayer.pause()
-                            controlsVisible = true
-                        }
+                    val endedId = currentVideo.videoId
+                    if (completionHandledVideoId != endedId) {
+                        completionHandledVideoId = endedId
+                        latestHandleNaturalCompletion.value()
                     }
                 } else if (state == Player.STATE_READY || state == Player.STATE_BUFFERING) {
                     isEnded = false
@@ -470,6 +535,7 @@ fun TvPlayerScreen(
     LaunchedEffect(video.videoUrl) {
         isLoadingDetails = true
         isEnded = false
+        completionHandledVideoId = null
         loadedVideoId = null
         currentPositionMs = 0L
         pendingSeekPositionMs = null
@@ -596,9 +662,13 @@ fun TvPlayerScreen(
                 val savedHistory = withContext(Dispatchers.IO) {
                     services.database.watchHistoryDao().getEntry(profile.id, videoId)
                 }
-                val startPositionMs = savedHistory?.lastPositionMs
-                    ?.takeIf { it > 5_000L }
-                    ?: 0L
+                val savedDurationSeconds = savedHistory?.durationSeconds
+                    ?.takeIf { it > 0L }
+                    ?: video.durationSeconds
+                val startPositionMs = resolveResumePositionMs(
+                    lastPositionMs = savedHistory?.lastPositionMs ?: 0L,
+                    durationMs = savedDurationSeconds * 1000L,
+                )
                 diagnostics.start(
                     videoId = videoId,
                     quality = chosenQuality?.label ?: "auto",
@@ -669,84 +739,96 @@ fun TvPlayerScreen(
     }
 
     // ── Playback loop ──────────────────────────────────────────────────────────
-    LaunchedEffect(exoPlayer, loadedVideoId) {
+    LaunchedEffect(exoPlayer, loadedVideoId, historyWriterEpoch) {
         val activeVideoId = loadedVideoId ?: return@LaunchedEffect
+        val writerJob = currentCoroutineContext()[Job]
+        historyWriterJobRef[0] = writerJob
         var lastHistoryWrite = 0L
-        val sponsorSegments = withContext(Dispatchers.IO) {
-            services.sponsorBlockManager.getSponsorSegments(activeVideoId)
-        }
-
-        while (isActive) {
-            if (loadedVideoId != activeVideoId) break
-            val currentPos = exoPlayer.currentPosition
-            val dur = exoPlayer.duration.coerceAtLeast(0L)
-            currentPositionMs = currentPos
-            pendingSeekPositionMs?.let { pending ->
-                if (kotlin.math.abs(currentPos - pending) < 1_500L) {
-                    pendingSeekPositionMs = null
-                }
+        try {
+            val sponsorSegments = withContext(Dispatchers.IO) {
+                services.sponsorBlockManager.getSponsorSegments(activeVideoId)
             }
-            durationMs = dur
-            bufferedPositionMs = exoPlayer.bufferedPosition
 
-            if (exoPlayer.isPlaying) {
-                if (!isParentMode) {
-                    services.timeLimitManager.addWatchedSeconds(profile.id, 1L)
+            while (isActive) {
+                if (loadedVideoId != activeVideoId) break
+                val currentPos = exoPlayer.currentPosition
+                val dur = exoPlayer.duration.coerceAtLeast(0L)
+                currentPositionMs = currentPos
+                pendingSeekPositionMs?.let { pending ->
+                    if (kotlin.math.abs(currentPos - pending) < 1_500L) {
+                        pendingSeekPositionMs = null
+                    }
+                }
+                durationMs = dur
+                bufferedPositionMs = exoPlayer.bufferedPosition
 
-                    if (services.timeLimitManager.hasReachedLimit(
-                            profile.id,
-                            profile.dailyLimitMinutes,
-                            profile.timeLimitEnabled,
+                if (exoPlayer.isPlaying) {
+                    if (!isParentMode) {
+                        services.timeLimitManager.addWatchedSeconds(profile.id, 1L)
+
+                        if (services.timeLimitManager.hasReachedLimit(
+                                profile.id,
+                                profile.dailyLimitMinutes,
+                                profile.timeLimitEnabled,
+                            )
+                        ) {
+                            if (!timeLimitReached) {
+                                timeLimitReached = true
+                                exoPlayer.pause()
+                                currentOnTimeLimitReached()
+                            }
+                        }
+                    }
+
+                    // SponsorBlock
+                    if (services.sponsorBlockManager.isEnabled && sponsorSegments.isNotEmpty()) {
+                        val segment = sponsorSegments.firstOrNull { (start, end) -> currentPos in start..end }
+                        if (segment != null) {
+                            exoPlayer.seekTo(segment.second + 100)
+                            sponsorNotice = true
+                        }
+                    }
+
+                    // History persist every 5 s
+                    val now = System.currentTimeMillis()
+                    if (!isParentMode && now - lastHistoryWrite >= 5_000L && currentPos > 0L) {
+                        lastHistoryWrite = now
+                        val history = WatchHistory(
+                            videoId = activeVideoId,
+                            profileId = profile.id,
+                            title = video.title,
+                            channelName = video.channelName,
+                            channelUrl = video.channelKey,
+                            thumbnailUrl = video.thumbnailUrl,
+                            durationSeconds = if (dur > 0L) dur / 1000L else video.durationSeconds,
+                            lastPositionMs = currentPos,
+                            lastWatchedAt = now,
                         )
-                    ) {
-                        timeLimitReached = true
-                        exoPlayer.pause()
+                        withContext(Dispatchers.IO) {
+                            services.database.watchHistoryDao()
+                                .saveProgressPreservingCompletion(history)
+                        }
+                    }
+
+                    // Sleep timer
+                    if (sleepTimerEndMs > 0L) {
+                        val remaining = sleepTimerEndMs - now
+                        sleepTimerRemainingMs = remaining.coerceAtLeast(0L)
+                        if (remaining <= 0L) {
+                            exoPlayer.pause()
+                            sleepTimerMinutes = null
+                            sleepTimerEndMs = 0L
+                            sleepTimerRemainingMs = 0L
+                        }
                     }
                 }
 
-                // SponsorBlock
-                if (services.sponsorBlockManager.isEnabled && sponsorSegments.isNotEmpty()) {
-                    val segment = sponsorSegments.firstOrNull { (start, end) -> currentPos in start..end }
-                    if (segment != null) {
-                        exoPlayer.seekTo(segment.second + 100)
-                        sponsorNotice = true
-                    }
-                }
-
-                // History persist every 5 s
-                val now = System.currentTimeMillis()
-                if (!isParentMode && now - lastHistoryWrite >= 5_000L && currentPos > 0L) {
-                    lastHistoryWrite = now
-                    val history = WatchHistory(
-                        videoId = activeVideoId,
-                        profileId = profile.id,
-                        title = video.title,
-                        channelName = video.channelName,
-                        channelUrl = video.channelKey,
-                        thumbnailUrl = video.thumbnailUrl,
-                        durationSeconds = if (dur > 0L) dur / 1000L else video.durationSeconds,
-                        lastPositionMs = currentPos,
-                        lastWatchedAt = now,
-                    )
-                    withContext(Dispatchers.IO) {
-                        services.database.watchHistoryDao().upsert(history)
-                    }
-                }
-
-                // Sleep timer
-                if (sleepTimerEndMs > 0L) {
-                    val remaining = sleepTimerEndMs - now
-                    sleepTimerRemainingMs = remaining.coerceAtLeast(0L)
-                    if (remaining <= 0L) {
-                        exoPlayer.pause()
-                        sleepTimerMinutes = null
-                        sleepTimerEndMs = 0L
-                        sleepTimerRemainingMs = 0L
-                    }
-                }
+                delay(1_000L)
             }
-
-            delay(1_000L)
+        } finally {
+            if (historyWriterJobRef[0] === writerJob) {
+                historyWriterJobRef[0] = null
+            }
         }
     }
 
@@ -817,8 +899,10 @@ fun TvPlayerScreen(
         if (isEnded) {
             isEnded = false
             pendingSeekPositionMs = null
+            completionHandledVideoId = null
             exoPlayer.seekTo(0L)
             exoPlayer.play()
+            historyWriterEpoch += 1
         } else if (exoPlayer.isPlaying) {
             exoPlayer.pause()
         } else {
@@ -1052,7 +1136,7 @@ fun TvPlayerScreen(
             hasSleepTimer = sleepTimerMinutes != null,
             hasPrevious = previousTargetVideo != null,
             hasNext = nextTargetVideo != null,
-            suggestions = suggestions,
+            suggestions = displayedSuggestions,
             playPauseFocusRequester = playPauseFocusRequester,
             progressBarFocusRequester = progressBarFocusRequester,
             bottomControlsFocusRequester = bottomControlsFocusRequester,
@@ -1237,7 +1321,7 @@ fun TvPlayerScreen(
         // ── Suggestions panel (full-screen, above controls, below time-over) ────
         TvPlayerSuggestionsPanel(
             visible = isSuggestionsPanelOpen,
-            suggestions = suggestions,
+            suggestions = displayedSuggestions,
             returnFocusRequester = panelReturnFocus,
             onClose = {
                 isSuggestionsPanelOpen = false
@@ -1251,31 +1335,33 @@ fun TvPlayerScreen(
                 navigateToVideo(suggVideo, pushCurrent = true)
             },
             onLoadMore = {
-                val header = suggestionsHeader
-                val token = suggestionsPageToken
-                if (header != null && token != null && !isLoadingMoreSuggestions) {
-                    isLoadingMoreSuggestions = true
-                    scope.launch(Dispatchers.IO) {
-                        val moreResult = runCatching {
-                            channelRepository.fetchMore(header, token)
-                        }.getOrNull()
-                        if (moreResult != null) {
-                            val (newVideos, nextToken) = moreResult
-                            val channelDao = services.database.channelDao()
-                            val mapped = newVideos
-                                .filter { cv ->
-                                    cv.videoId != videoId &&
-                                        channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
-                                }
-                                .map { cv -> cv.toTvVideo(header) }
-                            suggestions = (suggestions + mapped).distinctBy { it.videoId }
-                            suggestionsPageToken = nextToken
+                if (!isPlaylistActive) {
+                    val header = suggestionsHeader
+                    val token = suggestionsPageToken
+                    if (header != null && token != null && !isLoadingMoreSuggestions) {
+                        isLoadingMoreSuggestions = true
+                        scope.launch(Dispatchers.IO) {
+                            val moreResult = runCatching {
+                                channelRepository.fetchMore(header, token)
+                            }.getOrNull()
+                            if (moreResult != null) {
+                                val (newVideos, nextToken) = moreResult
+                                val channelDao = services.database.channelDao()
+                                val mapped = newVideos
+                                    .filter { cv ->
+                                        cv.videoId != videoId &&
+                                            channelDao.isVideoBlocked(profile.id, cv.videoId) == 0
+                                    }
+                                    .map { cv -> cv.toTvVideo(header) }
+                                suggestions = (suggestions + mapped).distinctBy { it.videoId }
+                                suggestionsPageToken = nextToken
+                            }
+                            isLoadingMoreSuggestions = false
                         }
-                        isLoadingMoreSuggestions = false
                     }
                 }
             },
-            isLoadingMore = isLoadingMoreSuggestions,
+            isLoadingMore = if (isPlaylistActive) false else isLoadingMoreSuggestions,
         )
 
         // ── Settings dialog (speed, audio, captions, sleep timer) ─────────────

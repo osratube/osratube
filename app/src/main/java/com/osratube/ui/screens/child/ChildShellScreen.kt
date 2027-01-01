@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
@@ -13,6 +14,7 @@ import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.VideoLibraryDao
+import com.osratube.ui.search.PhoneChildSearchState
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
@@ -24,6 +26,7 @@ fun ChildShellScreen(
     homeState: ChildHomeState?,
     homeGridState: LazyGridState,
     activeProfile: ChildProfile?,
+    searchState: PhoneChildSearchState?,
     onSwitchAccount: () -> Unit,
     onVideoClick: (StreamInfoItem, String) -> Unit,
     onOpenChannel: (ChannelTarget) -> Unit,
@@ -49,13 +52,17 @@ fun ChildShellScreen(
                     }
                 }
 
-                ChildTab.SEARCH -> ChildSearchScreen(
-                    channelDao = channelDao,
-                    videoLibraryDao = videoLibraryDao,
-                    activeProfile = activeProfile,
-                    onVideoClick = onVideoClick,
-                    onOpenChannel = onOpenChannel
-                )
+                ChildTab.SEARCH -> {
+                    val resolvedSearchState = searchState ?: remember { PhoneChildSearchState() }
+                    ChildSearchScreen(
+                        channelDao = channelDao,
+                        videoLibraryDao = videoLibraryDao,
+                        activeProfile = activeProfile,
+                        searchState = resolvedSearchState,
+                        onVideoClick = onVideoClick,
+                        onOpenChannel = onOpenChannel
+                    )
+                }
 
                 ChildTab.FAVORITES -> ChildFavoritesScreen(
                     channelDao = channelDao,

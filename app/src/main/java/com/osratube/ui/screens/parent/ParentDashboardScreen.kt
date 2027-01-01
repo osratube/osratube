@@ -15,6 +15,7 @@ import com.osratube.R
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.navigation.ParentNavTab
+import com.osratube.ui.search.PhoneParentSearchState
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.data.local.WatchHistoryDao
@@ -45,6 +46,9 @@ fun ParentDashboardScreen(
     sponsorBlockManager: SponsorBlockManager,
     timeLimitManager: TimeLimitManager,
     profiles: List<ChildProfile>,
+    selectedTab: ParentNavTab,
+    onSelectTab: (ParentNavTab) -> Unit,
+    parentSearchState: PhoneParentSearchState,
     onSelectVideoToWatch: (StreamInfoItem, String) -> Unit,
     onExitParentMode: () -> Unit
 ) {
@@ -52,7 +56,6 @@ fun ParentDashboardScreen(
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selectedTab by remember { mutableStateOf(ParentNavTab.HOME) }
     var selectedChildForDetails by remember { mutableStateOf<ChildProfile?>(null) }
     var selectedChildInitialTab by remember { mutableIntStateOf(0) }
     var isApproveChannelsOpen by remember { mutableStateOf(false) }
@@ -90,7 +93,7 @@ fun ParentDashboardScreen(
                     NavigationBarItem(
                         selected = selectedTab == ParentNavTab.HOME,
                         onClick = {
-                            selectedTab = ParentNavTab.HOME
+                            onSelectTab(ParentNavTab.HOME)
                             selectedChildForDetails = null
                             selectedChannelTarget = null
                             selectedChannelChildId = null
@@ -115,7 +118,7 @@ fun ParentDashboardScreen(
                     NavigationBarItem(
                         selected = selectedTab == ParentNavTab.SEARCH,
                         onClick = {
-                            selectedTab = ParentNavTab.SEARCH
+                            onSelectTab(ParentNavTab.SEARCH)
                             selectedChildForDetails = null
                             selectedChannelTarget = null
                             selectedChannelChildId = null
@@ -140,7 +143,7 @@ fun ParentDashboardScreen(
                     NavigationBarItem(
                         selected = selectedTab == ParentNavTab.CHILDREN,
                         onClick = {
-                            selectedTab = ParentNavTab.CHILDREN
+                            onSelectTab(ParentNavTab.CHILDREN)
                             selectedChildForDetails = null
                             selectedChannelTarget = null
                             selectedChannelChildId = null
@@ -165,7 +168,7 @@ fun ParentDashboardScreen(
                     NavigationBarItem(
                         selected = selectedTab == ParentNavTab.SETTINGS,
                         onClick = {
-                            selectedTab = ParentNavTab.SETTINGS
+                            onSelectTab(ParentNavTab.SETTINGS)
                             selectedChildForDetails = null
                             selectedChannelTarget = null
                             selectedChannelChildId = null
@@ -262,6 +265,8 @@ fun ParentDashboardScreen(
 
                     ParentNavTab.SEARCH -> {
                         DadSearchTab(
+                            channelDao = channelDao,
+                            searchState = parentSearchState,
                             onPlayVideo = { video, url ->
                                 onSelectVideoToWatch(video, url)
                             },

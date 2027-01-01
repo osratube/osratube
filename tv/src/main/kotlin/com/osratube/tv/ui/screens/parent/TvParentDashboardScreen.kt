@@ -74,6 +74,7 @@ import com.osratube.data.security.ProfilePinHasher
 import com.osratube.data.manager.DailyWatchSeconds
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
+import com.osratube.tv.core.TvLocaleManager
 import com.osratube.tv.data.TvAppUpdateManager
 import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
@@ -87,6 +88,7 @@ import com.osratube.tv.ui.components.bringIntoViewOnFocus
 import com.osratube.tv.ui.components.rememberTvDialogFocusRequester
 import com.osratube.tv.ui.components.requestTvFocusWhenAvailable
 import com.osratube.tv.ui.screens.player.TvPlayerScreen
+import com.osratube.tv.ui.search.TvParentSearchState
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
@@ -115,8 +117,9 @@ private enum class ParentTab(val labelRes: Int, val iconRes: Int) {
 @Composable
 fun TvParentDashboardScreen(
     services: TvServices,
+    parentSearchState: TvParentSearchState,
     onChangePin: () -> Unit,
-    onSwitchLanguage: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onExit: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -352,6 +355,7 @@ fun TvParentDashboardScreen(
                     TvDadSearchTab(
                         profiles = profiles,
                         channelDao = services.channelDao,
+                        searchState = parentSearchState,
                         firstFocusRequester = searchContentFocusRequester,
                         previewFocusRequesterFor = { key ->
                             previewFocusRequesters.getOrPut(key) { FocusRequester() }
@@ -384,7 +388,7 @@ fun TvParentDashboardScreen(
                         services = services,
                         firstFocusRequester = settingsContentFocusRequester,
                         onChangePin = onChangePin,
-                        onSwitchLanguage = onSwitchLanguage,
+                        onSelectLanguage = onSelectLanguage,
                         onExit = onExit,
                     )
                 }
@@ -1299,10 +1303,11 @@ private fun ParentSettingsContent(
     services: TvServices,
     firstFocusRequester: FocusRequester,
     onChangePin: () -> Unit,
-    onSwitchLanguage: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
     onExit: () -> Unit,
 ) {
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
     var currentQuality by remember {
         mutableStateOf(services.settingsStore.getString("default_quality", "720") ?: "720")
     }
@@ -1310,6 +1315,11 @@ private fun ParentSettingsContent(
     var restoreQualityFocus by remember { mutableStateOf(false) }
     RestoreTvDialogOpenerFocus(restoreQualityFocus, qualityFocusRequester) {
         restoreQualityFocus = false
+    }
+    val languageFocusRequester = remember { FocusRequester() }
+    var restoreLanguageFocus by remember { mutableStateOf(false) }
+    RestoreTvDialogOpenerFocus(restoreLanguageFocus, languageFocusRequester) {
+        restoreLanguageFocus = false
     }
 
     Column(
@@ -1348,12 +1358,15 @@ private fun ParentSettingsContent(
         )
 
         val currentLang = services.localeManager.currentCode()
-        val langDisplay = if (currentLang == "ar") "العربية" else "English"
+        val langDisplay = TvLocaleManager.languages
+            .firstOrNull { it.code == currentLang }?.displayName
+            ?: currentLang
         SettingsActionCard(
             title = stringResource(R.string.parent_switch_language),
             subtitle = langDisplay,
             actionText = stringResource(R.string.btn_change),
-            onClick = onSwitchLanguage,
+            onClick = { showLanguageDialog = true },
+            modifier = Modifier.focusRequester(languageFocusRequester),
         )
 
         SettingsActionCard(
@@ -1426,6 +1439,81 @@ private fun ParentSettingsContent(
                     onClick = {
                         showQualityDialog = false
                         restoreQualityFocus = true
+                    },
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+            containerColor = TvSurfaceRaised,
+        )
+    }
+
+    if (showLanguageDialog) {
+        val currentLanguage = services.localeManager.currentCode()
+        val selectedLanguage = if (TvLocaleManager.languages.any { it.code == currentLanguage }) {
+            currentLanguage
+        } else {
+            TvLocaleManager.languages.first().code
+        }
+        val initialFocusRequester = rememberTvDialogFocusRequester()
+        AlertDialog(
+            onDismissRequest = {
+                showLanguageDialog = false
+                restoreLanguageFocus = true
+            },
+            title = {
+                Text(
+                    text = stringResource(R.string.parent_switch_language),
+                    color = TvTextPrimary,
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            text = {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(TvLocaleManager.languages, key = { it.code }) { language ->
+                        TvSecondaryButton(
+                            onClick = {
+                                showLanguageDialog = false
+                                if (language.code == currentLanguage) {
+                                    restoreLanguageFocus = true
+                                } else {
+                                    onSelectLanguage(language.code)
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (language.code == selectedLanguage) {
+                                        Modifier.focusRequester(initialFocusRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = language.displayName,
+                                    color = if (language.code == selectedLanguage) TvPrimary else TvTextPrimary,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                if (language.code == selectedLanguage) {
+                                    Text("✓", color = TvPrimary, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TvSecondaryButton(
+                    onClick = {
+                        showLanguageDialog = false
+                        restoreLanguageFocus = true
                     },
                 ) {
                     Text(stringResource(R.string.cancel))

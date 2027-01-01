@@ -31,6 +31,7 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
 import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.search.SearchSessionHolder
 import com.osratube.core.update.InstallOutcome
 import com.osratube.data.entity.ChildProfile
 import com.osratube.tv.data.TvAppUpdateManager
@@ -42,6 +43,8 @@ import com.osratube.tv.ui.screens.parent.TvParentDashboardScreen
 import com.osratube.tv.ui.screens.picker.TvProfilePickerScreen
 import com.osratube.tv.ui.screens.pin.TvPinMode
 import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
+import com.osratube.tv.ui.search.TvChildSearchState
+import com.osratube.tv.ui.search.TvParentSearchState
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
@@ -102,11 +105,19 @@ fun TvApp(services: TvServices) {
     var parentStageName by remember {
         mutableStateOf(ParentStage.None.name)
     }
+    val childSearchSessions = remember {
+        SearchSessionHolder<String, TvChildSearchState>(trim = { it.trim() })
+    }
+    val parentSearchSessions = remember {
+        SearchSessionHolder<String, TvParentSearchState>(trim = { it.trim() })
+    }
 
     val parentStage = runCatching { ParentStage.valueOf(parentStageName) }
         .getOrDefault(ParentStage.None)
     val activeProfile = profiles?.firstOrNull { it.id == activeProfileId }
     fun openParentArea() {
+        childSearchSessions.clearAll()
+        parentSearchSessions.clearAll()
         parentStageName = if (services.pinManager.isPinSet()) {
             ParentStage.Gate.name
         } else {
@@ -124,6 +135,8 @@ fun TvApp(services: TvServices) {
                     services = services,
                     setupRepository = setupRepository,
                     onFinished = { profileId ->
+                        childSearchSessions.clearAll()
+                        parentSearchSessions.clearAll()
                         onboardingComplete = services.onboardingManager.isCompleted()
                         activeProfileId = profileId
                     },
@@ -156,17 +169,27 @@ fun TvApp(services: TvServices) {
                         onCancel = { parentStageName = ParentStage.None.name },
                     )
 
-                    ParentStage.Granted -> TvParentDashboardScreen(
-                        services = services,
-                        onChangePin = { parentStageName = ParentStage.ChangePin.name },
-                        onSwitchLanguage = {
-                            val currentLang = services.localeManager.currentCode()
-                            val nextLang = if (currentLang == "ar") "en" else "ar"
-                            services.localeManager.setLanguage(nextLang)
-                            activity?.recreate()
-                        },
-                        onExit = { parentStageName = ParentStage.None.name },
-                    )
+                    ParentStage.Granted -> {
+                        val parentSearchState = parentSearchSessions.getOrPut("parent") {
+                            TvParentSearchState()
+                        }
+                        TvParentDashboardScreen(
+                            services = services,
+                            parentSearchState = parentSearchState,
+                            onChangePin = {
+                                parentSearchSessions.clearAll()
+                                parentStageName = ParentStage.ChangePin.name
+                            },
+                            onSelectLanguage = { languageCode ->
+                                services.localeManager.setLanguage(languageCode)
+                                activity?.recreate()
+                            },
+                            onExit = {
+                                parentSearchSessions.clearAll()
+                                parentStageName = ParentStage.None.name
+                            },
+                        )
+                    }
 
                     ParentStage.ChangePin -> TvUnifiedPinScreen(
                         mode = TvPinMode.Setup,
@@ -197,17 +220,30 @@ fun TvApp(services: TvServices) {
                 }
             }
 
-            activeProfile != null -> TvChildShellScreen(
-                profile = activeProfile,
-                services = services,
-                onSwitchProfile = { activeProfileId = null },
-                onOpenParent = { openParentArea() },
-            )
+            activeProfile != null -> {
+                val childSearchState = childSearchSessions.getOrPut(activeProfile.id) {
+                    TvChildSearchState()
+                }
+                TvChildShellScreen(
+                    profile = activeProfile,
+                    services = services,
+                    searchState = childSearchState,
+                    onSwitchProfile = {
+                        childSearchSessions.clearAll()
+                        activeProfileId = null
+                    },
+                    onOpenParent = { openParentArea() },
+                    onTimeLimitReached = { childSearchSessions.clear(activeProfile.id) },
+                )
+            }
 
             else -> TvProfilePickerScreen(
                 profiles = profiles.orEmpty(),
                 profilePinManager = services.profilePinManager,
-                onProfileSelected = { profile -> activeProfileId = profile.id },
+                onProfileSelected = { profile ->
+                    childSearchSessions.clearAll()
+                    activeProfileId = profile.id
+                },
                 onOpenParent = { openParentArea() },
             )
         }

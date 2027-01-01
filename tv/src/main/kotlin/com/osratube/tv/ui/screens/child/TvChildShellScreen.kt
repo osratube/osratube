@@ -48,6 +48,7 @@ import com.osratube.tv.ui.components.TvNavRail
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.screens.TvPlaceholderScreen
 import com.osratube.tv.ui.screens.player.TvPlayerScreen
+import com.osratube.tv.ui.search.TvChildSearchState
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvMotion
 import com.osratube.tv.ui.theme.TvRail
@@ -73,8 +74,10 @@ private sealed interface TvChildRoute {
 internal fun TvChildShellScreen(
     profile: ChildProfile,
     services: TvServices,
+    searchState: TvChildSearchState,
     onSwitchProfile: () -> Unit,
     onOpenParent: () -> Unit,
+    onTimeLimitReached: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val channelDao = services.channelDao
@@ -215,6 +218,9 @@ internal fun TvChildShellScreen(
             onVideoChange = { newVideo, newPlaylist, newIndex ->
                 if (backStack.isNotEmpty() && backStack.last() is TvChildRoute.Player) {
                     val current = backStack.last() as TvChildRoute.Player
+                    if (current.returnTab == 1) {
+                        searchState.pendingFocusVideoId = newVideo.videoId
+                    }
                     backStack[backStack.lastIndex] = TvChildRoute.Player(
                         video = newVideo,
                         playlist = newPlaylist,
@@ -223,6 +229,7 @@ internal fun TvChildShellScreen(
                     )
                 }
             },
+            onTimeLimitReached = onTimeLimitReached,
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -334,10 +341,20 @@ internal fun TvChildShellScreen(
                                 profile = profile,
                                 channelDao = channelDao,
                                 videoLibraryDao = videoLibraryDao,
+                                searchState = searchState,
                                 railVisible = railHasFocus,
                                 initialFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
-                                onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 1)) },
+                                onVideoClick = { video, playlist, index ->
+                                    push(
+                                        TvChildRoute.Player(
+                                            video = video,
+                                            playlist = playlist,
+                                            playlistIndex = index,
+                                            returnTab = 1,
+                                        )
+                                    )
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

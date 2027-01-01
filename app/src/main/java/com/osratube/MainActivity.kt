@@ -35,6 +35,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.navigation.AppScreenState
+import com.osratube.core.navigation.ParentNavTab
+import com.osratube.core.search.SearchSessionHolder
 import com.osratube.core.update.AppUpdateStatus
 import com.osratube.core.update.InstallOutcome
 import com.osratube.core.model.ChannelHeaderUi
@@ -73,6 +75,8 @@ import com.osratube.ui.screens.player.PlayerDiagnostics
 import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
 import com.osratube.ui.screens.timeover.TimeOverScreen
+import com.osratube.ui.search.PhoneChildSearchState
+import com.osratube.ui.search.PhoneParentSearchState
 import com.osratube.ui.theme.BgCream
 import com.osratube.ui.theme.BlueButton
 import com.osratube.ui.theme.ErrorRed
@@ -166,6 +170,18 @@ fun AppRoot(
 
     val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
     var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val childSearchSessions = remember {
+        SearchSessionHolder<String, PhoneChildSearchState>(trim = { it.trim() })
+    }
+    val parentSearchSessions = remember {
+        SearchSessionHolder<String, PhoneParentSearchState>(trim = { it.trim() })
+    }
+    var selectedParentTab by remember { mutableStateOf(ParentNavTab.HOME) }
+    fun clearAllSearchSessions() {
+        childSearchSessions.clearAll()
+        parentSearchSessions.clearAll()
+        selectedParentTab = ParentNavTab.HOME
+    }
 
     // إذا لم يكتمل المعالج، نعرضه أولاً
     var currentScreen by rememberSaveable {
@@ -303,6 +319,7 @@ fun AppRoot(
         val profile = activeProfile ?: return
 
         if (timeLimitManager.hasReachedLimit(profile.id, profile.dailyLimitMinutes, profile.timeLimitEnabled)) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -356,6 +373,7 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -381,6 +399,7 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -472,6 +491,7 @@ fun AppRoot(
                     selectedChannelUrl = nextChannelUrl
                 },
                 onTimeLimitReached = {
+                    clearAllSearchSessions()
                     endPlayerSession()
                     currentScreen = AppScreenState.TIME_OVER_SCREEN
                 },
@@ -539,6 +559,7 @@ fun AppRoot(
                     pinManager = pinManager,
                     onboardingManager = onboardingManager,
                     onFinished = { firstChildId ->
+                        clearAllSearchSessions()
                         activeProfileId = firstChildId
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
@@ -551,12 +572,14 @@ fun AppRoot(
                     profiles = profiles,
                     channelDao = channelDao,
                     onSelectProfile = { profile ->
+                        clearAllSearchSessions()
                         endPlayerSession()
                         activeProfileId = profile.id
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
                     },
                     onOpenSettings = {
+                        clearAllSearchSessions()
                         currentScreen = if (pinManager.isPinSet()) {
                             AppScreenState.PIN_KEYPAD
                         } else {
@@ -583,6 +606,9 @@ fun AppRoot(
             }
 
             AppScreenState.CHILD_FEED -> {
+                val childSearchState = activeProfile?.let { profile ->
+                    childSearchSessions.getOrPut(profile.id) { PhoneChildSearchState() }
+                }
                 ChildShellScreen(
                     selectedTab = selectedChildTab,
                     onTabSelected = { selectedChildTab = it },
@@ -591,7 +617,9 @@ fun AppRoot(
                     homeState = childHomeState,
                     homeGridState = childHomeGridState,
                     activeProfile = activeProfile,
+                    searchState = childSearchState,
                     onSwitchAccount = {
+                        clearAllSearchSessions()
                         endPlayerSession()
                         currentScreen = AppScreenState.PROFILE_PICKER
                     },
@@ -747,6 +775,7 @@ fun AppRoot(
             }
 
             AppScreenState.PARENT_DASHBOARD -> {
+                val parentSearchState = parentSearchSessions.getOrPut("parent") { PhoneParentSearchState() }
                 ParentDashboardScreen(
                     channelDao = channelDao,
                     watchHistoryDao = database.watchHistoryDao(),
@@ -754,6 +783,9 @@ fun AppRoot(
                     sponsorBlockManager = sponsorBlockManager,
                     timeLimitManager = timeLimitManager,
                     profiles = profiles,
+                    selectedTab = selectedParentTab,
+                    onSelectTab = { selectedParentTab = it },
+                    parentSearchState = parentSearchState,
                     onSelectVideoToWatch = { video, url ->
                         playbackPositions.clear()
                         playlistQueue = emptyList()
@@ -765,6 +797,7 @@ fun AppRoot(
                         currentScreen = AppScreenState.VIDEO_PLAYER
                     },
                     onExitParentMode = {
+                        clearAllSearchSessions()
                         endPlayerSession()
                         currentScreen = AppScreenState.PROFILE_PICKER
                     }

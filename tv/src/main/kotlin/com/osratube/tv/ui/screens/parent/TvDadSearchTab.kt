@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,12 +29,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,6 +85,7 @@ import com.osratube.tv.ui.theme.TvSurfaceFocused
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import com.osratube.tv.ui.search.TvParentSearchState
 import androidx.compose.ui.platform.LocalContext
 import com.osratube.tv.worker.ChannelIndexScheduler
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +98,7 @@ private val VideoCardWidth = 198.dp
 fun TvDadSearchTab(
     profiles: List<ChildProfile>,
     channelDao: ChannelDao,
+    searchState: TvParentSearchState,
     firstFocusRequester: FocusRequester,
     previewFocusRequesterFor: (String) -> FocusRequester,
     onPlayVideo: (TvVideoItem, FocusRequester) -> Unit,
@@ -100,10 +106,36 @@ fun TvDadSearchTab(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
+    val allBlockedVideos by channelDao.getAllBlockedVideos().collectAsState(initial = null)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = searchState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = searchState.scrollOffset,
+    )
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                searchState.scrollIndex = index
+                searchState.scrollOffset = offset
+            }
+    }
+    val blockedIds = allBlockedVideos?.map { it.videoId }?.toSet()
+    val visibleResults = if (blockedIds == null) {
+        SearchResults(emptyList(), emptyList())
+    } else {
+        SearchResults(
+            channels = searchState.searchResults.channels,
+            videos = searchState.searchResults.videos.filterNot { it.videoId in blockedIds },
+        )
+    }
+    LaunchedEffect(allBlockedVideos) {
+        val blocked = allBlockedVideos ?: return@LaunchedEffect
+        val blockedSet = blocked.map { it.videoId }.toSet()
+        val filtered = searchState.searchResults.copy(
+            videos = searchState.searchResults.videos.filterNot { it.videoId in blockedSet }
+        )
+        if (filtered != searchState.searchResults) searchState.setResults(filtered)
+    }
 
     var channelToApprove by remember { mutableStateOf<SearchChannel?>(null) }
     var videoToBlock by remember { mutableStateOf<SearchVideo?>(null) }
@@ -130,25 +162,59 @@ fun TvDadSearchTab(
     }
 
     fun executeSearch() {
-        val cleanQuery = query.trim()
+        val cleanQuery = searchState.query.trim()
         if (cleanQuery.isBlank() || isSearching) return
         isSearching = true
-        hasSearched = true
+        searchState.hasSearched = true
+        searchState.pendingFocusVideoId = null
+        searchState.scrollIndex = 0
+        searchState.scrollOffset = 0
+        scope.launch { runCatching { listState.scrollToItem(0) } }
 
         scope.launch(Dispatchers.IO) {
             try {
                 val results = NewPipeVideoExtractor.search(cleanQuery)
                 withContext(Dispatchers.Main) {
-                    searchResults = results
+                    searchState.setResults(results)
                     isSearching = false
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    searchResults = SearchResults(emptyList(), emptyList())
+                    searchState.setResults(SearchResults(emptyList(), emptyList()))
                     isSearching = false
                 }
             }
         }
+    }
+
+    LaunchedEffect(searchState.pendingFocusVideoId, visibleResults) {
+        val pendingId = searchState.pendingFocusVideoId ?: return@LaunchedEffect
+        val videos = visibleResults.videos
+        val channels = visibleResults.channels
+        val channelItemCount = if (channels.isNotEmpty()) 2 else 0
+        val videoIndex = videos.indexOfFirst { it.videoId == pendingId }
+        if (videoIndex >= 0) {
+            runCatching { listState.scrollToItem(channelItemCount + 1 + videoIndex) }
+            if (requestResultFocus(previewFocusRequesterFor("search:$pendingId"))) {
+                searchState.pendingFocusVideoId = null
+                return@LaunchedEffect
+            }
+        }
+        if (videos.isNotEmpty()) {
+            runCatching { listState.scrollToItem(channelItemCount + 1) }
+            if (requestResultFocus(previewFocusRequesterFor("search:${videos.first().videoId}"))) {
+                searchState.pendingFocusVideoId = null
+                return@LaunchedEffect
+            }
+        } else if (channels.isNotEmpty()) {
+            runCatching { listState.scrollToItem(1) }
+            if (requestResultFocus(previewFocusRequesterFor("search-channel:${channels.first().channelUrl}"))) {
+                searchState.pendingFocusVideoId = null
+                return@LaunchedEffect
+            }
+        }
+        requestResultFocus(firstFocusRequester)
+        searchState.pendingFocusVideoId = null
     }
 
     Column(
@@ -167,8 +233,8 @@ fun TvDadSearchTab(
         Spacer(Modifier.height(14.dp))
 
         OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
+            value = searchState.query,
+            onValueChange = { searchState.query = it },
             modifier = Modifier
                 .fillMaxWidth(0.7f)
                 .focusRequester(firstFocusRequester),
@@ -206,11 +272,11 @@ fun TvDadSearchTab(
         Spacer(Modifier.height(20.dp))
 
         when {
-            isSearching -> {
+            isSearching || (searchState.hasSearched && allBlockedVideos == null) -> {
                 TvLoadingView(message = stringResource(R.string.loading))
             }
 
-            !hasSearched -> {
+            !searchState.hasSearched -> {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
                         text = stringResource(R.string.dad_search_hint),
@@ -220,18 +286,19 @@ fun TvDadSearchTab(
                 }
             }
 
-            searchResults.channels.isEmpty() && searchResults.videos.isEmpty() -> {
+            visibleResults.channels.isEmpty() && visibleResults.videos.isEmpty() -> {
                 TvEmptyView(message = stringResource(R.string.search_no_results))
             }
 
             else -> {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                     contentPadding = PaddingValues(bottom = 32.dp),
                 ) {
                     // Channels Section
-                    if (searchResults.channels.isNotEmpty()) {
+                    if (visibleResults.channels.isNotEmpty()) {
                         item(key = "channels_header") {
                             Text(
                                 text = stringResource(R.string.section_channels),
@@ -244,14 +311,13 @@ fun TvDadSearchTab(
                         item(key = "channels_row") {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                                 itemsIndexed(
-                                    items = searchResults.channels,
+                                    items = visibleResults.channels,
                                     key = { index, channel ->
                                         "search_channel_${channel.channelUrl}_$index"
                                     },
                                 ) { index, channel ->
-                                    val approveFocusRequester = remember(channel.channelUrl, index) {
-                                        FocusRequester()
-                                    }
+                                    val approveFocusRequester =
+                                        previewFocusRequesterFor("search-channel:${channel.channelUrl}")
                                     DadChannelCard(
                                         channel = channel,
                                         approveFocusRequester = approveFocusRequester,
@@ -266,7 +332,7 @@ fun TvDadSearchTab(
                     }
 
                     // Videos Section
-                    if (searchResults.videos.isNotEmpty()) {
+                    if (visibleResults.videos.isNotEmpty()) {
                         item(key = "videos_header") {
                             Text(
                                 text = stringResource(R.string.section_videos),
@@ -277,12 +343,12 @@ fun TvDadSearchTab(
                         }
 
                         itemsIndexed(
-                            items = searchResults.videos,
+                            items = visibleResults.videos,
                             key = { index, video ->
                                 "search_video_${video.videoId}_$index"
                             },
                         ) { index, video ->
-                            val playFocusRequester = previewFocusRequesterFor("search:${video.videoId}:$index")
+                            val playFocusRequester = previewFocusRequesterFor("search:${video.videoId}")
                             val approveFocusRequester = remember(video.videoId, index) {
                                 FocusRequester()
                             }
@@ -294,7 +360,10 @@ fun TvDadSearchTab(
                                 playFocusRequester = playFocusRequester,
                                 approveFocusRequester = approveFocusRequester,
                                 blockFocusRequester = blockFocusRequester,
-                                onPlay = { onPlayVideo(video.toTvVideo(), playFocusRequester) },
+                                onPlay = {
+                                    searchState.pendingFocusVideoId = video.videoId
+                                    onPlayVideo(video.toTvVideo(), playFocusRequester)
+                                },
                                 onApproveChannel = {
                                     approveDialogReturnFocusRequester = approveFocusRequester
                                     channelToApprove = SearchChannel(
@@ -658,4 +727,13 @@ private fun DadVideoRowItem(
             }
         }
     }
+}
+
+
+private suspend fun requestResultFocus(requester: FocusRequester): Boolean {
+    for (i in 0..5) {
+        withFrameNanos { }
+        if (runCatching { requester.requestFocus(); true }.getOrDefault(false)) return true
+    }
+    return false
 }
