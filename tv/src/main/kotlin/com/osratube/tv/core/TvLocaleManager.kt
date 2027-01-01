@@ -30,6 +30,10 @@ class TvLocaleManager(context: Context) {
         val languages = listOf(
             TvLanguage("ar", "العربية"),
             TvLanguage("en", "English"),
+            TvLanguage("es", "Español"),
+            TvLanguage("id", "Bahasa Indonesia"),
+            TvLanguage("de", "Deutsch"),
+            TvLanguage("fr", "Français"),
         )
 
         fun isSupported(code: String?): Boolean =
