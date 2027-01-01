@@ -3,9 +3,12 @@ package com.osratube.tv.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
@@ -71,11 +74,35 @@ private fun buildTypography(): Typography {
         labelSmall = base.labelSmall.copy(fontFamily = naskh),
     )
     return fonted.copy(
-        displaySmall = fonted.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp),
-        headlineMedium = fonted.headlineMedium.copy(fontSize = 32.sp, lineHeight = 40.sp),
-        titleLarge = fonted.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
-        bodyLarge = fonted.bodyLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
-        labelLarge = fonted.labelLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+        displayMedium = fonted.displayMedium
+            .copy(fontSize = 45.sp)
+            .withCompactLineHeight(58.sp),
+        displaySmall = fonted.displaySmall
+            .copy(fontSize = 40.sp)
+            .withCompactLineHeight(52.sp),
+        headlineMedium = fonted.headlineMedium
+            .copy(fontSize = 32.sp)
+            .withCompactLineHeight(42.sp),
+        titleLarge = fonted.titleLarge
+            .copy(fontSize = 22.sp)
+            .withCompactLineHeight(30.sp),
+        bodyLarge = fonted.bodyLarge
+            .copy(fontSize = 20.sp)
+            .withCompactLineHeight(28.sp),
+        labelLarge = fonted.labelLarge
+            .copy(fontSize = 22.sp)
+            .withCompactLineHeight(30.sp),
+    )
+}
+
+private fun TextStyle.withCompactLineHeight(lineHeight: TextUnit): TextStyle {
+    return copy(
+        lineHeight = lineHeight,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+            mode = LineHeightStyle.Mode.Fixed,
+        ),
     )
 }
 

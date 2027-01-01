@@ -2,8 +2,12 @@ package com.osratube.sharedui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import com.osratube.sharedui.resources.NotoNaskhArabic_Bold
 import com.osratube.sharedui.resources.NotoNaskhArabic_Regular
 import com.osratube.sharedui.resources.Res
@@ -20,7 +24,7 @@ fun osraTypography(language: AppLanguage): Typography {
         FontFamily.Default
     }
     val base = Typography()
-    return Typography(
+    val fonted = Typography(
         displayLarge = base.displayLarge.copy(fontFamily = naskh),
         displayMedium = base.displayMedium.copy(fontFamily = naskh),
         displaySmall = base.displaySmall.copy(fontFamily = naskh),
@@ -36,5 +40,26 @@ fun osraTypography(language: AppLanguage): Typography {
         labelLarge = base.labelLarge.copy(fontFamily = naskh),
         labelMedium = base.labelMedium.copy(fontFamily = naskh),
         labelSmall = base.labelSmall.copy(fontFamily = naskh)
+    )
+    if (language != AppLanguage.Arabic) return fonted
+    return fonted.copy(
+        displayLarge = fonted.displayLarge.withCompactLineHeight(74.sp),
+        displayMedium = fonted.displayMedium.withCompactLineHeight(58.sp),
+        displaySmall = fonted.displaySmall.withCompactLineHeight(48.sp),
+        headlineLarge = fonted.headlineLarge.withCompactLineHeight(42.sp),
+        headlineMedium = fonted.headlineMedium.withCompactLineHeight(36.sp),
+        headlineSmall = fonted.headlineSmall.withCompactLineHeight(32.sp),
+        titleLarge = fonted.titleLarge.withCompactLineHeight(30.sp),
+    )
+}
+
+private fun TextStyle.withCompactLineHeight(lineHeight: TextUnit): TextStyle {
+    return copy(
+        lineHeight = lineHeight,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+            mode = LineHeightStyle.Mode.Fixed,
+        ),
     )
 }
