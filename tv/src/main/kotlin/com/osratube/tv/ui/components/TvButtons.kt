@@ -1,9 +1,11 @@
 package com.osratube.tv.ui.components
 
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.tv.material3.Button
 import androidx.tv.material3.ButtonDefaults
@@ -17,6 +19,8 @@ import com.osratube.tv.ui.theme.TvTextPrimary
 
 import androidx.tv.material3.ButtonScale
 
+private val TvButtonMinHeight = 46.dp
+
 @Composable
 fun TvPrimaryButton(
     onClick: () -> Unit,
@@ -27,7 +31,7 @@ fun TvPrimaryButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = TvButtonMinHeight),
         enabled = enabled,
         scale = scale,
         colors = ButtonDefaults.colors(
@@ -56,7 +60,7 @@ fun TvSecondaryButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = TvButtonMinHeight),
         enabled = enabled,
         scale = scale,
         colors = OutlinedButtonDefaults.colors(
