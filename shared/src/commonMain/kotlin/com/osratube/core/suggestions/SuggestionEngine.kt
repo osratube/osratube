@@ -263,18 +263,22 @@ class SuggestionEngine(
             }
         }
 
-        val autoplayPool = scored
-            .filterNot { it.recentlyFullyWatched }
-            .ifEmpty { scored }
+        val recentlyWatchedKeys = scored
+            .asSequence()
+            .filter { it.recentlyFullyWatched }
+            .map { candidateKey(it.candidate) }
+            .toSet()
+        val displayed = result
+            .withIndex()
             .sortedWith(
-                compareByDescending<ScoredCandidate> { it.baseScore }
-                    .thenBy { it.candidate.channelKey }
-                    .thenBy { it.candidate.videoId }
+                compareBy<IndexedValue<SuggestedVideo>> {
+                    if (candidateKey(it.value.candidate) in recentlyWatchedKeys) 1 else 0
+                }.thenBy { it.index }
             )
-        val best = autoplayPool.firstOrNull()?.let {
-            SuggestedVideo(it.candidate, it.baseScore, categoryFor(it))
-        }
-        return SuggestionResult(result.take(maxResults), best)
+            .map { it.value }
+            .take(maxResults)
+        val best = displayed.firstOrNull()
+        return SuggestionResult(displayed, best)
     }
 
     /**

@@ -288,6 +288,115 @@ class SuggestionEngineTest {
     }
 
     @Test
+    fun firstItemIsAlwaysAutoplayTarget() {
+        val candidates = listOf(
+            candidate("a", "UC_A", "تعلم الحروف"),
+            candidate("b", "UC_B", "فيديو مختلف"),
+            candidate("c", "UC_C", "شيء آخر")
+        )
+        val result = engine.suggest(
+            request(
+                candidates = candidates,
+                allowed = setOf(currentChannel, "UC_A", "UC_B", "UC_C")
+            )
+        )
+        assertTrue(result.items.isNotEmpty())
+        assertEquals(result.items.firstOrNull(), result.bestForAutoplay)
+    }
+
+    @Test
+    fun recentlyFullyWatchedNeverFirstWhenAlternativeExists() {
+        val watchedNext = candidate(
+            id = "watched_next",
+            channel = currentChannel,
+            title = "سلسلة الحروف الحلقة ٣",
+            publishedAt = now - SuggestionRequest.MILLIS_PER_DAY / 2
+        )
+        val alternative = candidate(
+            id = "alternative",
+            channel = "UC_OTHER",
+            title = "فيديو مختلف تماما"
+        )
+        val history = listOf(
+            SuggestionHistoryItem(
+                videoId = "watched_next",
+                channelKey = currentChannel,
+                lastPositionMs = 120_000L,
+                durationSeconds = 120L,
+                lastWatchedAt = now - SuggestionRequest.MILLIS_PER_DAY
+            )
+        )
+
+        val result = engine.suggest(
+            request(
+                candidates = listOf(watchedNext, alternative),
+                allowed = setOf(currentChannel, "UC_OTHER"),
+                history = history
+            )
+        )
+
+        assertTrue(result.items.isNotEmpty())
+        assertNotEquals("watched_next", result.items.first().candidate.videoId)
+        assertEquals("alternative", result.items.first().candidate.videoId)
+        assertEquals(result.items.firstOrNull(), result.bestForAutoplay)
+    }
+
+    @Test
+    fun sequelStaysFirstWhenUnwatched() {
+        val next = candidate(
+            id = "next_unwatched",
+            channel = currentChannel,
+            title = "سلسلة الحروف الحلقة ٣",
+            publishedAt = now - SuggestionRequest.MILLIS_PER_DAY / 2
+        )
+        val similarOther = candidate(
+            id = "similar_other",
+            channel = "UC_OTHER",
+            title = "سلسلة الحروف"
+        )
+
+        val result = engine.suggest(
+            request(
+                candidates = listOf(similarOther, next),
+                allowed = setOf(currentChannel, "UC_OTHER")
+            )
+        )
+
+        assertTrue(result.items.isNotEmpty())
+        assertEquals("next_unwatched", result.items.first().candidate.videoId)
+        assertEquals(SuggestionCategory.NEXT_IN_SERIES, result.items.first().category)
+        assertEquals(result.items.firstOrNull(), result.bestForAutoplay)
+    }
+
+    @Test
+    fun allRecentlyWatchedFirstRemainsAutoplayTarget() {
+        val candidates = listOf(
+            candidate("w1", "UC_A", "تعلم الحروف"),
+            candidate("w2", "UC_B", "تعلم الحروف")
+        )
+        val history = candidates.map { item ->
+            SuggestionHistoryItem(
+                videoId = item.videoId,
+                channelKey = item.channelKey,
+                lastPositionMs = 120_000L,
+                durationSeconds = 120L,
+                lastWatchedAt = now - SuggestionRequest.MILLIS_PER_DAY
+            )
+        }
+
+        val result = engine.suggest(
+            request(
+                candidates = candidates,
+                allowed = setOf(currentChannel, "UC_A", "UC_B"),
+                history = history
+            )
+        )
+
+        assertTrue(result.items.isNotEmpty())
+        assertEquals(result.items.firstOrNull(), result.bestForAutoplay)
+    }
+
+    @Test
     fun shortsAndDisallowedChannelsAreExcludedAndEmptyIsSafe() {
         val short = candidate("short", "UC_A", "تعلم الحروف", isShort = true)
         val disallowed = candidate("disallowed", "UC_BLOCKED", "تعلم الحروف")
