@@ -1,6 +1,7 @@
 package com.osratube.sharedui.theme
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,10 +43,14 @@ fun OsraDesktopTheme(
         LocalAppLanguage provides language,
         LocalLayoutDirection provides direction
     ) {
+        val typography = osraTypography(language)
         MaterialTheme(
             colorScheme = OsraColorScheme,
-            typography = osraTypography(language),
-            content = content
-        )
+            typography = typography,
+        ) {
+            ProvideTextStyle(typography.bodyLarge) {
+                content()
+            }
+        }
     }
 }
