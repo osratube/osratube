@@ -32,24 +32,19 @@ object PresetChannels {
             descriptionRes = R.string.preset_channel_mobdeoon_desc
         ),
         PresetChannel(
-            name = "مسك",
-            url = "https://www.youtube.com/@MuskChannel",
-            descriptionRes = R.string.preset_channel_musk_desc
-        ),
-        PresetChannel(
             name = "المعتصم بالله همام فخر الدين",
             url = "https://www.youtube.com/@Almoatsm.Fakhreddin",
             descriptionRes = R.string.preset_channel_moatasim_desc
         ),
         PresetChannel(
-            name = "أنس حافظ القرآن",
-            url = "https://www.youtube.com/@AnasforQuran",
-            descriptionRes = R.string.preset_channel_anas_desc
+            name = "قناة سراج",
+            url = "https://www.youtube.com/@sirajshowofficial",
+            descriptionRes = R.string.preset_channel_siraj_desc
         ),
         PresetChannel(
-            name = "المسلم الصغير",
-            url = "https://www.youtube.com/@themuslimkid7608",
-            descriptionRes = R.string.preset_channel_muslimkid_desc
+            name = "قناة زاد الحروف",
+            url = "https://www.youtube.com/@zadalhorof",
+            descriptionRes = R.string.preset_channel_zadalhorof_desc
         )
     )
 }

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,7 +14,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,19 +22,27 @@ import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.osratube.data.entity.ChildGender
+import com.osratube.data.repository.ChannelIndexEngine
+import com.osratube.data.repository.RoomChannelIndexStore
+import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.tv.R
 import com.osratube.tv.TvServices
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvChildDraft
+import com.osratube.tv.data.TvCreatedProfile
 import com.osratube.tv.data.TvPresetChannels
 import com.osratube.tv.data.TvSetupRepository
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
+import com.osratube.tv.worker.ChannelIndexScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val SelectedUrlsSaver = listSaver<Set<String>, String>(
     save = { it.toList() },
@@ -47,9 +53,7 @@ private val SelectedUrlsSaver = listSaver<Set<String>, String>(
 fun TvOnboardingFlow(
     services: TvServices,
     setupRepository: TvSetupRepository,
-    onLanguageSelected: (String) -> Unit,
-    onRecreate: () -> Unit,
-    onFinished: () -> Unit,
+    onFinished: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -57,29 +61,84 @@ fun TvOnboardingFlow(
     var step by rememberSaveable { mutableIntStateOf(0) }
     var childName by rememberSaveable { mutableStateOf("") }
     var genderName by rememberSaveable { mutableStateOf(ChildGender.BOY.name) }
-    var childPinHash by rememberSaveable { mutableStateOf<String?>(null) }
-    var childPinSalt by rememberSaveable { mutableStateOf<String?>(null) }
-    var avatarToken by rememberSaveable { mutableStateOf(TvAvatarPresets.defaultToken) }
     var selectedUrls by rememberSaveable(stateSaver = SelectedUrlsSaver) {
         mutableStateOf<Set<String>>(emptySet())
     }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var pendingLanguageRecreate by remember { mutableStateOf(false) }
-    var isSettingChildPin by rememberSaveable { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+    var createdProfile by remember { mutableStateOf<TvCreatedProfile?>(null) }
+    var prepareJob by remember { mutableStateOf<Job?>(null) }
+    var prepareAttempt by remember { mutableIntStateOf(0) }
+    var preparingOverall by remember { mutableIntStateOf(0) }
+    var preparingFailed by remember { mutableStateOf(false) }
 
-    LaunchedEffect(pendingLanguageRecreate) {
-        if (pendingLanguageRecreate) {
-            withFrameNanos { }
-            pendingLanguageRecreate = false
-            onRecreate()
+    fun finishOnboarding(created: TvCreatedProfile) {
+        if (!preparing && createdProfile == null) return
+        preparing = false
+        prepareJob = null
+        ChannelIndexScheduler.ensureIndexingScheduled(context)
+        onFinished(created.profileId)
+    }
+
+    fun startPreparing(created: TvCreatedProfile) {
+        prepareJob?.cancel()
+        preparing = true
+        createdProfile = created
+        errorMessage = null
+        preparingFailed = false
+        ChannelIndexScheduler.ensureIndexingScheduled(context)
+        if (created.channels.isEmpty()) {
+            finishOnboarding(created)
+            return
+        }
+        val attempt = ++prepareAttempt
+        prepareJob = scope.launch {
+            val engine = ChannelIndexEngine(
+                source = NewPipeChannelIndexSource,
+                store = RoomChannelIndexStore(
+                    videoLibraryDao = services.database.videoLibraryDao(),
+                    channelDao = services.channelDao,
+                    roundStateDao = services.database.indexRoundStateDao()
+                )
+            )
+            var preparationError = false
+            val result = withTimeoutOrNull(30_000L) {
+                try {
+                    engine.indexOnboardingInitial(created.channels) { progress ->
+                        if (attempt == prepareAttempt) {
+                            preparingOverall = maxOf(preparingOverall, progress.overallPercent)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    preparationError = true
+                    null
+                }
+            }
+            if (attempt != prepareAttempt || createdProfile?.profileId != created.profileId) {
+                return@launch
+            }
+            if (result == null) {
+                if (preparationError) {
+                    preparingFailed = true
+                } else {
+                    // Hard 30s timeout: enter Home with whatever has been indexed so far.
+                    finishOnboarding(created)
+                }
+            } else if (result.enteredHome || result.abortedByRateLimit) {
+                finishOnboarding(created)
+            } else {
+                preparingFailed = true
+            }
         }
     }
 
     val gender = runCatching { ChildGender.valueOf(genderName) }
         .getOrDefault(ChildGender.BOY)
 
-    BackHandler(enabled = step > 0 && !(step == 2 && isSettingChildPin)) {
+    BackHandler(enabled = step > 0) {
         if (!isSaving) {
             step -= 1
         }
@@ -95,10 +154,10 @@ fun TvOnboardingFlow(
             val draft = TvChildDraft(
                 name = childName.trim(),
                 gender = gender,
-                avatarToken = avatarToken,
-                passwordEnabled = childPinHash != null && childPinSalt != null,
-                pinHash = childPinHash,
-                pinSalt = childPinSalt,
+                avatarToken = TvAvatarPresets.defaultToken,
+                passwordEnabled = false,
+                pinHash = null,
+                pinSalt = null,
             )
             val selectedPresets = TvPresetChannels.list.filter { it.url in selectedUrls }
 
@@ -106,8 +165,9 @@ fun TvOnboardingFlow(
                 setupRepository.createProfile(draft, selectedPresets)
             }
 
-            if (result.isSuccess) {
-                onFinished()
+            val created = result.getOrNull()
+            if (created != null) {
+                startPreparing(created)
             } else {
                 isSaving = false
                 errorMessage = context.getString(R.string.onboarding_setup_failed)
@@ -121,11 +181,7 @@ fun TvOnboardingFlow(
                 TvSecondaryButton(
                     onClick = {
                         if (!isSaving) {
-                            if (step == 2 && isSettingChildPin) {
-                                isSettingChildPin = false
-                            } else {
-                                step -= 1
-                            }
+                            step -= 1
                         }
                     },
                     modifier = Modifier.align(Alignment.CenterStart),
@@ -141,7 +197,7 @@ fun TvOnboardingFlow(
                 modifier = Modifier.align(Alignment.Center),
             )
             Text(
-                text = stringResource(R.string.onboarding_step, step + 1, 4),
+                text = stringResource(R.string.onboarding_step, step + 1, 3),
                 style = MaterialTheme.typography.bodyLarge,
                 color = TvTextSecondary,
                 modifier = Modifier.align(Alignment.CenterEnd),
@@ -155,38 +211,30 @@ fun TvOnboardingFlow(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            when (step) {
-                0 -> TvLanguageStep(
-                    currentCode = services.localeManager.currentCode(),
-                    onLanguageSelected = { code ->
-                        val languageChanged = code != services.localeManager.currentCode()
-                        onLanguageSelected(code)
-                        step = 1
-                        pendingLanguageRecreate = languageChanged
+            if (preparing && createdProfile != null) {
+                val created = createdProfile!!
+                TvPreparingStep(
+                    overallPercent = preparingOverall,
+                    failed = preparingFailed,
+                    onSkip = {
+                        prepareJob?.cancel()
+                        finishOnboarding(created)
                     },
+                    onRetry = { startPreparing(created) },
                 )
-
-                1 -> TvParentPinStep(
+            } else when (step) {
+                0 -> TvParentPinStep(
                     pinManager = services.pinManager,
-                    onCompleted = { step = 2 },
+                    onCompleted = { step = 1 },
+                    onSkip = { step = 1 },
                 )
 
-                2 -> TvChildStep(
+                1 -> TvChildStep(
                     name = childName,
                     gender = gender,
-                    avatarToken = avatarToken,
-                    childPinHash = childPinHash,
-                    childPinSalt = childPinSalt,
                     onNameChange = { childName = it },
                     onGenderChange = { genderName = it.name },
-                    onAvatarTokenChange = { avatarToken = it },
-                    onChildPinChanged = { hash, salt ->
-                        childPinHash = hash
-                        childPinSalt = salt
-                    },
-                    onContinue = { step = 3 },
-                    isSettingPin = isSettingChildPin,
-                    onSettingPinChange = { isSettingChildPin = it },
+                    onContinue = { step = 2 },
                 )
 
                 else -> TvChannelsStep(

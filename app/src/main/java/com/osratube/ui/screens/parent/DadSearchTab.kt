@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -25,8 +26,10 @@ import com.osratube.core.extractor.SearchResults
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.toChannelTarget
 import com.osratube.core.model.toStreamInfoItem
+import com.osratube.data.local.ChannelDao
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.components.rememberOriginalVideoTitle
+import com.osratube.ui.search.PhoneParentSearchState
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -35,14 +38,43 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 @Composable
 fun DadSearchTab(
+    channelDao: ChannelDao,
+    searchState: PhoneParentSearchState,
     onPlayVideo: (StreamInfoItem, String) -> Unit,
     onOpenChannel: (ChannelTarget) -> Unit,
     onExitParentMode: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var searchQuery by remember { mutableStateOf("") }
-    var searchResults by remember { mutableStateOf(SearchResults(emptyList(), emptyList())) }
     var isSearching by remember { mutableStateOf(false) }
+    val allBlockedVideos by channelDao.getAllBlockedVideos().collectAsState(initial = null)
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = searchState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = searchState.scrollOffset,
+    )
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                searchState.scrollIndex = index
+                searchState.scrollOffset = offset
+            }
+    }
+    val blockedIds = allBlockedVideos?.map { it.videoId }?.toSet()
+    val visibleResults = if (blockedIds == null) {
+        SearchResults(emptyList(), emptyList())
+    } else {
+        SearchResults(
+            channels = searchState.searchResults.channels,
+            videos = searchState.searchResults.videos.filterNot { it.videoId in blockedIds },
+        )
+    }
+    LaunchedEffect(allBlockedVideos) {
+        val blocked = allBlockedVideos ?: return@LaunchedEffect
+        val blockedSet = blocked.map { it.videoId }.toSet()
+        val filtered = searchState.searchResults.copy(
+            videos = searchState.searchResults.videos.filterNot { it.videoId in blockedSet }
+        )
+        if (filtered != searchState.searchResults) searchState.setResults(filtered)
+    }
 
     Column(
         modifier = Modifier
@@ -66,8 +98,8 @@ fun DadSearchTab(
         Spacer(modifier = Modifier.height(14.dp))
 
         OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
+            value = searchState.query,
+            onValueChange = { searchState.query = it },
             placeholder = { Text(stringResource(id = R.string.dad_search_placeholder)) },
             leadingIcon = {
                 Icon(
@@ -77,7 +109,7 @@ fun DadSearchTab(
                 )
             },
             trailingIcon = {
-                if (searchQuery.isNotBlank()) {
+                if (searchState.query.isNotBlank()) {
                     Text(
                         text = stringResource(id = R.string.search_btn),
                         color = TealPrimary,
@@ -85,11 +117,14 @@ fun DadSearchTab(
                         modifier = Modifier
                             .clickable {
                                 isSearching = true
+                                searchState.scrollIndex = 0
+                                searchState.scrollOffset = 0
+                                scope.launch { runCatching { listState.scrollToItem(0) } }
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val results = NewPipeVideoExtractor.search(searchQuery.trim())
+                                        val results = NewPipeVideoExtractor.search(searchState.query.trim())
                                         withContext(Dispatchers.Main) {
-                                            searchResults = results
+                                            searchState.setResults(results)
                                             isSearching = false
                                         }
                                     } catch (e: Exception) {
@@ -110,14 +145,14 @@ fun DadSearchTab(
         Spacer(modifier = Modifier.height(16.dp))
 
         Box(modifier = Modifier.weight(1f)) {
-            if (isSearching) {
+            if (isSearching || (allBlockedVideos == null && searchState.searchResults.videos.isNotEmpty())) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = TealPrimary)
                 }
-            } else if (searchResults.videos.isEmpty() && searchResults.channels.isEmpty()) {
+            } else if (visibleResults.videos.isEmpty() && visibleResults.channels.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (searchQuery.isBlank())
+                        text = if (searchState.query.isBlank())
                             stringResource(id = R.string.dad_search_empty_hint)
                         else
                             stringResource(id = R.string.search_no_results),
@@ -126,10 +161,11 @@ fun DadSearchTab(
                 }
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(searchResults.videos) { item ->
+                    items(visibleResults.videos) { item ->
                         val videoId = item.videoId
                         val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
                         val fallbackUrl = if (videoId.isNotBlank()) "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" else null
@@ -183,7 +219,7 @@ fun DadSearchTab(
                             }
                         }
                     }
-                    items(searchResults.channels) { item ->
+                    items(visibleResults.channels) { item ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()

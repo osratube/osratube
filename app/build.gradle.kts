@@ -13,23 +13,42 @@ android {
         applicationId = "com.osratube"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = providers.gradleProperty("OSRA_VERSION_CODE").orNull?.toIntOrNull() ?: 1
+        versionName = providers.gradleProperty("OSRA_VERSION_NAME").orNull?.takeIf { it.isNotBlank() } ?: "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    buildTypes {
-        release {
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+    signingConfigs {
+        create("release") {
+            val storePath = providers.gradleProperty("OSRA_STORE_FILE").orNull
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = providers.gradleProperty("OSRA_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("OSRA_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("OSRA_KEY_PASSWORD").get()
             }
         }
     }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            signingConfig = signingConfigs.getByName("release")
+        }
+    }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
         isCoreLibraryDesugaringEnabled = true // <-- أضف هذا السطر
     }
     buildFeatures {
@@ -52,6 +71,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
@@ -65,13 +85,14 @@ dependencies {
 
     // محرك استخراج بيانات يوتيوب (NewPipeExtractor)
     //implementation("com.github.teamnewpipe:NewPipeExtractor:v0.26.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    implementation(libs.newpipe.extractor)
 
     // مكتبة الاتصال بالإنترنت OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // مشغل الفيديو الحديث من جوجل (Media3 / ExoPlayer)
     implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.cast)
 

@@ -46,6 +46,7 @@ import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
+import com.osratube.data.local.VideoLibraryDao
 import com.osratube.data.repository.ChildFeedStore
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.ChannelScreenRepository
@@ -118,6 +119,7 @@ fun ChildShellScreen(
     feedStore: ChildFeedStore,
     feedCoordinator: ChildFeedSyncCoordinator,
     channelRepository: ChannelScreenRepository,
+    videoLibraryDao: VideoLibraryDao? = null,
     onPlayVideo: (PlayableVideo) -> Unit,
     onSwitchProfile: () -> Unit
 ) {
@@ -194,6 +196,7 @@ fun ChildShellScreen(
                 extractor = extractor,
                 feedStore = feedStore,
                 feedCoordinator = feedCoordinator,
+                videoLibraryDao = videoLibraryDao,
                 selectedTab = selectedTab,
                 onOpenChannel = { selectedChannelTarget = it },
                 onPlayVideo = onPlayVideo,
@@ -334,6 +337,7 @@ private fun ChildContent(
     extractor: VideoExtractor,
     feedStore: ChildFeedStore,
     feedCoordinator: ChildFeedSyncCoordinator,
+    videoLibraryDao: VideoLibraryDao? = null,
     selectedTab: ChildSidebarTab,
     onOpenChannel: (ChannelTarget) -> Unit,
     onPlayVideo: (PlayableVideo) -> Unit,
@@ -351,9 +355,11 @@ private fun ChildContent(
             )
 
             ChildSidebarTab.SEARCH -> ChildSearchScreen(
+                profileId = profile.id,
                 approvedChannels = approvedChannels,
                 blockedVideoIds = blockedVideoIds,
                 extractor = extractor,
+                videoLibraryDao = videoLibraryDao,
                 onOpenChannel = onOpenChannel,
                 onPlayVideo = onPlayVideo
             )

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -34,11 +36,32 @@ fun TvVideoRow(
     onOpenRail: () -> Unit,
     modifier: Modifier = Modifier,
     firstCardFocusRequester: FocusRequester? = null,
+    focusedCardIndex: Int = 0,
+    focusedCardFocusRequester: FocusRequester? = null,
+    listState: LazyListState? = null,
     showLoadMore: Boolean = false,
     isLoadingMore: Boolean = false,
     onLoadMore: () -> Unit = {},
 ) {
-    val listState = rememberLazyListState()
+    val internalListState = rememberLazyListState()
+    val resolvedListState = listState ?: internalListState
+    val lastVisibleIndex = resolvedListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+
+    LaunchedEffect(
+        lastVisibleIndex,
+        videos.size,
+        showLoadMore,
+        isLoadingMore,
+    ) {
+        if (
+            showLoadMore &&
+            !isLoadingMore &&
+            videos.isNotEmpty() &&
+            lastVisibleIndex >= videos.size - 3
+        ) {
+            onLoadMore()
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
@@ -48,12 +71,15 @@ fun TvVideoRow(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
         )
         LazyRow(
-            state = listState,
+            state = resolvedListState,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
             videos.forEachIndexed { index, video ->
-                item(key = video.videoId) {
+                val videoKey = video.videoId
+                    .ifBlank { video.videoUrl }
+                    .ifBlank { "video_$index" }
+                item(key = videoKey) {
                     var cardModifier: Modifier = Modifier
                     if (index == 0) {
                         cardModifier = cardModifier
@@ -61,6 +87,9 @@ fun TvVideoRow(
                         if (firstCardFocusRequester != null) {
                             cardModifier = cardModifier.focusRequester(firstCardFocusRequester)
                         }
+                    }
+                    if (focusedCardFocusRequester != null && index == focusedCardIndex) {
+                        cardModifier = cardModifier.focusRequester(focusedCardFocusRequester)
                     }
                     TvVideoCard(
                         video = video,

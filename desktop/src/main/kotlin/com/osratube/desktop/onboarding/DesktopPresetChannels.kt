@@ -13,9 +13,8 @@ object DesktopPresetChannels {
         DesktopPresetChannel("عدنان معلم القرآن", "https://www.youtube.com/@AdnanQuran"),
         DesktopPresetChannel("عالم زيدو", "https://www.youtube.com/@zidoworld3421"),
         DesktopPresetChannel("مبدعون", "https://www.youtube.com/@Mobdeoon"),
-        DesktopPresetChannel("مسك", "https://www.youtube.com/@MuskChannel"),
         DesktopPresetChannel("المعتصم بالله همام فخر الدين", "https://www.youtube.com/@Almoatsm.Fakhreddin"),
-        DesktopPresetChannel("أنس حافظ القرآن", "https://www.youtube.com/@AnasforQuran"),
-        DesktopPresetChannel("المسلم الصغير", "https://www.youtube.com/@themuslimkid7608")
+        DesktopPresetChannel("قناة سراج", "https://www.youtube.com/@sirajshowofficial"),
+        DesktopPresetChannel("قناة زاد الحروف", "https://www.youtube.com/@zadalhorof")
     )
 }

@@ -46,8 +46,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.osratube.core.model.ChannelIndexStatus
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.BlockedVideo
+import com.osratube.data.entity.ChannelIndexState
 import com.osratube.data.entity.ChildGender
 import com.osratube.data.entity.ChildProfile
 import com.osratube.sharedui.components.ProfileAvatar
@@ -76,6 +78,7 @@ private enum class ChildDetailsTab {
 fun ChildManagementScreen(
     child: ChildProfile,
     approvedChannels: List<AllowedChannel>,
+    channelIndexStates: Map<String, ChannelIndexState> = emptyMap(),
     blockedVideos: List<BlockedVideo>,
     watchedSecondsToday: Long,
     actions: ChildManagementActions,
@@ -207,6 +210,7 @@ fun ChildManagementScreen(
                 when (selectedTab) {
                     ChildDetailsTab.APPROVED -> ApprovedChannelsContent(
                         channels = approvedChannels,
+                        channelIndexStates = channelIndexStates,
                         onRemove = actions::removeChannel
                     )
 
@@ -323,6 +327,7 @@ fun ChildFormDialog(
 @Composable
 private fun ApprovedChannelsContent(
     channels: List<AllowedChannel>,
+    channelIndexStates: Map<String, ChannelIndexState>,
     onRemove: (AllowedChannel) -> Unit
 ) {
     if (channels.isEmpty()) {
@@ -365,16 +370,37 @@ private fun ApprovedChannelsContent(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        if (channel.videoCount > 0) {
+                        val indexState = channelIndexStates[channel.channelKey]
+                        val indexedCount = indexState?.indexedVideosCount ?: channel.videoCount.toInt()
+                        if (indexedCount > 0) {
                             Text(
                                 text = stringResource(
                                     Res.string.video_count_label,
-                                    channel.videoCount
+                                    indexedCount
                                 ),
                                 fontSize = 12.sp,
                                 color = TextMuted
                             )
                         }
+                        val statusRes = when (indexState?.status) {
+                            ChannelIndexStatus.RUNNING -> Res.string.index_status_running
+                            ChannelIndexStatus.COMPLETED -> if (indexState.isPartial) {
+                                Res.string.index_status_partial
+                            } else {
+                                Res.string.index_status_complete
+                            }
+                            ChannelIndexStatus.FAILED -> Res.string.index_status_failed
+                            ChannelIndexStatus.PENDING, null -> Res.string.index_status_paused
+                        }
+                        Text(
+                            text = stringResource(statusRes),
+                            fontSize = 11.sp,
+                            color = when (indexState?.status) {
+                                ChannelIndexStatus.COMPLETED -> TealPrimary
+                                ChannelIndexStatus.FAILED -> ErrorRed
+                                else -> TextMuted
+                            }
+                        )
                     }
                     TextButton(onClick = { onRemove(channel) }) {
                         Text(

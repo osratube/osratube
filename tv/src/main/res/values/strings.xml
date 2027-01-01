@@ -26,7 +26,8 @@
     <string name="onboarding_continue">Continue</string>
 
     <string name="onboarding_parent_pin_title">Create a parent PIN</string>
-    <string name="onboarding_parent_pin_subtitle">This PIN protects the parent area. Do not use 0000.</string>
+    <string name="onboarding_parent_pin_subtitle">This PIN protects the parent area. You can also set it later.</string>
+    <string name="onboarding_pin_skip">Skip for now</string>
 
     <string name="pin_enter_title">Enter a 4-digit PIN</string>
     <string name="pin_confirm_title">Confirm the 4-digit PIN</string>
@@ -45,6 +46,7 @@
     <string name="child_gender_label">Avatar</string>
     <string name="child_boy">Boy</string>
     <string name="child_girl">Girl</string>
+    <string name="onboarding_child_gender_continue_hint">Enter the child name first, then choose the gender to continue.</string>
     <string name="child_avatar_title">Choose avatar</string>
 
     <string name="child_pin_title">Optional child PIN</string>
@@ -57,9 +59,24 @@
     <string name="onboarding_channels_title">Choose starter channels</string>
     <string name="onboarding_channels_subtitle">Optional. You can skip this and add channels later.</string>
     <string name="onboarding_channels_selected">%1$d selected</string>
+    <string name="preset_channel_zakaria_desc">Short surahs, letters and numbers</string>
+    <string name="preset_channel_kids_islamweb_desc">Prophet stories, manners and tajweed</string>
+    <string name="preset_channel_adnan_desc">Surahs, remembrances and nasheeds for kids</string>
+    <string name="preset_channel_zido_desc">Prophetic hadiths, meaningful stories and nasheeds, from an educational platform supervised by specialists</string>
+    <string name="preset_channel_mobdeoon_desc">Teaching prayer, Quran stories, fasting and the human body; generally suits ages 9 and up</string>
+    <string name="preset_channel_moatasim_desc">Educational daily life between a father and his son, in Modern Standard Arabic</string>
+    <string name="preset_channel_siraj_desc">Educational and entertaining content for kids</string>
+    <string name="preset_channel_zadalhorof_desc">Teaching letters and reading for kids</string>
     <string name="onboarding_create_profile">Create profile</string>
     <string name="onboarding_creating_profile">Creating profile…</string>
     <string name="onboarding_setup_failed">Could not finish setup. Try again.</string>
+    <string name="tv_onboarding_preparing_title">Preparing your channels…</string>
+    <string name="tv_onboarding_preparing_subtitle">We index a first batch of videos for every selected channel before entering Home.</string>
+    <string name="tv_onboarding_preparing_failed_title">Couldn\'t prepare some channels</string>
+    <string name="tv_onboarding_preparing_failed_subtitle">The rest were prepared. You can retry or skip now.</string>
+    <string name="tv_onboarding_skip">Skip now</string>
+    <string name="tv_onboarding_retry">Retry</string>
+    <string name="tv_onboarding_channel_failed">Failed</string>
 
     <string name="picker_title">Who is watching?</string>
     <string name="picker_subtitle">Choose a child profile to continue.</string>
@@ -108,6 +125,12 @@
     <string name="player_repeat">Repeat</string>
     <string name="player_repeat_on">Repeat: On</string>
     <string name="player_repeat_off">Repeat: Off</string>
+    <string name="player_repeat_next">Repeat: Next suggestion</string>
+    <string name="player_previous">Previous</string>
+    <string name="player_next">Next</string>
+    <string name="player_replay">Replay</string>
+    <string name="player_seek_updating">Instant update</string>
+    <string name="player_seek_buffering">Preparing position</string>
     <string name="player_like">Favorite</string>
     <string name="player_settings">Settings</string>
     <string name="player_sleep_timer">Sleep timer</string>
@@ -126,6 +149,8 @@
     <string name="search_empty_subtitle">Search for videos from channels approved by your parents.</string>
     <string name="search_no_results">No videos found</string>
     <string name="search_disabled">Search is disabled for this profile</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_online_hint">Search YouTube within approved channels</string>
     <string name="favorites_empty">No favorite videos yet</string>
     <string name="favorites_empty_subtitle">Tap the heart icon while playing a video to add it here.</string>
     <string name="switch_profile">Switch profile</string>
@@ -181,6 +206,20 @@
     <string name="time_limit_title">Daily Watch Limit</string>
     <string name="time_unlimited">Unlimited</string>
     <string name="btn_remove_channel">Remove Channel</string>
+    <string name="tv_btn_refresh">Refresh</string>
+    <string name="tv_btn_full_sync">Sync</string>
+    <string name="tv_index_status_pending">Paused</string>
+    <string name="tv_index_status_waiting_turn">Waiting for its turn</string>
+    <string name="tv_index_status_backoff_until">Paused / backoff until %1$s</string>
+    <string name="tv_index_status_failed_retry">Failed — retry</string>
+    <string name="tv_index_status_paused_globally_until">Paused globally until %1$s</string>
+    <string name="tv_index_status_indexing">Indexing… %1$d videos</string>
+    <string name="tv_index_status_complete">✓ %1$d videos indexed</string>
+    <string name="tv_index_status_complete_partial">✓ %1$d videos indexed (partial)</string>
+    <string name="tv_index_status_failed">Index failed — press Refresh to retry</string>
+    <string name="tv_index_retry">Retry</string>
+    <string name="tv_index_resume">Resume</string>
+    <string name="tv_index_retry_now">Retry now</string>
     <string name="parent_play_video">Play Video</string>
     <string name="dialog_add_child_title">Add Child Profile</string>
     <string name="default_quality_title">Default Quality</string>
@@ -203,4 +242,26 @@
     <string name="dialog_discard_title">Discard Changes?</string>
     <string name="dialog_discard_message">You have unsaved changes. Do you want to leave without saving?</string>
     <string name="dialog_discard_confirm">Discard</string>
+    <string name="dialog_remove_channel_title">Remove Channel</string>
+    <string name="dialog_remove_channel_message">Are you sure you want to remove \"%s\" from this child\'s approved channels?</string>
+    <string name="dialog_unblock_video_title">Unblock Video</string>
+    <string name="dialog_unblock_video_message">Are you sure you want to unblock this video?</string>
+    <string name="btn_approve_channel">Approve Channel</string>
+    <string name="section_continue_watching">Continue Watching</string>
+    <string name="section_new_videos">New Videos</string>
+    <string name="section_discover">Discover</string>
+    <string name="new_videos_available_badge">New videos available · Click to refresh</string>
+    <string name="update_available_title">Update available (v%1$s)</string>
+    <string name="update_urgent_title">Urgent YouTube fix available (v%1$s)</string>
+    <string name="update_extraction_warning_title">YouTube extraction issue detected</string>
+    <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
+    <string name="update_now_btn">Update now</string>
+    <string name="update_later_btn">Later</string>
+    <string name="update_cancel_download_btn">Cancel download</string>
+    <string name="update_install_ready_btn">Install update</string>
+    <string name="update_permission_required">Allow installing apps from this source, then tap Install update.</string>
+    <string name="update_check_btn">Check for update</string>
+    <string name="update_downloading_pct">Downloading update… %1$d%%</string>
+    <string name="update_up_to_date">You are on the latest version</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>

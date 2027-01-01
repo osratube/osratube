@@ -59,6 +59,8 @@ import java.util.Locale
 private val ControlBackground = Color.Black.copy(alpha = 0.45f)
 private val ControlBorder = Color.White.copy(alpha = 0.12f)
 
+enum class PhoneRepeatMode { Off, One, Next }
+
 @OptIn(ExperimentalMaterial3Api::class, UnstableApi::class)
 @Composable
 internal fun PlayerControlsOverlay(
@@ -80,8 +82,8 @@ internal fun PlayerControlsOverlay(
     onBack: () -> Unit,
     qualityLabel: String?,
     onQuality: () -> Unit,
-    isLooping: Boolean,
-    onToggleLoop: () -> Unit,
+    repeatMode: PhoneRepeatMode,
+    onToggleRepeat: () -> Unit,
     onSettings: () -> Unit,
     onTogglePlayback: () -> Unit,
     onSeekBackward: () -> Unit,
@@ -184,13 +186,21 @@ internal fun PlayerControlsOverlay(
                     Spacer(modifier = Modifier.width(4.dp))
 
                     PlayerCircleButton(
-                        iconRes = R.drawable.ic_loop,
-                        contentDescription = stringResource(id = R.string.loop_video),
+                        iconRes = if (repeatMode == PhoneRepeatMode.Next) {
+                            R.drawable.ic_skip_next
+                        } else {
+                            R.drawable.ic_loop
+                        },
+                        contentDescription = when (repeatMode) {
+                            PhoneRepeatMode.Off -> stringResource(id = R.string.player_repeat_off)
+                            PhoneRepeatMode.One -> stringResource(id = R.string.player_repeat_on)
+                            PhoneRepeatMode.Next -> stringResource(id = R.string.player_repeat_next)
+                        },
                         size = topButtonSize,
                         iconSize = topIconSize,
-                        isActive = isLooping,
+                        isActive = repeatMode != PhoneRepeatMode.Off,
                         enabled = !isCasting,
-                        onClick = onToggleLoop
+                        onClick = onToggleRepeat
                     )
 
                     Spacer(modifier = Modifier.width(4.dp))

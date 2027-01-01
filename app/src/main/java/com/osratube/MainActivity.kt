@@ -7,21 +7,38 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.navigation.AppScreenState
+import com.osratube.core.navigation.ParentNavTab
+import com.osratube.core.search.SearchSessionHolder
+import com.osratube.core.update.AppUpdateStatus
+import com.osratube.core.update.InstallOutcome
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
@@ -39,6 +56,7 @@ import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
+import com.osratube.data.update.AppUpdateManager
 import com.osratube.extractor.AppDownloader
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.ui.screens.channel.ChannelScreen
@@ -52,11 +70,18 @@ import com.osratube.ui.screens.parent.ParentDashboardScreen
 import com.osratube.ui.screens.picker.ProfilePickerScreen
 import com.osratube.ui.screens.pin.CustomPinKeypadScreen
 import com.osratube.ui.components.LocalShowOriginalTitles
+import com.osratube.ui.screens.pin.ParentPinSetupScreen
+import com.osratube.ui.screens.player.PlayerDiagnostics
 import com.osratube.ui.screens.player.VideoPlayerScreen
 import com.osratube.ui.screens.playlist.PlaylistDetailScreen
 import com.osratube.ui.screens.timeover.TimeOverScreen
+import com.osratube.ui.search.PhoneChildSearchState
+import com.osratube.ui.search.PhoneParentSearchState
 import com.osratube.ui.theme.BgCream
+import com.osratube.ui.theme.BlueButton
+import com.osratube.ui.theme.ErrorRed
 import com.osratube.ui.theme.OsraTubeTheme
+import com.osratube.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +98,7 @@ class MainActivity : AppCompatActivity() {
             AppDownloader.init(),
             Localization(LocaleHelper.getCurrentLanguageCode())
         )
+        PlayerDiagnostics.installExtractionPathLogger(this)
         val database = AppDatabase.getDatabase(this)
         lifecycleScope.launch(Dispatchers.IO) {
             MetadataLocaleManager.ensureCurrentLocale(
@@ -81,7 +107,8 @@ class MainActivity : AppCompatActivity() {
             )
         }
         val pinManager = PinManager(
-            SharedPreferencesKeyValueStore(this, "osratube_security")
+            SharedPreferencesKeyValueStore(this, "osratube_security"),
+            createDefaultPin = false
         )
         val sponsorBlockManager = SponsorBlockManager(
             SharedPreferencesKeyValueStore(this, "osratube_sponsorblock")
@@ -126,8 +153,35 @@ fun AppRoot(
     val context = LocalContext.current
     val lifecycleOwner = remember(context) { context.findActivity() as? LifecycleOwner }
 
+    val updateManager = remember(context) { AppUpdateManager.get(context) }
+    var startupUpdateStatus by remember { mutableStateOf<AppUpdateStatus.Available?>(null) }
+    var showStartupUpdateDialog by remember { mutableStateOf(false) }
+    var isStartupDownloading by remember { mutableStateOf(false) }
+    var startupDownloadPct by remember { mutableIntStateOf(0) }
+    var startupUpdateNotice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val result = updateManager.checkForUpdate(force = true)
+        if (result is AppUpdateStatus.Available) {
+            startupUpdateStatus = result
+            showStartupUpdateDialog = true
+        }
+    }
+
     val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
     var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
+    val childSearchSessions = remember {
+        SearchSessionHolder<String, PhoneChildSearchState>(trim = { it.trim() })
+    }
+    val parentSearchSessions = remember {
+        SearchSessionHolder<String, PhoneParentSearchState>(trim = { it.trim() })
+    }
+    var selectedParentTab by remember { mutableStateOf(ParentNavTab.HOME) }
+    fun clearAllSearchSessions() {
+        childSearchSessions.clearAll()
+        parentSearchSessions.clearAll()
+        selectedParentTab = ParentNavTab.HOME
+    }
 
     // إذا لم يكتمل المعالج، نعرضه أولاً
     var currentScreen by rememberSaveable {
@@ -153,7 +207,8 @@ fun AppRoot(
             val feedStore = RoomChildFeedStore(
                 channelDao = channelDao,
                 videoLibraryDao = videoLibraryDao,
-                channelRepository = channelRepository
+                channelRepository = channelRepository,
+                watchHistoryDao = database.watchHistoryDao()
             )
             ChildHomeState(
                 profileId = profile.id,
@@ -181,12 +236,25 @@ fun AppRoot(
         }
     }
 
-    LaunchedEffect(childHomeState, currentScreen, refreshFeedOnResume) {
-        if (currentScreen == AppScreenState.CHILD_FEED) {
-            val state = childHomeState ?: return@LaunchedEffect
-            val force = refreshFeedOnResume
-            refreshFeedOnResume = false
-            state.start(force)
+    var selectedChildTab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
+
+    LaunchedEffect(childHomeState, currentScreen, selectedChildTab) {
+        if (currentScreen == AppScreenState.CHILD_FEED && selectedChildTab == ChildTab.HOME) {
+            childHomeState?.start(force = false)
+            childHomeState?.refreshIfPending()
+        }
+    }
+
+    LaunchedEffect(videoLibraryDao, childHomeState) {
+        var lastSeenCompletedAt = System.currentTimeMillis()
+        videoLibraryDao.observeAllIndexStates().collect { states ->
+            val newestCompletedAt = states
+                .filter { it.status == com.osratube.core.model.ChannelIndexStatus.COMPLETED }
+                .maxOfOrNull { it.updatedAt } ?: 0L
+            if (newestCompletedAt > lastSeenCompletedAt) {
+                lastSeenCompletedAt = newestCompletedAt
+                childHomeState?.markNewVideosAvailable()
+            }
         }
     }
 
@@ -204,12 +272,12 @@ fun AppRoot(
     var selectedChannelUrl by rememberSaveable { mutableStateOf("") }
     var selectedChannelTarget by remember { mutableStateOf<ChannelTarget?>(null) }
     var selectedChannelReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
+    val channelVideoListStates = remember { mutableMapOf<String, LazyListState>() }
     var selectedPlaylist by remember { mutableStateOf<ChannelPlaylistUi?>(null) }
     var selectedPlaylistHeader by remember { mutableStateOf<ChannelHeaderUi?>(null) }
     var selectedPlaylistReturnScreen by remember { mutableStateOf(AppScreenState.CHILD_FEED) }
     var playlistQueue by remember { mutableStateOf<List<ChannelVideoUi>>(emptyList()) }
     var playlistQueueIndex by remember { mutableStateOf(0) }
-    var selectedChildTab by rememberSaveable { mutableStateOf(ChildTab.HOME) }
     var isDadPlayingVideo by rememberSaveable { mutableStateOf(false) }
 
     fun clearPlaybackSession() {
@@ -251,6 +319,7 @@ fun AppRoot(
         val profile = activeProfile ?: return
 
         if (timeLimitManager.hasReachedLimit(profile.id, profile.dailyLimitMinutes, profile.timeLimitEnabled)) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -304,6 +373,7 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -329,6 +399,7 @@ fun AppRoot(
                 profile.timeLimitEnabled
             )
         ) {
+            clearAllSearchSessions()
             endPlayerSession()
             currentScreen = AppScreenState.TIME_OVER_SCREEN
             return
@@ -420,6 +491,7 @@ fun AppRoot(
                     selectedChannelUrl = nextChannelUrl
                 },
                 onTimeLimitReached = {
+                    clearAllSearchSessions()
                     endPlayerSession()
                     currentScreen = AppScreenState.TIME_OVER_SCREEN
                 },
@@ -487,6 +559,7 @@ fun AppRoot(
                     pinManager = pinManager,
                     onboardingManager = onboardingManager,
                     onFinished = { firstChildId ->
+                        clearAllSearchSessions()
                         activeProfileId = firstChildId
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
@@ -499,12 +572,28 @@ fun AppRoot(
                     profiles = profiles,
                     channelDao = channelDao,
                     onSelectProfile = { profile ->
+                        clearAllSearchSessions()
                         endPlayerSession()
                         activeProfileId = profile.id
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
                     },
-                    onOpenSettings = { currentScreen = AppScreenState.PIN_KEYPAD }
+                    onOpenSettings = {
+                        clearAllSearchSessions()
+                        currentScreen = if (pinManager.isPinSet()) {
+                            AppScreenState.PIN_KEYPAD
+                        } else {
+                            AppScreenState.PARENT_PIN_SETUP
+                        }
+                    }
+                )
+            }
+
+            AppScreenState.PARENT_PIN_SETUP -> {
+                ParentPinSetupScreen(
+                    pinManager = pinManager,
+                    onCancel = { currentScreen = AppScreenState.PROFILE_PICKER },
+                    onSuccess = { currentScreen = AppScreenState.PARENT_DASHBOARD }
                 )
             }
 
@@ -517,6 +606,9 @@ fun AppRoot(
             }
 
             AppScreenState.CHILD_FEED -> {
+                val childSearchState = activeProfile?.let { profile ->
+                    childSearchSessions.getOrPut(profile.id) { PhoneChildSearchState() }
+                }
                 ChildShellScreen(
                     selectedTab = selectedChildTab,
                     onTabSelected = { selectedChildTab = it },
@@ -525,7 +617,9 @@ fun AppRoot(
                     homeState = childHomeState,
                     homeGridState = childHomeGridState,
                     activeProfile = activeProfile,
+                    searchState = childSearchState,
                     onSwitchAccount = {
+                        clearAllSearchSessions()
                         endPlayerSession()
                         currentScreen = AppScreenState.PROFILE_PICKER
                     },
@@ -551,12 +645,17 @@ fun AppRoot(
                 val target = selectedChannelTarget
                 val profile = activeProfile
                 if (target != null && profile != null) {
+                    val channelListKey = "${target.channelKey ?: target.channelUrl}:${profile.id}"
+                    val channelVideoListState = remember(channelListKey) {
+                        channelVideoListStates.getOrPut(channelListKey) { LazyListState() }
+                    }
                     PlayerOverlay {
                         Column(modifier = Modifier.fillMaxSize()) {
                             Box(modifier = Modifier.weight(1f)) {
                                 ChannelScreen(
                                     target = target,
                                     mode = ChannelScreenMode.Child(profile),
+                                    videoListState = channelVideoListState,
                                     onBack = {
                                         val returningToPlayer =
                                             selectedChannelReturnScreen == AppScreenState.VIDEO_PLAYER &&
@@ -676,6 +775,7 @@ fun AppRoot(
             }
 
             AppScreenState.PARENT_DASHBOARD -> {
+                val parentSearchState = parentSearchSessions.getOrPut("parent") { PhoneParentSearchState() }
                 ParentDashboardScreen(
                     channelDao = channelDao,
                     watchHistoryDao = database.watchHistoryDao(),
@@ -683,6 +783,9 @@ fun AppRoot(
                     sponsorBlockManager = sponsorBlockManager,
                     timeLimitManager = timeLimitManager,
                     profiles = profiles,
+                    selectedTab = selectedParentTab,
+                    onSelectTab = { selectedParentTab = it },
+                    parentSearchState = parentSearchState,
                     onSelectVideoToWatch = { video, url ->
                         playbackPositions.clear()
                         playlistQueue = emptyList()
@@ -694,12 +797,104 @@ fun AppRoot(
                         currentScreen = AppScreenState.VIDEO_PLAYER
                     },
                     onExitParentMode = {
+                        clearAllSearchSessions()
                         endPlayerSession()
                         currentScreen = AppScreenState.PROFILE_PICKER
                     }
                 )
             }
         }
+    }
+
+    val pendingUpdate = startupUpdateStatus
+    if (showStartupUpdateDialog && pendingUpdate != null) {
+        val isArabic = java.util.Locale.getDefault().language == "ar"
+        val notes = if (isArabic) {
+            pendingUpdate.info.notesAr.ifBlank { pendingUpdate.info.notesEn }
+        } else {
+            pendingUpdate.info.notesEn.ifBlank { pendingUpdate.info.notesAr }
+        }
+        val isCached = remember(pendingUpdate.info, isStartupDownloading) {
+            updateManager.isApkCached(pendingUpdate.info)
+        }
+        AlertDialog(
+            onDismissRequest = {
+                if (!isStartupDownloading) showStartupUpdateDialog = false
+            },
+            title = {
+                Text(
+                    text = stringResource(
+                        id = if (pendingUpdate.isUrgent) R.string.update_urgent_title else R.string.update_available_title,
+                        pendingUpdate.info.latestVersionName
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = if (pendingUpdate.isUrgent) ErrorRed else BlueButton
+                )
+            },
+            text = {
+                Column {
+                    if (notes.isNotBlank()) {
+                        Text(text = notes, color = TextSecondary)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    if (isStartupDownloading) {
+                        LinearProgressIndicator(
+                            progress = { startupDownloadPct / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = stringResource(id = R.string.update_downloading_pct, startupDownloadPct),
+                            color = TextSecondary
+                        )
+                    } else if (startupUpdateNotice != null) {
+                        Text(text = startupUpdateNotice.orEmpty(), color = ErrorRed)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isStartupDownloading,
+                    onClick = {
+                        isStartupDownloading = true
+                        startupDownloadPct = 0
+                        startupUpdateNotice = null
+                        scope.launch {
+                            val res = updateManager.downloadAndInstall(pendingUpdate.info) { pct ->
+                                startupDownloadPct = pct
+                            }
+                            isStartupDownloading = false
+                            res.onSuccess { outcome ->
+                                if (outcome == InstallOutcome.PERMISSION_REQUIRED) {
+                                    startupUpdateNotice = context.getString(R.string.update_permission_required)
+                                }
+                            }.onFailure { err ->
+                                startupUpdateNotice = context.getString(
+                                    R.string.update_failed,
+                                    err.localizedMessage ?: "Error"
+                                )
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (pendingUpdate.isUrgent) ErrorRed else BlueButton
+                    )
+                ) {
+                    Text(
+                        text = stringResource(
+                            id = if (isCached) R.string.update_install_ready_btn else R.string.update_now_btn
+                        )
+                    )
+                }
+            },
+            dismissButton = {
+                if (!isStartupDownloading) {
+                    TextButton(onClick = { showStartupUpdateDialog = false }) {
+                        Text(text = stringResource(id = R.string.update_later_btn))
+                    }
+                }
+            }
+        )
     }
     }
 }

@@ -37,6 +37,10 @@
     <string name="quality_auto">Auto</string>
     <string name="quality_auto_only">Only auto quality available for this video</string>
     <string name="loop_video">Loop video</string>
+    <string name="player_repeat">Repeat</string>
+    <string name="player_repeat_on">Repeat: On</string>
+    <string name="player_repeat_off">Repeat: Off</string>
+    <string name="player_repeat_next">Repeat: Next suggestion</string>
     <string name="player_settings_title">Player settings</string>
     <string name="playback_speed_title">Playback speed</string>
     <string name="audio_track_title">Audio track</string>
@@ -105,6 +109,21 @@
     <string name="no_approved_channels_child">No approved channels yet for this child.</string>
     <string name="no_blocked_videos_child">No blocked videos for this child.</string>
     <string name="btn_remove">Remove</string>
+    <string name="btn_refresh">Refresh index</string>
+    <string name="btn_full_sync">Reconcile (Full Sync)</string>
+    <string name="index_status_pending">Pending indexing</string>
+    <string name="index_status_indexing">Indexing…</string>
+    <string name="index_status_complete">✓ Indexed</string>
+    <string name="index_status_partial">Partially indexed</string>
+    <string name="index_status_paused">Paused</string>
+    <string name="index_status_waiting_turn">Waiting for its turn</string>
+    <string name="index_status_backoff_until">Paused / backoff until %1$s</string>
+    <string name="index_status_failed_retry">Failed — retry</string>
+    <string name="index_status_paused_globally_until">Paused globally until %1$s</string>
+    <string name="index_status_failed">Index failed</string>
+    <string name="index_retry">Retry</string>
+    <string name="index_resume">Resume</string>
+    <string name="index_retry_now">Retry now</string>
     <string name="btn_unblock">Unblock</string>
     <string name="daily_screen_time_title">Daily Screen Time</string>
     <string name="time_unlimited">Unlimited</string>
@@ -224,6 +243,9 @@
     <string name="already_blocked">Already blocked</string>
     <string name="search_videos_hint">Search videos</string>
     <string name="no_search_results">No videos match your search</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_online_prompt">Didn\'t find what you\'re looking for?</string>
+    <string name="search_searching_online">Searching online…</string>
 
     <!-- Channel screen -->
     <string name="channel_title">Channel</string>
@@ -252,10 +274,9 @@
     <string name="preset_channel_adnan_desc">Surahs, remembrances and nasheeds for kids</string>
     <string name="preset_channel_zido_desc">Prophetic hadiths, meaningful stories and nasheeds, from an educational platform supervised by specialists</string>
     <string name="preset_channel_mobdeoon_desc">Teaching prayer, Quran stories, fasting and the human body; generally suits ages 9 and up</string>
-    <string name="preset_channel_musk_desc">Learning the Quran, explanation of short surahs and the poem Tuhfat al-Atfal</string>
     <string name="preset_channel_moatasim_desc">Educational daily life between a father and his son, in Modern Standard Arabic</string>
-    <string name="preset_channel_anas_desc">Quran surahs in the teaching-mushaf style, with children repeating after the sheikh</string>
-    <string name="preset_channel_muslimkid_desc">Quran stories, the Prophet\'s biography, remembrances and Islamic manners</string>
+    <string name="preset_channel_siraj_desc">Educational and entertaining content for kids</string>
+    <string name="preset_channel_zadalhorof_desc">Teaching letters and reading for kids</string>
     <string name="gender_label">Gender</string>
     <string name="gender_boy">Boy</string>
     <string name="gender_girl">Girl</string>
@@ -272,6 +293,13 @@
     <string name="onboarding_channel_required">Approve at least one channel to finish setup.</string>
     <string name="onboarding_channel_added">%1$s approved for all children</string>
     <string name="onboarding_channel_add_failed">Could not add this channel. Check the link and try again.</string>
+    <string name="onboarding_preparing_title">Preparing your channels…</string>
+    <string name="onboarding_preparing_subtitle">We index a first batch of videos for every selected channel before entering Home.</string>
+    <string name="onboarding_preparing_failed_title">Couldn\'t prepare some channels</string>
+    <string name="onboarding_preparing_failed_subtitle">The rest were prepared. You can retry or skip now.</string>
+    <string name="onboarding_preparing_skip">Skip now</string>
+    <string name="onboarding_preparing_retry">Retry</string>
+    <string name="onboarding_preparing_channel_failed">Failed</string>
     <string name="parent_home_subtitle">Screen time and recent viewing at a glance</string>
     <string name="parent_today_title">Screen time today</string>
     <string name="parent_week_title">Last 7 days</string>
@@ -292,4 +320,24 @@
     <string name="parent_minutes_value">%1$d min</string>
     <string name="parent_hours_value">%1$d h</string>
     <string name="parent_hours_minutes_value">%1$d h %2$d min</string>
+    <string name="dialog_remove_channel_title">Remove Channel</string>
+    <string name="dialog_remove_channel_message">Are you sure you want to remove \"%s\" from this child\'s approved channels?</string>
+    <string name="dialog_unblock_video_title">Unblock Video</string>
+    <string name="dialog_unblock_video_message">Are you sure you want to unblock this video?</string>
+    <string name="dialog_remove_password_title">Remove Profile Password</string>
+    <string name="dialog_remove_password_message">Are you sure you want to remove the password for this profile?</string>
+    <string name="btn_approve_channel">Approve Channel</string>
+    <string name="new_videos_available_badge">New videos available · Tap to refresh</string>
+    <string name="update_available_title">Update available (v%1$s)</string>
+    <string name="update_urgent_title">Urgent YouTube fix available (v%1$s)</string>
+    <string name="update_extraction_warning_title">YouTube extraction issue detected</string>
+    <string name="update_extraction_warning_desc">YouTube may have changed its format. Check for an app update.</string>
+    <string name="update_now_btn">Update now</string>
+    <string name="update_later_btn">Later</string>
+    <string name="update_install_ready_btn">Install update</string>
+    <string name="update_permission_required">Allow installing apps from this source, then tap Install update.</string>
+    <string name="update_check_btn">Check for update</string>
+    <string name="update_downloading_pct">Downloading update… %1$d%%</string>
+    <string name="update_up_to_date">You are on the latest version</string>
+    <string name="update_failed">Update failed: %1$s</string>
 </resources>

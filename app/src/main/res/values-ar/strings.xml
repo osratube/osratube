@@ -37,6 +37,10 @@
     <string name="quality_auto">تلقائي</string>
     <string name="quality_auto_only">جودة تلقائية فقط متاحة لهذا الفيديو</string>
     <string name="loop_video">تكرار الفيديو</string>
+    <string name="player_repeat">التكرار</string>
+    <string name="player_repeat_on">التكرار: مفعل</string>
+    <string name="player_repeat_off">التكرار: معطل</string>
+    <string name="player_repeat_next">التكرار: الانتقال للتالي</string>
     <string name="player_settings_title">إعدادات المشغل</string>
     <string name="playback_speed_title">سرعة التشغيل</string>
     <string name="audio_track_title">مسار الصوت</string>
@@ -105,6 +109,21 @@
     <string name="no_approved_channels_child">لا توجد قنوات معتمدة بعد لهذا الطفل.</string>
     <string name="no_blocked_videos_child">لا توجد فيديوهات محظورة لهذا الطفل.</string>
     <string name="btn_remove">إزالة</string>
+    <string name="btn_refresh">تحديث الفهرس</string>
+    <string name="btn_full_sync">مطابقة شاملة (Full Sync)</string>
+    <string name="index_status_pending">في انتظار الفهرسة</string>
+    <string name="index_status_indexing">جارٍ الفهرسة…</string>
+    <string name="index_status_complete">✓ مفهرسة</string>
+    <string name="index_status_partial">مكتملة جزئيًا</string>
+    <string name="index_status_paused">متوقفة مؤقتًا</string>
+    <string name="index_status_waiting_turn">في انتظار دورها</string>
+    <string name="index_status_backoff_until">متوقفة مؤقتًا حتى %1$s</string>
+    <string name="index_status_failed_retry">فشلت — إعادة المحاولة</string>
+    <string name="index_status_paused_globally_until">الفهرسة متوقفة مؤقتًا حتى %1$s</string>
+    <string name="index_status_failed">فشلت الفهرسة</string>
+    <string name="index_retry">إعادة المحاولة</string>
+    <string name="index_resume">استئناف</string>
+    <string name="index_retry_now">إعادة المحاولة الآن</string>
     <string name="btn_unblock">إلغاء الحظر</string>
     <string name="daily_screen_time_title">وقت المشاهدة اليومي</string>
     <string name="time_unlimited">بدون حد</string>
@@ -224,6 +243,9 @@
     <string name="already_blocked">محظور بالفعل</string>
     <string name="search_videos_hint">ابحث في الفيديوهات</string>
     <string name="no_search_results">لا توجد فيديوهات تطابق بحثك</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_online_prompt">لم تجد ما تبحث عنه؟</string>
+    <string name="search_searching_online">جارٍ البحث عبر الإنترنت…</string>
 
     <!-- Channel screen -->
     <string name="channel_title">قناة</string>
@@ -252,10 +274,9 @@
     <string name="preset_channel_adnan_desc">سور وأذكار وأناشيد للأطفال</string>
     <string name="preset_channel_zido_desc">أحاديث نبوية وقصص هادفة وأناشيد، من منصة تربوية بإشراف مختصين</string>
     <string name="preset_channel_mobdeoon_desc">تعليم الصلاة وقصص القرآن والصيام وجسم الإنسان، يناسب غالبًا فوق 9 سنوات</string>
-    <string name="preset_channel_musk_desc">تعلّم القرآن وتفسير قصار السور ومتن تحفة الأطفال</string>
     <string name="preset_channel_moatasim_desc">يوميات تربوية بين أب وابنه بالفصحى</string>
-    <string name="preset_channel_anas_desc">سور القرآن بطريقة المصحف المعلّم، يردد الأطفال خلف الشيخ</string>
-    <string name="preset_channel_muslimkid_desc">قصص القرآن والسيرة النبوية والأذكار والآداب الإسلامية</string>
+    <string name="preset_channel_siraj_desc">محتوى تعليمي وترفيهي للأطفال</string>
+    <string name="preset_channel_zadalhorof_desc">تعليم الحروف والقراءة للأطفال</string>
     <string name="gender_label">الجنس</string>
     <string name="gender_boy">ولد</string>
     <string name="gender_girl">بنت</string>
@@ -272,6 +293,13 @@
     <string name="onboarding_channel_required">اعتمد قناة واحدة على الأقل لإكمال الإعداد.</string>
     <string name="onboarding_channel_added">تم اعتماد %1$s لجميع الأطفال</string>
     <string name="onboarding_channel_add_failed">تعذّر إضافة القناة. تحقق من الرابط وحاول مجدداً.</string>
+    <string name="onboarding_preparing_title">نجهّز لك قنواتك…</string>
+    <string name="onboarding_preparing_subtitle">نفهرس أول مجموعة فيديوهات لكل القنوات المختارة قبل الدخول إلى الرئيسية.</string>
+    <string name="onboarding_preparing_failed_title">تعذّر تجهيز بعض القنوات</string>
+    <string name="onboarding_preparing_failed_subtitle">تم تجهيز البقية. يمكنك إعادة المحاولة أو تخطي الآن.</string>
+    <string name="onboarding_preparing_skip">تخطي الآن</string>
+    <string name="onboarding_preparing_retry">إعادة المحاولة</string>
+    <string name="onboarding_preparing_channel_failed">فشلت</string>
     <string name="parent_home_subtitle">وقت الشاشة وآخر المشاهدات بنظرة سريعة</string>
     <string name="parent_today_title">وقت الشاشة اليوم</string>
     <string name="parent_week_title">آخر 7 أيام</string>
@@ -292,4 +320,24 @@
     <string name="parent_minutes_value">%1$d دقيقة</string>
     <string name="parent_hours_value">%1$d ساعة</string>
     <string name="parent_hours_minutes_value">%1$d ساعة و%2$d دقيقة</string>
+    <string name="dialog_remove_channel_title">إزالة القناة</string>
+    <string name="dialog_remove_channel_message">هل أنت متأكد من إزالة قناة \"%s\" من قائمة هذا الطفل؟</string>
+    <string name="dialog_unblock_video_title">إلغاء حظر الفيديو</string>
+    <string name="dialog_unblock_video_message">هل أنت متأكد من إلغاء حظر هذا الفيديو؟</string>
+    <string name="dialog_remove_password_title">إزالة كلمة المرور</string>
+    <string name="dialog_remove_password_message">هل أنت متأكد من إزالة كلمة المرور لهذا الملف الشخصي؟</string>
+    <string name="btn_approve_channel">اعتماد القناة</string>
+    <string name="new_videos_available_badge">فيديوهات جديدة متوفرة · اضغط للتحديث</string>
+    <string name="update_available_title">يتوفر تحديث جديد (v%1$s)</string>
+    <string name="update_urgent_title">تحديث مهم لإصلاح يوتيوب (v%1$s)</string>
+    <string name="update_extraction_warning_title">تم رصد تعطل في استخراج يوتيوب</string>
+    <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
+    <string name="update_now_btn">تحديث الآن</string>
+    <string name="update_later_btn">لاحقًا</string>
+    <string name="update_install_ready_btn">تثبيت التحديث</string>
+    <string name="update_permission_required">فعّل السماح بالتثبيت من هذا المصدر، ثم اضغط تثبيت التحديث.</string>
+    <string name="update_check_btn">التحقق من التحديث</string>
+    <string name="update_downloading_pct">جارٍ تحميل التحديث… %1$d%%</string>
+    <string name="update_up_to_date">التطبيق على أحدث إصدار</string>
+    <string name="update_failed">فشل التحديث: %1$s</string>
 </resources>

@@ -110,6 +110,11 @@
     <string name="dialog_delete_child_message">هل تريد حذف %1$s وكل القنوات والفيديوهات المحجوبة والسجل المرتبط به؟</string>
     <string name="no_approved_channels_child">لا توجد قنوات معتمدة لهذا الطفل.</string>
     <string name="video_count_label">%1$d فيديو</string>
+    <string name="index_status_running">قيد الفهرسة</string>
+    <string name="index_status_complete">مكتملة</string>
+    <string name="index_status_partial">مكتملة جزئيًا</string>
+    <string name="index_status_paused">متوقفة مؤقتًا</string>
+    <string name="index_status_failed">فشلت</string>
     <string name="time_safety_title">الوقت والأمان</string>
     <string name="watch_time_title">وقت المشاهدة</string>
     <string name="daily_limit_label">الحد اليومي</string>
@@ -127,6 +132,8 @@
     <string name="search_action">بحث</string>
     <string name="search_no_results">لا توجد نتائج.</string>
     <string name="search_failed">فشل البحث. حاول مرة أخرى.</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_searching_online">جارٍ البحث عبر الإنترنت…</string>
     <string name="select_child">الاعتماد لـ</string>
     <string name="approve_channel">اعتماد</string>
     <string name="approved_channel">معتمد</string>
@@ -160,6 +167,7 @@
     <string name="onboarding_pin_subtitle">اختر رقماً سرياً من 4 أرقام لبوابة الأب.</string>
     <string name="onboarding_pin_confirm">تأكيد الرقم السري</string>
     <string name="onboarding_pin_mismatch">الرقمان غير متطابقين.</string>
+    <string name="onboarding_pin_skip">تخطي الآن</string>
     <string name="onboarding_children_title">أضف طفلك الأول</string>
     <string name="onboarding_children_subtitle">يُستخدم هذا الحساب للرئيسية وحدود وقت الشاشة.</string>
     <string name="onboarding_add_another_child">إضافة طفل آخر</string>
@@ -177,4 +185,5 @@
     <string name="pin_mismatch">الرقمان غير متطابقين.</string>
     <string name="pin_length_error">أدخل 4 أرقام بالضبط.</string>
     <string name="btn_change">تغيير</string>
+    <string name="history_completed">مكتمل</string>
 </resources>

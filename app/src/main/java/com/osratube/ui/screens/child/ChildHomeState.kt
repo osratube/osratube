@@ -3,13 +3,12 @@ package com.osratube.ui.screens.child
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.osratube.core.config.ChildFeedConfig
-import com.osratube.data.entity.ChannelVideo
-import com.osratube.data.repository.ChildFeedOrdering
+import com.osratube.data.entity.WatchHistory
+import com.osratube.data.model.FeedCardItem
 import com.osratube.data.repository.ChildFeedStore
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.FeedChannel
-import com.osratube.core.extractor.PageToken
+import com.osratube.data.repository.FeedCursor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,20 +19,31 @@ import kotlinx.coroutines.withContext
 class ChildHomeState(
     private val profileId: String,
     private val store: ChildFeedStore,
-    private val coordinator: ChildFeedSyncCoordinator,
+    private val coordinator: ChildFeedSyncCoordinator? = null,
     private val scope: CoroutineScope
 ) {
-    var videos by mutableStateOf<List<ChannelVideo>>(emptyList())
+    var continueWatching by mutableStateOf<List<WatchHistory>>(emptyList())
         private set
 
     var channels by mutableStateOf<List<FeedChannel>>(emptyList())
         private set
 
+    var videos by mutableStateOf<List<FeedCardItem>>(emptyList())
+        private set
+
+    var discoverVideos by mutableStateOf<List<FeedCardItem>>(emptyList())
+        private set
+
+    var hasNewVideosAvailable by mutableStateOf(false)
+        private set
+
     var isInitialLoading by mutableStateOf(true)
         private set
 
-    var isSyncing by mutableStateOf(false)
+    var isRefreshing by mutableStateOf(false)
         private set
+
+    val isSyncing: Boolean get() = isRefreshing
 
     var errorMessage by mutableStateOf<String?>(null)
         private set
@@ -44,131 +54,96 @@ class ChildHomeState(
     var loadMoreError by mutableStateOf(false)
         private set
 
-    private var sources by mutableStateOf<Map<String, FeedCursor>>(emptyMap())
-    private var feedJob: Job? = null
-    private var syncJob: Job? = null
+    var canLoadMore by mutableStateOf(false)
+        private set
+
+    private var currentCursor: FeedCursor? = null
+    private var loadJob: Job? = null
     private var loadMoreJob: Job? = null
     private var started = false
-    private var initialSyncFinished = false
-
-    val canLoadMore: Boolean get() = sources.isNotEmpty()
 
     fun start(force: Boolean = false) {
-        if (!started) {
+        if (!started || force) {
             started = true
-            feedJob = scope.launch {
-                store.observeFeed(profileId).collect { feed ->
-                    videos = ChildFeedOrdering.order(feed)
-                    if (videos.isNotEmpty() || initialSyncFinished) {
-                        isInitialLoading = false
-                    }
-                }
-            }
+            loadSnapshot(force = force)
         }
-
-        sync(force)
     }
 
     fun refresh() {
-        sync(force = true)
+        hasNewVideosAvailable = false
+        loadSnapshot(force = true)
+    }
+
+    fun markNewVideosAvailable() {
+        hasNewVideosAvailable = true
+    }
+
+    /**
+     * Called when the user returns to the Home screen (from player, another tab, or background).
+     * If new indexed videos arrived while the user was away, silently applies them now.
+     */
+    fun refreshIfPending() {
+        if (hasNewVideosAvailable) {
+            refresh()
+        }
     }
 
     fun loadMore() {
-        if (isLoadingMore || sources.isEmpty()) return
+        if (isLoadingMore || !canLoadMore) return
         isLoadingMore = true
         loadMoreError = false
 
         loadMoreJob = scope.launch {
-            val batch = sources.entries.take(ChildFeedConfig.LOAD_MORE_CHANNELS_PER_BATCH)
-            val updated = sources.toMutableMap()
-            var hadError = false
-
             try {
-                for ((channelKey, cursor) in batch) {
-                    try {
-                        val nextSource = withContext(Dispatchers.IO) {
-                            store.loadMore(cursor.channel, cursor.source)
-                        }
-                        updated.remove(channelKey)
-                        if (nextSource != null) {
-                            updated[channelKey] = cursor.copy(source = nextSource)
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        hadError = true
-                    }
+                val page = withContext(Dispatchers.IO) {
+                    store.loadMoreNewVideos(profileId, currentCursor)
                 }
-
-                sources = updated
-                loadMoreError = hadError
+                videos = (videos + page.items).distinctBy { "${it.channelKey}:${it.videoId}" }
+                currentCursor = page.nextCursor
+                canLoadMore = page.hasMore
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                loadMoreError = true
             } finally {
                 isLoadingMore = false
             }
         }
     }
 
-    fun close() {
-        feedJob?.cancel()
-        syncJob?.cancel()
-        loadMoreJob?.cancel()
-    }
-
-    private fun sync(force: Boolean) {
-        if (isSyncing) return
-        isSyncing = true
-        if (videos.isEmpty()) isInitialLoading = true
+    private fun loadSnapshot(force: Boolean) {
+        if (isRefreshing) return
+        isRefreshing = true
+        if (videos.isEmpty() && channels.isEmpty()) {
+            isInitialLoading = true
+        }
         errorMessage = null
 
-        syncJob = scope.launch {
+        loadJob = scope.launch {
             try {
-                channels = withContext(Dispatchers.IO) {
-                    store.getChannels(profileId)
+                val snapshot = withContext(Dispatchers.IO) {
+                    store.loadHomeSnapshot(profileId)
                 }
-
-                if (channels.isEmpty()) {
-                    return@launch
-                }
-
-                val summary = withContext(Dispatchers.IO) {
-                    coordinator.sync(profileId, force)
-                }
-
-                channels = withContext(Dispatchers.IO) {
-                    store.getChannels(profileId)
-                }
-
-                val activeKeys = channels.map { it.channelKey }.toSet()
-                val updatedSources = sources.filterKeys { it in activeKeys }.toMutableMap()
-                summary.sources.forEach { (channelKey, source) ->
-                    val channel = channels.firstOrNull { it.channelKey == channelKey }
-                    if (channel == null || source == null) {
-                        updatedSources.remove(channelKey)
-                    } else {
-                        updatedSources[channelKey] = FeedCursor(channel, source)
-                    }
-                }
-                sources = updatedSources
-
-                if (videos.isEmpty() && summary.failures.isNotEmpty()) {
-                    errorMessage = summary.failures.joinToString("\n") { failure ->
-                        "${failure.channelName}: ${failure.message}"
-                    }
-                }
+                continueWatching = snapshot.continueWatching
+                channels = snapshot.channels
+                videos = snapshot.newVideosPage.items.distinctBy { "${it.channelKey}:${it.videoId}" }
+                currentCursor = snapshot.newVideosPage.nextCursor
+                canLoadMore = snapshot.newVideosPage.hasMore
+                discoverVideos = snapshot.discoverVideos
+                hasNewVideosAvailable = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 errorMessage = e.localizedMessage ?: e.javaClass.simpleName
             } finally {
-                initialSyncFinished = true
-                isSyncing = false
+                isRefreshing = false
                 isInitialLoading = false
             }
         }
     }
 
-    private data class FeedCursor(
-        val channel: FeedChannel,
-        val source: PageToken
-    )
+    fun close() {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+    }
 }

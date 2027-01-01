@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,6 +48,7 @@ import com.osratube.tv.ui.components.TvNavRail
 import com.osratube.tv.ui.components.TvScreenFrame
 import com.osratube.tv.ui.screens.TvPlaceholderScreen
 import com.osratube.tv.ui.screens.player.TvPlayerScreen
+import com.osratube.tv.ui.search.TvChildSearchState
 import com.osratube.tv.ui.theme.TvBackground
 import com.osratube.tv.ui.theme.TvMotion
 import com.osratube.tv.ui.theme.TvRail
@@ -72,8 +74,10 @@ private sealed interface TvChildRoute {
 internal fun TvChildShellScreen(
     profile: ChildProfile,
     services: TvServices,
+    searchState: TvChildSearchState,
     onSwitchProfile: () -> Unit,
     onOpenParent: () -> Unit,
+    onTimeLimitReached: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val channelDao = services.channelDao
@@ -85,11 +89,12 @@ internal fun TvChildShellScreen(
             extractor = NewPipeVideoExtractor,
         )
     }
-    val feedStore = remember(channelDao, videoLibraryDao, channelRepository) {
+    val feedStore = remember(channelDao, videoLibraryDao, channelRepository, services) {
         RoomChildFeedStore(
             channelDao = channelDao,
             videoLibraryDao = videoLibraryDao,
             channelRepository = channelRepository,
+            watchHistoryDao = services.database.watchHistoryDao(),
         )
     }
     val syncCoordinator = remember(feedStore) {
@@ -112,6 +117,7 @@ internal fun TvChildShellScreen(
     val currentRoute = backStack.last()
     val contentFocusRequester = remember { FocusRequester() }
     val railSelectedFocusRequester = remember { FocusRequester() }
+    val homeListState = rememberLazyListState()
 
     val railWidth by animateDpAsState(
         targetValue = if (railHasFocus) TvRail.Width else 0.dp,
@@ -125,6 +131,24 @@ internal fun TvChildShellScreen(
     LaunchedEffect(homeState) {
         homeState.start()
     }
+
+    LaunchedEffect(videoLibraryDao, homeState) {
+        var lastSeenUpdatedAt = System.currentTimeMillis()
+        videoLibraryDao.observeAllIndexStates().collect { states ->
+            val newestUpdatedAt = states.maxOfOrNull { it.updatedAt } ?: 0L
+            if (newestUpdatedAt > lastSeenUpdatedAt) {
+                lastSeenUpdatedAt = newestUpdatedAt
+                if (homeState.newVideos.size < 5) {
+                    // Empty/near-empty Home: safe to refresh automatically.
+                    homeState.refresh()
+                } else {
+                    // Keep current focus/scroll; apply on next return to Home.
+                    homeState.markNewVideosAvailable()
+                }
+            }
+        }
+    }
+
     DisposableEffect(homeState) {
         onDispose { homeState.close() }
     }
@@ -133,6 +157,7 @@ internal fun TvChildShellScreen(
         selectedTab = 0
         backStack.clear()
         backStack.add(TvChildRoute.Home)
+        homeState.refreshIfPending()
     }
 
     fun push(route: TvChildRoute) {
@@ -144,6 +169,9 @@ internal fun TvChildShellScreen(
             val popped = backStack.removeAt(backStack.lastIndex)
             if (popped is TvChildRoute.Player) {
                 selectedTab = popped.returnTab
+            }
+            if (currentRoute is TvChildRoute.Home && selectedTab == 0) {
+                homeState.refreshIfPending()
             }
         } else {
             onSwitchProfile()
@@ -190,6 +218,9 @@ internal fun TvChildShellScreen(
             onVideoChange = { newVideo, newPlaylist, newIndex ->
                 if (backStack.isNotEmpty() && backStack.last() is TvChildRoute.Player) {
                     val current = backStack.last() as TvChildRoute.Player
+                    if (current.returnTab == 1) {
+                        searchState.pendingFocusVideoId = newVideo.videoId
+                    }
                     backStack[backStack.lastIndex] = TvChildRoute.Player(
                         video = newVideo,
                         playlist = newPlaylist,
@@ -198,6 +229,7 @@ internal fun TvChildShellScreen(
                     )
                 }
             },
+            onTimeLimitReached = onTimeLimitReached,
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -261,6 +293,7 @@ internal fun TvChildShellScreen(
                                 TvChildRoute.Home -> TvChildHomeScreen(
                                     profile = profile,
                                     state = homeState,
+                                    listState = homeListState,
                                     railVisible = railHasFocus,
                                     initialFocusRequester = contentFocusRequester,
                                     onOpenRail = { openRail() },
@@ -307,10 +340,21 @@ internal fun TvChildShellScreen(
                             TvSearchScreen(
                                 profile = profile,
                                 channelDao = channelDao,
+                                videoLibraryDao = videoLibraryDao,
+                                searchState = searchState,
                                 railVisible = railHasFocus,
                                 initialFocusRequester = contentFocusRequester,
                                 onOpenRail = { openRail() },
-                                onVideoClick = { video -> push(TvChildRoute.Player(video = video, returnTab = 1)) },
+                                onVideoClick = { video, playlist, index ->
+                                    push(
+                                        TvChildRoute.Player(
+                                            video = video,
+                                            playlist = playlist,
+                                            playlistIndex = index,
+                                            returnTab = 1,
+                                        )
+                                    )
+                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }

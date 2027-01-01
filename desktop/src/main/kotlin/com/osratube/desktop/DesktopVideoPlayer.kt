@@ -53,6 +53,7 @@ import com.osratube.data.entity.ChildProfile
 import com.osratube.data.entity.WatchHistory
 import com.osratube.data.local.WatchHistoryDao
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.repository.PlaybackActivityTracker
 import com.osratube.extractor.AppDownloader
 import com.osratube.sharedui.layout.LocalOsraWindowSizeClass
 import com.osratube.sharedui.layout.OsraWindowSizeClass
@@ -191,6 +192,18 @@ fun DesktopVideoPlayer(
         player.events().addMediaPlayerEventListener(listener)
         onDispose {
             player.events().removeMediaPlayerEventListener(listener)
+        }
+    }
+
+    // Pause background indexing while the desktop player is actively playing.
+    DisposableEffect(isPlaying) {
+        if (isPlaying) {
+            PlaybackActivityTracker.startPlayback()
+        }
+        onDispose {
+            if (isPlaying) {
+                PlaybackActivityTracker.stopPlayback()
+            }
         }
     }
 

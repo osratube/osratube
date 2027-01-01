@@ -50,16 +50,17 @@ class AppDownloader private constructor(builder: OkHttpClient.Builder) : Downloa
 
         val requestBody = dataToSend?.toRequestBody(null)
 
+        val hasCustomUserAgent = headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
         val okHttpRequest = okhttp3.Request.Builder()
             .method(httpMethod, requestBody)
             .url(url)
-            .header("User-Agent", USER_AGENT)
             .apply {
+                if (!hasCustomUserAgent) {
+                    header("User-Agent", USER_AGENT)
+                }
                 headers.forEach { (key, values) ->
-                    values.forEach {
-                        if (!key.equals("User-Agent", ignoreCase = true)) {
-                            addHeader(key, it)
-                        }
+                    values.forEach { value ->
+                        addHeader(key, value)
                     }
                 }
             }

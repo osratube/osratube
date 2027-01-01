@@ -1,5 +1,6 @@
 package com.osratube.tv.ui.screens.child
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,17 +50,24 @@ import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.data.entity.AllowedChannel
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
+import com.osratube.data.local.VideoLibraryDao
+import com.osratube.data.repository.LocalSearchEngine
 import com.osratube.extractor.NewPipeVideoExtractor
 import com.osratube.tv.R
 import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.toTvVideo
 import com.osratube.tv.ui.components.TvEmptyView
 import com.osratube.tv.ui.components.TvLoadingView
+import com.osratube.tv.ui.components.TvPrimaryButton
+import com.osratube.tv.ui.components.TvSecondaryButton
 import com.osratube.tv.ui.components.TvVideoRow
+import com.osratube.tv.ui.components.requestTvFocusWhenAvailable
 import com.osratube.tv.ui.components.openRailOnStartKey
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
+import com.osratube.tv.ui.search.MAX_TV_CHILD_SEARCH_RESULTS
+import com.osratube.tv.ui.search.TvChildSearchState
 import com.osratube.tv.ui.theme.TvTextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -67,10 +77,12 @@ import kotlinx.coroutines.withContext
 internal fun TvSearchScreen(
     profile: ChildProfile,
     channelDao: ChannelDao,
+    videoLibraryDao: VideoLibraryDao,
+    searchState: TvChildSearchState,
     railVisible: Boolean,
     initialFocusRequester: FocusRequester?,
     onOpenRail: () -> Unit,
-    onVideoClick: (TvVideoItem) -> Unit,
+    onVideoClick: (TvVideoItem, List<TvVideoItem>, Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!profile.searchEnabled) {
@@ -89,31 +101,128 @@ internal fun TvSearchScreen(
     }
 
     val scope = rememberCoroutineScope()
-    val channels by channelDao.getChannelsForProfile(profile.id).collectAsState(initial = emptyList())
-    val blockedIds by channelDao.getBlockedVideoIds(profile.id).collectAsState(initial = emptyList())
+    val channelsState by channelDao.getChannelsForProfile(profile.id).collectAsState(initial = null)
+    val blockedIdsState by channelDao.getBlockedVideoIds(profile.id).collectAsState(initial = null)
+    val channels = channelsState.orEmpty()
+    val blockedIds = blockedIdsState.orEmpty()
+    val localSearchEngine = remember(videoLibraryDao) { LocalSearchEngine(videoLibraryDao) }
 
-    var query by remember { mutableStateOf("") }
     var isSearching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf<List<TvVideoItem>>(emptyList()) }
+    var isSearchingOnline by remember { mutableStateOf(false) }
+
+    val resultListState = rememberLazyListState(
+        initialFirstVisibleItemIndex = searchState.scrollIndex,
+        initialFirstVisibleItemScrollOffset = searchState.scrollOffset,
+    )
+    LaunchedEffect(resultListState) {
+        snapshotFlow { resultListState.firstVisibleItemIndex to resultListState.firstVisibleItemScrollOffset }
+            .collect { (index, offset) ->
+                searchState.scrollIndex = index
+                searchState.scrollOffset = offset
+            }
+    }
+
+    val visibleResults = if (channelsState != null && blockedIdsState != null) {
+        val blocked = blockedIdsState.orEmpty().toSet()
+        searchState.results.filter { item ->
+            item.videoId !in blocked && channels.any { channel ->
+                channel.matchesChannelUrl(item.channelUrl) ||
+                    (item.channelKey.isNotBlank() && channel.channelKey == item.channelKey)
+            }
+        }.take(MAX_TV_CHILD_SEARCH_RESULTS)
+    } else {
+        emptyList()
+    }
+
+    LaunchedEffect(channelsState, blockedIdsState) {
+        if (channelsState == null || blockedIdsState == null) return@LaunchedEffect
+        val filtered = searchState.results.filter { item ->
+            item.videoId !in blockedIds && channels.any { channel ->
+                channel.matchesChannelUrl(item.channelUrl) ||
+                    (item.channelKey.isNotBlank() && channel.channelKey == item.channelKey)
+            }
+        }.take(MAX_TV_CHILD_SEARCH_RESULTS)
+        if (filtered != searchState.results) {
+            searchState.replaceResults(filtered)
+        }
+    }
 
     val searchFieldFocusRequester = remember { FocusRequester() }
     val firstResultFocusRequester = remember { FocusRequester() }
+    val returnFocusRequester = remember { FocusRequester() }
+    val primarySearchFocusRequester = initialFocusRequester ?: searchFieldFocusRequester
+    val pendingFocusIndex = visibleResults.indexOfFirst { it.videoId == searchState.pendingFocusVideoId }
 
     LaunchedEffect(railVisible) {
-        if (!railVisible) {
+        if (!railVisible && searchState.pendingFocusVideoId == null) {
             withFrameNanos { }
             runCatching {
-                (initialFocusRequester ?: searchFieldFocusRequester).requestFocus()
+                primarySearchFocusRequester.requestFocus()
             }
         }
     }
 
+    LaunchedEffect(searchState.pendingFocusVideoId, visibleResults) {
+        val pendingId = searchState.pendingFocusVideoId ?: return@LaunchedEffect
+        val index = visibleResults.indexOfFirst { it.videoId == pendingId }
+        if (index >= 0) {
+            runCatching { resultListState.scrollToItem(index) }
+            withFrameNanos { }
+            val requester = if (index == 0) firstResultFocusRequester else returnFocusRequester
+            if (runCatching { requester.requestFocus(); true }.getOrDefault(false)) {
+                searchState.pendingFocusVideoId = null
+                return@LaunchedEffect
+            }
+        }
+        if (visibleResults.isNotEmpty()) {
+            runCatching { resultListState.scrollToItem(0) }
+            withFrameNanos { }
+            if (runCatching { firstResultFocusRequester.requestFocus(); true }.getOrDefault(false)) {
+                searchState.pendingFocusVideoId = null
+                return@LaunchedEffect
+            }
+        }
+        runCatching { primarySearchFocusRequester.requestFocus() }
+        searchState.pendingFocusVideoId = null
+    }
+
     fun executeSearch() {
-        val cleanQuery = query.trim()
-        if (cleanQuery.isBlank() || isSearching || channels.isEmpty()) return
+        val cleanQuery = searchState.query.trim()
+        if (cleanQuery.isBlank() || isSearching || channelsState == null || channels.isEmpty()) return
         isSearching = true
-        hasSearched = true
+        searchState.hasSearched = true
+        searchState.onlineSearchPerformed = false
+        searchState.pendingFocusVideoId = null
+        searchState.scrollIndex = 0
+        searchState.scrollOffset = 0
+        scope.launch { runCatching { resultListState.scrollToItem(0) } }
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                val localMatches = localSearchEngine.search(profileId = profile.id, rawQuery = cleanQuery)
+                val channelAvatars = channels.associate { it.channelKey to it.thumbnailUrl }
+                val tvVideos = localMatches.map { cv ->
+                    cv.toTvVideo(channelAvatars[cv.channelKey].orEmpty())
+                }
+
+                withContext(Dispatchers.Main) {
+                    searchState.replaceResults(tvVideos)
+                    isSearching = false
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    searchState.replaceResults(emptyList())
+                    isSearching = false
+                }
+            }
+        }
+    }
+
+    fun executeOnlineSearch() {
+        val cleanQuery = searchState.query.trim()
+        if (cleanQuery.isBlank() || isSearchingOnline || channelsState == null || channels.isEmpty()) return
+        isSearchingOnline = true
+        searchState.onlineSearchPerformed = true
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -129,13 +238,14 @@ internal fun TvSearchScreen(
                     .distinctBy { it.videoId }
 
                 withContext(Dispatchers.Main) {
-                    searchResults = filtered
-                    isSearching = false
+                    val currentIds = searchState.results.map { it.videoId }.toSet()
+                    val newUnique = filtered.filterNot { it.videoId in currentIds }
+                    searchState.replaceResults(searchState.results + newUnique)
+                    isSearchingOnline = false
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    searchResults = emptyList()
-                    isSearching = false
+                    isSearchingOnline = false
                 }
             }
         }
@@ -160,16 +270,17 @@ internal fun TvSearchScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
+                value = searchState.query,
+                onValueChange = { searchState.query = it },
                 modifier = Modifier
                     .width(440.dp)
-                    .focusRequester(searchFieldFocusRequester)
+                    .focusRequester(primarySearchFocusRequester)
                     .openRailOnStartKey(enabled = !railVisible, onOpenRail = onOpenRail)
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && searchResults.isNotEmpty()) {
+                        if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && visibleResults.isNotEmpty()) {
                             firstResultFocusRequester.requestFocus()
                             true
                         } else {
@@ -206,19 +317,38 @@ internal fun TvSearchScreen(
                     cursorColor = TvFocusCoral,
                 ),
             )
+
+            if (searchState.hasSearched && !searchState.onlineSearchPerformed && !isSearchingOnline) {
+                TvSecondaryButton(onClick = { executeOnlineSearch() }) {
+                    Icon(
+                        painter = painterResource(R.drawable.tv_nav_search),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.search_online))
+                }
+            }
         }
 
         Spacer(Modifier.height(20.dp))
 
         when {
-            isSearching -> {
+            channelsState == null || blockedIdsState == null -> {
                 TvLoadingView(
                     message = stringResource(R.string.loading),
                     modifier = Modifier.weight(1f),
                 )
             }
 
-            !hasSearched -> {
+            isSearching || isSearchingOnline -> {
+                TvLoadingView(
+                    message = stringResource(R.string.loading),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            !searchState.hasSearched -> {
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -243,26 +373,60 @@ internal fun TvSearchScreen(
                 }
             }
 
-            searchResults.isEmpty() -> {
-                TvEmptyView(
-                    message = stringResource(R.string.search_no_results),
-                    modifier = Modifier.weight(1f),
-                )
+            visibleResults.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 32.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(R.string.search_no_results),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TvTextPrimary,
+                            textAlign = TextAlign.Center,
+                        )
+                        if (!searchState.onlineSearchPerformed) {
+                            Spacer(Modifier.height(16.dp))
+                            TvPrimaryButton(onClick = { executeOnlineSearch() }) {
+                                Icon(
+                                    painter = painterResource(R.drawable.tv_nav_search),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.search_online))
+                            }
+                        }
+                    }
+                }
             }
 
             else -> {
                 TvVideoRow(
                     title = stringResource(R.string.section_videos),
-                    videos = searchResults,
-                    onVideoClick = onVideoClick,
+                    videos = visibleResults,
+                    onVideoClick = { video ->
+                        val index = visibleResults.indexOfFirst { it.videoId == video.videoId }
+                        searchState.pendingFocusVideoId = video.videoId
+                        if (index >= 0) {
+                            onVideoClick(video, visibleResults, index)
+                        } else {
+                            onVideoClick(video, listOf(video), 0)
+                        }
+                    },
                     railVisible = railVisible,
                     onOpenRail = onOpenRail,
                     firstCardFocusRequester = firstResultFocusRequester,
+                    focusedCardIndex = if (pendingFocusIndex > 0) pendingFocusIndex else 0,
+                    focusedCardFocusRequester = if (pendingFocusIndex > 0) returnFocusRequester else null,
+                    listState = resultListState,
                     modifier = Modifier
                         .weight(1f)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                                searchFieldFocusRequester.requestFocus()
+                                primarySearchFocusRequester.requestFocus()
                                 true
                             } else {
                                 false
@@ -272,6 +436,14 @@ internal fun TvSearchScreen(
             }
         }
     }
+}
+
+private fun AllowedChannel.matchesChannelUrl(url: String): Boolean {
+    if (url.isBlank()) return false
+    val urlKey = canonicalChannelKeyFromUrl(url)
+    val allowedKey = channelKey.ifBlank { canonicalChannelKeyFromUrl(channelUrl).orEmpty() }
+    if (urlKey != null && allowedKey.isNotBlank() && urlKey == allowedKey) return true
+    return normalizeChannelUrl(url) == normalizeChannelUrl(channelUrl)
 }
 
 private fun AllowedChannel.matches(video: SearchVideo): Boolean {

@@ -13,7 +13,6 @@ fun AppDatabase.Companion.getDatabase(context: Context): AppDatabase {
             factory = { AppDatabaseConstructor.initialize() }
         )
             .addMigrations(*AppDatabase.MIGRATIONS)
-            .fallbackToDestructiveMigration(dropAllTables = false)
             .build()
             .also { INSTANCE = it }
     }

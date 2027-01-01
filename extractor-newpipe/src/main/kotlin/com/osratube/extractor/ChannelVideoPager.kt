@@ -1,6 +1,7 @@
 package com.osratube.extractor
 
 import com.osratube.core.extractor.ExtractorFetchPolicy
+import com.osratube.core.extractor.RateLimitException
 import com.osratube.core.policy.ShortsPolicy
 import com.osratube.core.util.normalizeChannelUrl
 import org.schabi.newpipe.extractor.InfoItem
@@ -8,6 +9,7 @@ import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
@@ -59,6 +61,24 @@ object ChannelVideoPager {
         includePlaylists: Boolean
     ): ChannelVideosPage {
         return ExtractorFetchPolicy.execute {
+            fetchInitialInternal(channelUrl, includePlaylists)
+        }
+    }
+
+    /** Same as [fetchInitial] but without ExtractorFetchPolicy delay; caller controls pacing. */
+    suspend fun fetchInitialForIndexing(
+        channelUrl: String,
+        includePlaylists: Boolean = false
+    ): ChannelVideosPage {
+        return NetworkCallCancellation.withCancellableCalls {
+            fetchInitialInternal(channelUrl, includePlaylists)
+        }
+    }
+
+    private suspend fun fetchInitialInternal(
+        channelUrl: String,
+        includePlaylists: Boolean
+    ): ChannelVideosPage {
             val fullUrl = normalizeChannelUrl(channelUrl)
             val info = ChannelInfo.getInfo(ServiceList.YouTube, fullUrl)
             val header = ChannelHeader(
@@ -80,7 +100,8 @@ object ChannelVideoPager {
                     videosSource = tabInfo.nextPage?.let {
                         ChannelVideoSource.Tab(videosTab, it)
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is RateLimitException || e is ReCaptchaException) throw e
                     videos = emptyList()
                 }
             }
@@ -94,7 +115,8 @@ object ChannelVideoPager {
                     videosSource = playlist.nextPage?.let {
                         ChannelVideoSource.Uulf(uulfUrl, it)
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is RateLimitException || e is ReCaptchaException) throw e
                     videos = emptyList()
                     videosSource = null
                 }
@@ -116,25 +138,37 @@ object ChannelVideoPager {
                     playlistsSource = tabInfo.nextPage?.let {
                         PlaylistVideosSource.PlaylistsTab(playlistsTab, it)
                     }
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is RateLimitException || e is ReCaptchaException) throw e
                     playlists = emptyList()
                     playlistsSource = null
                 }
             }
 
-            ChannelVideosPage(
+            return ChannelVideosPage(
                 header = header,
                 videos = videos,
                 source = videosSource,
                 playlists = playlists,
                 playlistsSource = playlistsSource
             )
-        }
     }
 
     suspend fun fetchMore(source: ChannelVideoSource): Pair<List<StreamInfoItem>, ChannelVideoSource?> {
         return ExtractorFetchPolicy.execute {
-            when (source) {
+            fetchMoreInternal(source)
+        }
+    }
+
+    /** Same as [fetchMore] but without ExtractorFetchPolicy delay; caller controls pacing. */
+    suspend fun fetchMoreForIndexing(source: ChannelVideoSource): Pair<List<StreamInfoItem>, ChannelVideoSource?> {
+        return NetworkCallCancellation.withCancellableCalls {
+            fetchMoreInternal(source)
+        }
+    }
+
+    private suspend fun fetchMoreInternal(source: ChannelVideoSource): Pair<List<StreamInfoItem>, ChannelVideoSource?> {
+            return when (source) {
                 is ChannelVideoSource.Tab -> {
                     val page = ChannelTabInfo.getMoreItems(
                         ServiceList.YouTube,
@@ -159,7 +193,6 @@ object ChannelVideoPager {
                     Pair(filterVideos(page.items), next)
                 }
             }
-        }
     }
 
 

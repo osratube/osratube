@@ -29,6 +29,7 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.extractor.NewPipeVideoExtractor
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -232,6 +233,10 @@ fun SearchAndCurateTab(
                                     onClick = {
                                         val target = selectedTargetChild ?: return@Button
                                         scope.launch(Dispatchers.IO) {
+                                            val channelKey = resolveChannelKey(
+                                                channelId = item.channelUrl,
+                                                channelUrl = item.channelUrl
+                                            )
                                             channelDao.insertChannel(
                                                 AllowedChannel(
                                                     profileId = target.id,
@@ -239,12 +244,10 @@ fun SearchAndCurateTab(
                                                     channelName = item.name,
                                                     channelUrl = item.channelUrl,
                                                     thumbnailUrl = item.thumbnailUrl,
-                                                    channelKey = resolveChannelKey(
-                                                        channelId = item.channelUrl,
-                                                        channelUrl = item.channelUrl
-                                                    )
+                                                    channelKey = channelKey
                                                 )
                                             )
+                                            ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
                                             withContext(Dispatchers.Main) {
                                                 Toast.makeText(
                                                     context,
@@ -268,6 +271,9 @@ fun SearchAndCurateTab(
                     items(searchResults.videos) { item ->
                         val videoId = item.videoId
                         val displayTitle = rememberOriginalVideoTitle(videoId, item.title)
+                        val isChannelApproved = approvedChannels.any {
+                            it.channelUrl == item.channelUrl || it.channelName == item.channelName
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -291,6 +297,51 @@ fun SearchAndCurateTab(
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
+                            if (isChannelApproved) {
+                                Text(
+                                    text = stringResource(id = R.string.btn_approved),
+                                    color = TealPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp)
+                                )
+                            } else {
+                                TextButton(
+                                    onClick = {
+                                        val target = selectedTargetChild ?: return@TextButton
+                                        scope.launch(Dispatchers.IO) {
+                                            val channelKey = resolveChannelKey(
+                                                channelId = item.channelUrl,
+                                                channelUrl = item.channelUrl
+                                            )
+                                            channelDao.insertChannel(
+                                                AllowedChannel(
+                                                    profileId = target.id,
+                                                    channelId = item.channelUrl,
+                                                    channelName = item.channelName,
+                                                    channelUrl = item.channelUrl,
+                                                    thumbnailUrl = item.channelAvatarUrl.ifBlank { item.thumbnailUrl },
+                                                    channelKey = channelKey
+                                                )
+                                            )
+                                            ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
+                                            withContext(Dispatchers.Main) {
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.toast_channel_approved, item.channelName, target.name),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                ) {
+                                    Text(
+                                        text = stringResource(id = R.string.btn_approve_channel),
+                                        color = TealPrimary,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
                             TextButton(
                                 onClick = {
                                     val target = selectedTargetChild ?: return@TextButton

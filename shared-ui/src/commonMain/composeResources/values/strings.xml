@@ -110,6 +110,11 @@
     <string name="dialog_delete_child_message">Delete %1$s and all related channels, blocked videos, and history?</string>
     <string name="no_approved_channels_child">No approved channels for this child.</string>
     <string name="video_count_label">%1$d videos</string>
+    <string name="index_status_running">Indexing</string>
+    <string name="index_status_complete">Indexed</string>
+    <string name="index_status_partial">Partially indexed</string>
+    <string name="index_status_paused">Paused</string>
+    <string name="index_status_failed">Failed</string>
     <string name="time_safety_title">Time and safety</string>
     <string name="watch_time_title">Watch time</string>
     <string name="daily_limit_label">Daily limit</string>
@@ -127,6 +132,8 @@
     <string name="search_action">Search</string>
     <string name="search_no_results">No results.</string>
     <string name="search_failed">Search failed. Try again.</string>
+    <string name="search_online">Search YouTube</string>
+    <string name="search_searching_online">Searching online…</string>
     <string name="select_child">Approve for</string>
     <string name="approve_channel">Approve</string>
     <string name="approved_channel">Approved</string>
@@ -160,6 +167,7 @@
     <string name="onboarding_pin_subtitle">Choose a 4-digit PIN for the parent portal.</string>
     <string name="onboarding_pin_confirm">Confirm PIN</string>
     <string name="onboarding_pin_mismatch">PINs do not match.</string>
+    <string name="onboarding_pin_skip">Skip for now</string>
     <string name="onboarding_children_title">Add your first child</string>
     <string name="onboarding_children_subtitle">This profile is used for the feed and screen-time limits.</string>
     <string name="onboarding_add_another_child">Add another child</string>
@@ -177,4 +185,5 @@
     <string name="pin_mismatch">PINs do not match.</string>
     <string name="pin_length_error">Enter exactly 4 digits.</string>
     <string name="btn_change">Change</string>
+    <string name="history_completed">Completed</string>
 </resources>

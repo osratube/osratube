@@ -8,6 +8,7 @@ import com.osratube.core.util.resolveChannelKey
 import com.osratube.data.entity.ChannelVideo
 import com.osratube.data.entity.FavoriteVideo
 import com.osratube.data.entity.WatchHistory
+import com.osratube.data.model.FeedCardItem
 
 data class TvVideoItem(
     val videoId: String,
@@ -35,6 +36,23 @@ data class TvVideoItem(
             subscriberCount = -1,
         )
     }
+}
+
+fun FeedCardItem.toTvVideo(channelAvatarUrl: String = ""): TvVideoItem {
+    return TvVideoItem(
+        videoId = videoId,
+        videoUrl = videoUrl,
+        title = title,
+        channelName = channelName,
+        channelUrl = channelUrl,
+        channelKey = channelKey,
+        channelAvatarUrl = channelAvatarUrl,
+        thumbnailUrl = thumbnailUrl,
+        durationSeconds = durationSeconds,
+        uploadDateText = uploadDateText,
+        viewCount = viewCount,
+        publishedAtEpochMs = publishedAtEpochMs,
+    )
 }
 
 fun ChannelVideo.toTvVideo(channelAvatarUrl: String): TvVideoItem {

@@ -317,5 +317,217 @@ Form Hardening & Confirmation Popups:
 ./gradlew :tv:assembleDebug
 ```
 
+## Local Channel Indexing & Child Search (`feature/channel-index`)
+Goal: index approved channels locally into Room database so child search runs entirely offline/locally without relying on YouTube's global search.
 
+### Decisions & Corrections
+- Keep original title next to normalized title:
+  - `channel_videos.title` stores the original, unmodified title from YouTube for display purposes. It is never overwritten.
+  - `channel_videos.normalizedTitle` stores the normalized title computed via `TextNormalizer` at write time, used for matching.
+  - FTS indexes `normalizedTitle`. Original `title` is not duplicated inside FTS.
+  - Search results carry both `title` and `normalizedTitle`; the UI displays `title`.
+  - Favorites and history continue storing the original `title` only.
+- The declared `@Fts4` entity must exactly match the migration SQL so Room schema validation passes; require a migration test on a copy of a real phone DB before merging.
+- Search query: join FTS on `channelKey` and `videoId`, avoid DISTINCT slowness, benchmark with 10k rows.
+- WorkManager runner: any connected network for the initial ~200-video pass; unmetered Wi-Fi for the full index; configure via `Application` setup.
+- Reference-counted removal: unapproving a channel removes indexed videos only if no other child profile uses the channel.
+- Pure Kotlin normalization in `:shared` commonMain: zero platform dependencies.
 
+### Phase 1: TextNormalizer & Index Models (Complete)
+- Created `TextNormalizer` in `shared/…/core/util/TextNormalizer.kt` (Arabic diacritics, tatweel, alef unification, taa marbuta, yaa/alef maqsura, Latin accent stripping, punctuation collapsing).
+- Created domain models in `shared/…/core/model/ChannelIndexModels.kt`:
+  - `IndexableVideo`: carries both `title` (original) and `normalizedTitle`, with natural keys (`videoId`, `channelKey`), `videoType`, and `normalizationVersion`.
+  - `ChannelIndexPage`: paged results with continuation token and estimate count.
+  - `ChannelIndexProgress`, `ChannelIndexStatus`, `ChannelIndexMetadata`.
+- Created `ChannelIndexSource` interface in `shared/…/core/extractor/ChannelIndexSource.kt` for pluggable local/cloud index providers.
+- Created unit tests in `shared/…/core/util/TextNormalizerTest.kt`:
+  - Arabic diacritics, tatweel, alef variants, taa marbuta, yaa unification.
+  - Latin accents and lowercasing.
+  - Mixed Arabic and Latin titles.
+  - Punctuation, symbols, and whitespace collapsing.
+  - Preservation test proving `IndexableVideo.title` is strictly unchanged after normalization.
+
+### Phase 2: Database Schema & Migration 10 -> 11 (Complete)
+- Updated `ChannelVideo` entity with `normalizedTitle`, `normalizationVersion`, and `videoType` columns.
+- Created `ChannelVideoFts` Room `@Fts4` virtual entity indexing `normalizedTitle`, with `videoId` and `channelKey` for JOINs.
+- Created `ChannelIndexState` entity and `ChannelIndexStatusConverter` for tracking per-channel indexing metadata.
+- Implemented `MIGRATION_10_11` in `AppDatabase.kt` and bumped schema version to 11.
+- Updated `VideoLibraryDao`:
+  - `searchVideosFts` joining FTS and base table on `(channelKey, videoId)` with blocked video filtering and no DISTINCT overhead.
+  - `upsertVideosWithFts` atomic base and FTS upsert transaction.
+  - `rebuildFts` one-command rebuild from base table.
+  - Full CRUD and reactive observation for `ChannelIndexState`.
+- Added `countChannelUsages` query in `ChannelDao` for reference-counted channel deletion.
+- Added comprehensive unit tests in `shared/…/data/local/MigrationTest.kt`:
+  - Verified MIGRATION_10_11 on SQLite connection: existing v10 data and original titles preserved unchanged.
+  - Verified Room v11 schema validation, FTS search, blocked video exclusion, and FTS rebuild.
+
+### Phase 3: NewPipe Index Source & Shared Indexing Coordinator (Complete)
+- Implemented `NewPipeChannelIndexSource` in `:extractor-newpipe`:
+  - Sequentially pages through channel videos.
+  - Filters out Shorts (`YouTubeExtractorHelper.isShortVideo`, `ShortsPolicy.isShort`, `/shorts/`, duration in 1..59s).
+  - Filters out Live Streams (`StreamType.LIVE_STREAM`, `StreamType.AUDIO_LIVE_STREAM`, duration <= 0).
+  - Preserves original video title in `IndexableVideo.title` and computes normalized title via `TextNormalizer`.
+- Implemented `ChannelIndexCoordinator` in `shared/…/data/repository/ChannelIndexCoordinator.kt`:
+  - Initial sync mode (~200 videos quick pass for immediate child search readiness).
+  - Full sync mode (resumable across interruptions via stored `nextPageToken`).
+  - Incremental refresh mode (stops as soon as already-indexed videos are reached).
+  - Polite rate-limiting between page requests (1.5s - 2.5s jittered delay).
+  - Atomic batch upsert into base table and FTS index via `upsertVideosWithFts`.
+  - Reference-counted channel removal: unapproving removes videos, FTS entries, and index metadata only if no other child profile uses the channel.
+- Added `ChannelIndexCoordinatorTest` in `shared/…/data/repository/`:
+  - Initial sync indexing and state population test.
+  - Incremental sync termination test.
+  - Interrupted / failed sync state and token persistence test.
+  - Reference-counted channel removal test.
+
+### Phase 4: Local Search Engine & Multi-Tier Ranking (Complete)
+- Added `getRecentApprovedVideos` query in `VideoLibraryDao.kt` for candidate pool retrieval.
+- Created `LocalSearchEngine` in `shared/…/data/repository/LocalSearchEngine.kt`:
+  - Normalizes search queries via `TextNormalizer`.
+  - Primary FTS4 prefix matching with AND logic (`word1* word2*`).
+  - Multi-word OR fallback with synonym expansion (`نشيد`/`انشودة`, `حروف`/`ابجدية`, `letters`/`alphabet`).
+  - Candidate pool fallback for typo matching via in-memory Levenshtein distance ($\le 2$).
+  - Multi-tier ranking:
+    1. Exact title match (Score 1000)
+    2. Exact phrase match (Score 850 / 750)
+    3. All query words present (Score 600)
+    4. Prefix matches for all words (Score 450)
+    5. Partial word matches (Score 200..350)
+    6. Fuzzy / typo match (Score 50..150)
+    - Tie-breaker: `publishedAtEpochMs DESC` (newer videos first).
+  - Returns `ChannelVideo` keeping original `title` intact for UI display.
+- Added `LocalSearchEngineTest` in `shared/…/data/repository/`:
+  - Exact phrase ranking above partial matches.
+  - Arabic diacritics and Alef/Taa Marbuta normalization matching.
+  - Prefix matching.
+  - Fuzzy typo tolerance with Levenshtein.
+  - Blocked video exclusion from search results.
+  - Publish date tie-breaker for equal relevance scores.
+
+### Command to verify Phase 4
+```bash
+./gradlew :shared:desktopTest && ./gradlew :app:assembleDebug
+```
+
+### Phase 5: WorkManager Background Runners & Platform Approval Wiring (Complete)
+- Added `work = "2.10.0"` to `gradle/libs.versions.toml` and applied `libs.androidx.work.runtime.ktx` to `:app` and `:tv` build scripts.
+- Created `ChannelIndexWorker` and `ChannelIndexScheduler` in `:app` (`com.osratube.worker`):
+  - Initial sync: `NetworkType.CONNECTED`, ~200 videos for immediate child search readiness.
+  - Full sync: `NetworkType.UNMETERED` (Wi-Fi only), resumable full index.
+  - Incremental sync: periodic (daily), `NetworkType.CONNECTED`.
+  - `cancelChannelIndexing` cancels all pending WorkManager tasks for a given `channelKey`.
+- Created mirror `ChannelIndexWorker` and `ChannelIndexScheduler` in `:tv` (`com.osratube.tv.worker`) with identical scheduling logic.
+- Created `DesktopChannelIndexRunner` in `:desktop` as a coroutine-based background runner (no WorkManager).
+- Updated `DesktopServices` and `DesktopChildManagementActions` to trigger `startIndexing` on approval and `unapproveChannel` + `cancelIndexing` on removal.
+- Wired approval trigger (`enqueueInitialSync`) in `:app` at all channel approval call sites:
+  - `SearchAndAddTab.kt` (child-details search and add)
+  - `SearchAndCurateTab.kt` (parent multi-child curate search)
+  - `ApproveChannelsScreen.kt` (parent bulk approve)
+- Wired approval trigger (`enqueueInitialSync`) in `:tv` at the confirmation dialog in `TvDadSearchTab.kt`.
+- Wired removal cleanup in `:app` `ChildDetailsManagementScreen.kt`: `unapproveChannel` + `cancelChannelIndexing`.
+- Wired removal cleanup in `:tv` `TvChildManagementScreen.kt`: `unapproveChannel` + `cancelChannelIndexing`.
+- Note: `OnboardingFlow.kt` channel insertions are intentionally left without initial sync (onboarding channels are batch-added before the user can search; WorkManager periodic incremental sync will cover them).
+
+### Command to verify Phase 5
+```bash
+./gradlew :shared:desktopTest && ./gradlew :app:assembleDebug && ./gradlew :tv:assembleDebug
+```
+
+### Phase 6: Search UI Integration (Complete)
+- Connected Child Search UI to `LocalSearchEngine` across all three platforms (Phone, TV, Desktop):
+  - **Phone (`:app`)**:
+    - `ChildSearchScreen.kt`: queries `LocalSearchEngine` first for instant offline search on indexed videos.
+    - If results are empty or child needs more, provides a polite "Search YouTube / البحث في يوتيوب" button strictly filtered to approved channels.
+    - `ChildShellScreen.kt`: passes `videoLibraryDao` to `ChildSearchScreen`.
+  - **TV (`:tv`)**:
+    - `TvSearchScreen.kt`: queries `LocalSearchEngine` first for instant offline Room search.
+    - Adds accessible D-pad friendly "Search YouTube" secondary button in the top action row and primary button in the empty results state.
+    - `TvChildShellScreen.kt`: passes `videoLibraryDao` to `TvSearchScreen`.
+  - **Desktop (`:shared-ui` / `:desktop`)**:
+    - `ChildSearchScreen.kt`: queries `LocalSearchEngine` first and maps matches to `SearchVideo`.
+    - Provides "Search YouTube" fallback button when offline search is performed.
+    - `ChildShellScreen.kt`: passes `videoLibraryDao` and `profileId`.
+    - `DesktopApp.kt`: passes `videoLibraryDao` from `DesktopServices`.
+- Added localized strings for "Search YouTube / البحث في يوتيوب" across English and Arabic in `:app`, `:tv`, and `:shared-ui`.
+
+### Command to verify Phase 6
+```bash
+./gradlew :shared:desktopTest && ./gradlew :app:assembleDebug && ./gradlew :tv:assembleDebug
+```
+
+### Phase 7: Parent UI Indexing Status & Manual Refresh (Complete)
+- Added reactive index-status badge and manual refresh button to the Approved Channels tab on Phone and TV.
+- **Phone (`:app`)**:
+  - `ApprovedChannelsTab.kt`: added `videoLibraryDao: VideoLibraryDao` parameter. Each channel row observes `videoLibraryDao.observeIndexState(channel.channelKey)` as state. Shows a compact badge below the channel name:
+    - `PENDING` / `null` → grey "Pending indexing"
+    - `RUNNING` → teal spinner + "Indexing… N videos"
+    - `COMPLETED` → green "✓ N videos indexed"
+    - `FAILED` → red "Index failed — tap ↺ to retry"
+  - Added an `IconButton` with `ic_replay.xml` calling `ChannelIndexScheduler.enqueueInitialSync` for manual re-indexing.
+  - `ChildDetailsManagementScreen.kt`: passes `AppDatabase.getDatabase(context).videoLibraryDao()` to `ApprovedChannelsTab`.
+  - Added strings (`btn_refresh`, `index_status_pending`, `index_status_indexing`, `index_status_complete`, `index_status_failed`) in EN + AR.
+- **TV (`:tv`)**:
+  - `TvChildManagementScreen.kt`: `ApprovedChannelsTabContent` now takes `videoLibraryDao: VideoLibraryDao` and `onReindexChannel` callback. Each channel card observes index state and shows a TV-styled status label plus a "Refresh" `TvSecondaryButton` using `ic_replay.xml`.
+  - Copied `ic_replay.xml` from `:app` drawable to `tv/src/main/res/drawable/`.
+  - Added strings (`tv_btn_refresh`, `tv_index_status_*`) in EN + AR.
+
+### Command to verify Phase 7
+```bash
+./gradlew :app:assembleDebug && ./gradlew :tv:assembleDebug
+```
+
+### Phase 8: Indexing Modes Redesign & Safe Reconcile (Complete)
+- **Three distinct indexing modes**:
+  - `INITIAL`: indexes newest ~200 videos; upon completion automatically enqueues `ADD` (on unmetered Wi-Fi).
+  - `ADD`: newest-first until reaching already-indexed videos, then resumes and completes any unfinished old archive. Never deletes or soft-deletes.
+  - `SYNC` (Reconciliation): walks all pages, updates modified metadata, and safely marks missing videos.
+- **Safe 2-strike confirmation and soft delete**:
+  - No magic percentages: handles 80%+ bulk deletions accurately.
+  - Requires two independent, successful full sync walks (`nextPageToken == null`, 0 failed pages).
+  - Strike 2 requires `>= 24h` interval from `lastMissAt` to prevent rapid false strikes.
+  - Anomaly guard: empty live response when DB contains videos aborts sync without data modification.
+  - Soft-delete via `deletedAt`: records kept locally for 30 days before purge. Restores immediately if creator un-privates/re-uploads.
+- **Database updates & Migration 11 -> 12**:
+  - `ChannelVideo`: added `missCount`, `missingSince`, `lastMissAt`, `lastSeenAt`, `deletedAt` with `@ColumnInfo` defaults and indices on `(channelKey, deletedAt)` and `(deletedAt)`.
+  - `ChannelIndexState`: added `lastSuccessfulSyncAt`.
+  - `ChannelSyncLog`: new entity and table `sync_log` recording full sync cycle metrics.
+  - Room queries across `VideoLibraryDao` and `ChannelDao` updated with `deletedAt IS NULL`.
+  - FTS rows preserved and filtered via `deletedAt IS NULL` in queries.
+- **Unit tests**:
+  - `MigrationTest.kt`: verifies Migration 11 -> 12 on raw SQLite connection.
+  - `ChannelIndexReconcileTest.kt`: comprehensive test suite covering empty feed anomaly, page failure safety, 24h strike separation, soft-delete on strike 2, restoration, and 80% bulk delete.
+
+### Command to verify Phase 8
+```bash
+./gradlew :shared:desktopTest && ./gradlew :app:assembleDebug && ./gradlew :tv:assembleDebug
+```
+
+### Phase 9: TV Crash Fixes, O(1) Home Screen & Sequential Indexing Queue (Complete)
+- **Resolved crashes**:
+  - `IllegalStateException: Couldn't read row 855, col 0 from CursorWindow` and `SQLiteBlobTooBigException` in `VideoLibraryDao.observeFeed`.
+  - `OutOfMemoryError` (heap 160MB) during rapid Room invalidations and unconstrained object allocations.
+- **Home Screen O(1) Architecture**:
+  - Fixed-size shelves: Continue Watching ($\le 10$), Channels (round icons), New Videos (keyset paged, 20 per page), max 2 "From channel X" shelves ($\le 10$ each), and Discover (15-20 varied items).
+  - Keyset pagination: SQL `LIMIT 40` using `(publishedAtEpochMs, cachedAt, videoId)` with composite index; zero window functions.
+  - In-memory diversity interleaver: `FeedInterleaver` selects 20 items ($\le 2$ items per channel per page) with backfilling.
+  - Snapshot state: One-shot query on entry (`TvChildHomeState` / `ChildHomeState`). Returning from video player retains identical list, scroll offset, and TV focus. Background index completion surfaces a non-intrusive refresh badge.
+  - Lightweight projection: `FeedCardItem` avoids large FTS and sync columns.
+- **Database updates & Migration 12 -> 13**:
+  - `ChannelVideo`: added composite index `index_channel_videos_feed_order` on `(deletedAt, publishedAtEpochMs, cachedAt, videoId)`.
+  - `AppDatabase`: bumped version to 13 with `MIGRATION_12_13`.
+  - `WatchHistoryDao`: added `getContinueWatching` filtering `lastPositionMs > 5000` and `lastPositionMs < (durationSeconds * 1000 - 5000)`.
+  - `VideoLibraryDao`: added `getFeedCandidates`, `getChannelVideosShelf`, `getDiscoverVideos`.
+- **Memory & Coil Optimization**:
+  - Created `TvApplication : Application(), ImageLoaderFactory` limiting Coil memory cache to 15% of heap and 50MB disk cache.
+  - Bounded card dimensions with strict sizing.
+- **Sequential Indexing Queue**:
+  - Single sequential WorkManager queue for INITIAL passes (`ExistingWorkPolicy.APPEND_OR_REPLACE`).
+  - Single daily loop for ADD passes across all channels with 3-second delay between channels.
+  - Bi-weekly reconciliation SYNC with charging + unmetered Wi-Fi constraints.
+  - One-time bootstrap for channels added prior to indexing.
+
+### Command to verify Phase 9
+```bash
+./gradlew :shared:desktopTest && ./gradlew :app:assembleDebug && ./gradlew :tv:assembleDebug
+```

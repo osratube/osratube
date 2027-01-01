@@ -9,13 +9,23 @@ import com.osratube.core.extractor.VideoStreamInfo
 import com.osratube.core.model.PlayerAudioTrack
 import com.osratube.core.model.PlayerCaptionTrack
 import com.osratube.core.model.QualityTrack
+import com.osratube.core.player.PlaybackQualityPolicy
 import java.util.Locale
-import kotlin.math.abs
 
 object TvStreamHelper {
 
     const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0"
+
+    fun userAgentForStream(url: String): String {
+        return when {
+            url.contains("c=ANDROID") -> "com.google.android.youtube/20.10.38 (Linux; U; Android 15) gzip"
+            url.contains("c=IOS_PRODUCER") -> "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=IOS") -> "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)"
+            url.contains("c=VISIONOS") -> "com.google.visionos.youtube/1.04(RealityDevice17,1; U; CPU visionOS 26_6_0 like Mac OS X; )"
+            else -> USER_AGENT
+        }
+    }
 
     fun buildQualityTracks(
         context: Context,
@@ -46,6 +56,7 @@ object TvStreamHelper {
                         height = best.height,
                         codec = best.codec,
                         isVideoOnly = true,
+                        bitrateKbps = best.bitrate / 1000,
                     )
                 }
         } else {
@@ -75,6 +86,7 @@ object TvStreamHelper {
                     height = best.height,
                     codec = best.codec,
                     isVideoOnly = false,
+                    bitrateKbps = best.bitrate / 1000,
                 )
             }
 
@@ -132,13 +144,13 @@ object TvStreamHelper {
             )
     }
 
-    fun selectDefaultQualityTrack(tracks: List<QualityTrack>, preference: String): QualityTrack? {
-        if (tracks.isEmpty()) return null
-        if (preference.equals("auto", ignoreCase = true)) {
-            return tracks.firstOrNull { it.height <= 720 } ?: tracks.lastOrNull()
-        }
-        val targetHeight = preference.toIntOrNull() ?: 720
-        return tracks.minByOrNull { abs(it.height - targetHeight) }
+    fun selectDefaultQualityTrack(
+        tracks: List<QualityTrack>,
+        preference: String,
+        networkEstimateKbps: Int? = null,
+    ): QualityTrack? {
+        val capHeight = PlaybackQualityPolicy.parseCapHeight(preference)
+        return PlaybackQualityPolicy.chooseStartTrack(tracks, capHeight, networkEstimateKbps)
     }
 
     private fun AudioStreamInfo.groupKey(): String {

@@ -8,6 +8,7 @@ import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelTarget
 import com.osratube.core.model.ChannelVideoUi
 import com.osratube.core.policy.VideoWhitelist
+import com.osratube.core.util.TextNormalizer
 import com.osratube.core.util.canonicalChannelKeyFromUrl
 import com.osratube.core.util.normalizeChannelUrl
 import com.osratube.core.util.nowMillis
@@ -34,8 +35,12 @@ class ChannelScreenRepository(
 ) {
     private val whitelist = VideoWhitelist(channelDao)
 
-    suspend fun cachedVideos(channelKey: String): List<ChannelVideoUi> {
-        return videoLibraryDao.getVideos(channelKey).map { it.toUi() }
+    suspend fun cachedVideos(
+        channelKey: String,
+        limit: Int = 50,
+        offset: Int = 0
+    ): List<ChannelVideoUi> {
+        return videoLibraryDao.getVideosPaged(channelKey, limit, offset).map { it.toUi() }
     }
 
     suspend fun getSyncState(channelKey: String): ChannelSyncState? {
@@ -139,6 +144,19 @@ class ChannelScreenRepository(
         return resolved
     }
 
+    suspend fun unapproveChannel(profileId: String, channel: AllowedChannel): Boolean {
+        channelDao.deleteChannel(channel)
+        val remainingUsages = channelDao.countChannelUsages(channel.channelKey)
+        return if (remainingUsages <= 0) {
+            videoLibraryDao.deleteVideosForChannel(channel.channelKey)
+            videoLibraryDao.deleteFtsForChannel(channel.channelKey)
+            videoLibraryDao.deleteIndexState(channel.channelKey)
+            true
+        } else {
+            false
+        }
+    }
+
     suspend fun isChannelApproved(
         profileId: String,
         target: ChannelTarget,
@@ -170,7 +188,7 @@ class ChannelScreenRepository(
     private suspend fun cacheVideos(header: ChannelHeaderUi, videos: List<ChannelVideoUi>) {
         if (videos.isEmpty()) return
         val now = nowMillis()
-        videoLibraryDao.upsertVideos(
+        videoLibraryDao.upsertVideosWithFts(
             videos.map { it.toEntity(header, now) }
         )
         videoLibraryDao.trimToLimit(header.channelKey, FetchConfig.MAX_VIDEOS_PER_CHANNEL)
@@ -237,7 +255,10 @@ private fun ChannelVideoUi.toEntity(header: ChannelHeaderUi, cachedAt: Long): Ch
         publishedAtEpochMs = publishedAtEpochMs,
         uploadDateText = uploadDateText,
         viewCount = viewCount,
-        cachedAt = cachedAt
+        cachedAt = cachedAt,
+        normalizedTitle = TextNormalizer.normalize(title),
+        normalizationVersion = TextNormalizer.CURRENT_VERSION,
+        videoType = "VIDEO"
     )
 }
 

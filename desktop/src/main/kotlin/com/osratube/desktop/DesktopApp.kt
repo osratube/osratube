@@ -140,6 +140,9 @@ private fun DesktopRoot(services: DesktopServices) {
     val history by recentHistoryFlow.collectAsState(initial = emptyList())
     val blockedVideosFlow = remember(channelDao) { channelDao.getAllBlockedVideos() }
     val blockedVideos by blockedVideosFlow.collectAsState(initial = emptyList())
+    val indexStatesFlow = remember(videoLibraryDao) { videoLibraryDao.observeAllIndexStates() }
+    val indexStates by indexStatesFlow.collectAsState(initial = emptyList())
+    val channelIndexStates = remember(indexStates) { indexStates.associateBy { it.channelKey } }
     val watchedSecondsToday = profiles.associate { profile ->
         profile.id to services.timeLimitManager.getWatchedSecondsToday(profile.id)
     }
@@ -149,7 +152,8 @@ private fun DesktopRoot(services: DesktopServices) {
         channelsByProfile = channelsByProfile,
         watchedSecondsToday = watchedSecondsToday,
         history = history,
-        blockedVideos = blockedVideos
+        blockedVideos = blockedVideos,
+        channelIndexStates = channelIndexStates
     )
 
     fun enterChild(profile: ChildProfile) {
@@ -201,7 +205,7 @@ private fun DesktopRoot(services: DesktopServices) {
                     onSelectProfile = ::selectProfile,
                     onOpenSettings = {
                         pendingProfile = null
-                        if (!services.pinManager.isPinSet() || services.pinManager.isDefaultPin()) {
+                        if (!services.pinManager.isPinSet()) {
                             showParentPinSetup = true
                         } else {
                             screen = DesktopScreen.PARENT_PIN
@@ -224,7 +228,7 @@ private fun DesktopRoot(services: DesktopServices) {
                         onSelectProfile = ::selectProfile,
                         onOpenSettings = {
                             pendingProfile = null
-                            if (!services.pinManager.isPinSet() || services.pinManager.isDefaultPin()) {
+                            if (!services.pinManager.isPinSet()) {
                                 showParentPinSetup = true
                             } else {
                                 screen = DesktopScreen.PARENT_PIN
@@ -256,11 +260,7 @@ private fun DesktopRoot(services: DesktopServices) {
                 PinScreen(
                     onCancel = { screen = DesktopScreen.PROFILE_PICKER },
                     onSuccess = {
-                        if (services.pinManager.isDefaultPin()) {
-                            showParentPinSetup = true
-                        } else {
-                            screen = DesktopScreen.PARENT_SHELL
-                        }
+                        screen = DesktopScreen.PARENT_SHELL
                     },
                     verifyPin = services.pinManager::verifyPin,
                     isLockedOut = services.pinManager::isLockedOut
@@ -286,6 +286,7 @@ private fun DesktopRoot(services: DesktopServices) {
                         feedStore = feedStore,
                         feedCoordinator = feedCoordinator,
                         channelRepository = channelRepository,
+                        videoLibraryDao = services.database.videoLibraryDao(),
                         onPlayVideo = { playingVideo = it },
                         onSwitchProfile = {
                             activeProfile = null
@@ -351,13 +352,7 @@ private fun DesktopRoot(services: DesktopServices) {
         }
         if (showParentPinSetup) {
             ChangeParentPinDialog(
-                title = stringResource(
-                    if (services.pinManager.isPinSet()) {
-                        Res.string.force_change_pin_title
-                    } else {
-                        Res.string.create_parent_pin_title
-                    }
-                ),
+                title = stringResource(Res.string.create_parent_pin_title),
                 requireCurrentPin = services.pinManager.isPinSet(),
                 verifyCurrentPin = services.pinManager::verifyPin,
                 onSavePin = { pin ->

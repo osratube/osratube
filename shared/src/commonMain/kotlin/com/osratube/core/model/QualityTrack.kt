@@ -6,5 +6,6 @@ data class QualityTrack(
     val width: Int = 0,
     val height: Int = 0,
     val codec: String? = null,
-    val isVideoOnly: Boolean = false
+    val isVideoOnly: Boolean = false,
+    val bitrateKbps: Int = 0
 )

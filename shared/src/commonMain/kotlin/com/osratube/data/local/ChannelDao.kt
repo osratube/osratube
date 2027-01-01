@@ -120,6 +120,38 @@ interface ChannelDao {
     @Query("UPDATE allowed_channels SET channelKey = :channelKey WHERE id = :id")
     suspend fun updateChannelKey(id: Long, channelKey: String)
 
+    @Query(
+        """
+        UPDATE allowed_channels
+        SET channelKey = :newKey,
+            channelId = CASE WHEN channelId = '' OR channelId = :oldKey THEN :newKey ELSE channelId END
+        WHERE channelKey = :oldKey OR channelId = :oldKey
+        """
+    )
+    suspend fun adoptChannelKey(oldKey: String, newKey: String)
+
+    @Query(
+        """
+        UPDATE allowed_channels
+        SET channelName = :channelName
+        WHERE (channelKey = :newKey OR channelKey = :oldKey)
+          AND thumbnailUrl = ''
+          AND :channelName != ''
+        """
+    )
+    suspend fun updateChannelNameIfAvatarBlank(oldKey: String, newKey: String, channelName: String)
+
+    @Query(
+        """
+        UPDATE allowed_channels
+        SET thumbnailUrl = :avatarUrl
+        WHERE (channelKey = :newKey OR channelKey = :oldKey)
+          AND thumbnailUrl = ''
+          AND :avatarUrl != ''
+        """
+    )
+    suspend fun updateChannelAvatarIfBlank(oldKey: String, newKey: String, avatarUrl: String)
+
     @Query("""
         SELECT
             ac.channelKey AS channelKey,
@@ -132,6 +164,7 @@ interface ChannelDao {
                 SELECT COUNT(*)
                 FROM channel_videos cv
                 WHERE cv.channelKey = ac.channelKey
+                AND cv.deletedAt IS NULL
             ) AS cachedVideoCount
         FROM allowed_channels ac
         LEFT JOIN channel_sync_state css ON css.channelKey = ac.channelKey
@@ -164,4 +197,15 @@ interface ChannelDao {
 
     @Query("DELETE FROM blocked_videos WHERE profileId = :profileId")
     suspend fun deleteBlockedVideosForProfile(profileId: String)
+
+    @Query("SELECT COUNT(*) FROM allowed_channels WHERE channelKey = :channelKey")
+    suspend fun countChannelUsages(channelKey: String): Int
+
+    @Query("""
+        SELECT * FROM allowed_channels
+        WHERE channelKey != ''
+        GROUP BY channelKey
+    """)
+    suspend fun getAllUniqueAllowedChannels(): List<AllowedChannel>
 }
+

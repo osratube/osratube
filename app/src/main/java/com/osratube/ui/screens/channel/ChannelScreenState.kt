@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val CACHE_PAGE_SIZE = 50
+
 sealed interface ChannelScreenMode {
     data class Parent(val initialChildId: String? = null) : ChannelScreenMode
     data class Child(val activeProfile: ChildProfile) : ChannelScreenMode
@@ -32,7 +34,8 @@ class ChannelScreenState(
     val mode: ChannelScreenMode,
     private val repository: ChannelScreenRepository,
     private val channelDao: ChannelDao,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val onChannelApproved: () -> Unit = {}
 ) {
     var header by mutableStateOf(
         ChannelHeaderUi(
@@ -106,12 +109,20 @@ class ChannelScreenState(
     private var playlistVideoSource by mutableStateOf<PageToken?>(null)
     private var videoSource by mutableStateOf<PageToken?>(null)
     private var playlistsSource by mutableStateOf<PageToken?>(null)
+    private var cachedVideoOffset: Int = 0
+    private var usingCachedVideos: Boolean = false
+    private var cachedVideosExhausted: Boolean = true
     private var blockedJob: Job? = null
     private var loadJob: Job? = null
     private var playlistJob: Job? = null
 
     val isChildMode: Boolean get() = mode is ChannelScreenMode.Child
-    val canLoadMore: Boolean get() = videoSource != null
+    val canLoadMore: Boolean
+        get() = if (usingCachedVideos) {
+            !cachedVideosExhausted
+        } else {
+            videoSource != null
+        }
     val canLoadMorePlaylists: Boolean get() = playlistsSource != null
     val hasMorePlaylistVideos: Boolean get() = playlistVideoSource != null
 
@@ -144,9 +155,20 @@ class ChannelScreenState(
 
             refreshApproval()
             val initialKey = header.channelKey
-            val cached = repository.cachedVideos(initialKey)
+            val cached = repository.cachedVideos(
+                channelKey = initialKey,
+                limit = CACHE_PAGE_SIZE,
+                offset = 0
+            )
             if (cached.isNotEmpty()) {
                 videos = cached
+                usingCachedVideos = true
+                cachedVideoOffset = cached.size
+                cachedVideosExhausted = cached.size < CACHE_PAGE_SIZE
+            } else {
+                usingCachedVideos = false
+                cachedVideoOffset = 0
+                cachedVideosExhausted = true
             }
 
             isLoading = cached.isEmpty()
@@ -158,6 +180,9 @@ class ChannelScreenState(
                 )
                 header = result.header
                 videos = result.videos
+                usingCachedVideos = false
+                cachedVideoOffset = 0
+                cachedVideosExhausted = true
                 playlists = result.playlists
                 videoSource = result.source
                 playlistsSource = result.playlistsSource
@@ -184,14 +209,42 @@ class ChannelScreenState(
     }
 
     fun loadMore() {
-        val source = videoSource ?: return
         if (isLoadingMore) return
+        if (usingCachedVideos) {
+            if (cachedVideosExhausted) return
+            isLoadingMore = true
+            scope.launch {
+                try {
+                    val page = repository.cachedVideos(
+                        channelKey = header.channelKey,
+                        limit = CACHE_PAGE_SIZE,
+                        offset = cachedVideoOffset
+                    )
+                    videos = (videos + page).distinctBy { it.videoId }
+                    cachedVideoOffset += page.size
+                    if (page.size < CACHE_PAGE_SIZE) {
+                        cachedVideosExhausted = true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    errorMessage = e.localizedMessage
+                } finally {
+                    isLoadingMore = false
+                }
+            }
+            return
+        }
+
+        val source = videoSource ?: return
         isLoadingMore = true
         scope.launch {
             try {
                 val (newVideos, nextSource) = repository.fetchMore(header, source)
                 videos = (videos + newVideos).distinctBy { it.videoId }
                 videoSource = nextSource
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 errorMessage = e.localizedMessage
             } finally {
@@ -346,6 +399,7 @@ class ChannelScreenState(
                 )
                 approvedForSelected = true
                 errorMessage = null
+                onChannelApproved()
             } catch (e: Exception) {
                 errorMessage = e.localizedMessage
             } finally {

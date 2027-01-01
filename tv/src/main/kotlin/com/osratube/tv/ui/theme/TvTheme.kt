@@ -3,10 +3,14 @@ package com.osratube.tv.ui.theme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Shapes
@@ -45,37 +49,57 @@ private val TvColorScheme = darkColorScheme(
 
 private fun buildTypography(): Typography {
     val base = Typography()
-    val naskh = if (Locale.getDefault().language == "ar") {
+    val fontFamily = if (Locale.getDefault().language == "ar") {
         FontFamily(
-            Font(R.font.noto_naskh_arabic_regular, FontWeight.Normal),
-            Font(R.font.noto_naskh_arabic_bold, FontWeight.Bold),
+            Font(R.font.ibm_plex_sans_arabic_regular, FontWeight.Normal),
+            Font(R.font.ibm_plex_sans_arabic_bold, FontWeight.Bold),
         )
     } else {
-        FontFamily.Default
+        FontFamily(
+            Font(R.font.google_sans_flex_regular, FontWeight.Normal),
+            Font(R.font.google_sans_flex_bold, FontWeight.Bold),
+        )
     }
+    val lineHeight = if (Locale.getDefault().language == "ar") 1.30.em else 1.22.em
     val fonted = Typography(
-        displayLarge = base.displayLarge.copy(fontFamily = naskh),
-        displayMedium = base.displayMedium.copy(fontFamily = naskh),
-        displaySmall = base.displaySmall.copy(fontFamily = naskh),
-        headlineLarge = base.headlineLarge.copy(fontFamily = naskh),
-        headlineMedium = base.headlineMedium.copy(fontFamily = naskh),
-        headlineSmall = base.headlineSmall.copy(fontFamily = naskh),
-        titleLarge = base.titleLarge.copy(fontFamily = naskh),
-        titleMedium = base.titleMedium.copy(fontFamily = naskh),
-        titleSmall = base.titleSmall.copy(fontFamily = naskh),
-        bodyLarge = base.bodyLarge.copy(fontFamily = naskh),
-        bodyMedium = base.bodyMedium.copy(fontFamily = naskh),
-        bodySmall = base.bodySmall.copy(fontFamily = naskh),
-        labelLarge = base.labelLarge.copy(fontFamily = naskh),
-        labelMedium = base.labelMedium.copy(fontFamily = naskh),
-        labelSmall = base.labelSmall.copy(fontFamily = naskh),
+        displayLarge = base.displayLarge.withTypographyMetrics(fontFamily, lineHeight),
+        displayMedium = base.displayMedium.withTypographyMetrics(fontFamily, lineHeight),
+        displaySmall = base.displaySmall.withTypographyMetrics(fontFamily, lineHeight),
+        headlineLarge = base.headlineLarge.withTypographyMetrics(fontFamily, lineHeight),
+        headlineMedium = base.headlineMedium.withTypographyMetrics(fontFamily, lineHeight),
+        headlineSmall = base.headlineSmall.withTypographyMetrics(fontFamily, lineHeight),
+        titleLarge = base.titleLarge.withTypographyMetrics(fontFamily, lineHeight),
+        titleMedium = base.titleMedium.withTypographyMetrics(fontFamily, lineHeight),
+        titleSmall = base.titleSmall.withTypographyMetrics(fontFamily, lineHeight),
+        bodyLarge = base.bodyLarge.withTypographyMetrics(fontFamily, lineHeight),
+        bodyMedium = base.bodyMedium.withTypographyMetrics(fontFamily, lineHeight),
+        bodySmall = base.bodySmall.withTypographyMetrics(fontFamily, lineHeight),
+        labelLarge = base.labelLarge.withTypographyMetrics(fontFamily, lineHeight),
+        labelMedium = base.labelMedium.withTypographyMetrics(fontFamily, lineHeight),
+        labelSmall = base.labelSmall.withTypographyMetrics(fontFamily, lineHeight),
     )
     return fonted.copy(
-        displaySmall = fonted.displaySmall.copy(fontSize = 40.sp, lineHeight = 48.sp),
-        headlineMedium = fonted.headlineMedium.copy(fontSize = 32.sp, lineHeight = 40.sp),
-        titleLarge = fonted.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
-        bodyLarge = fonted.bodyLarge.copy(fontSize = 20.sp, lineHeight = 28.sp),
-        labelLarge = fonted.labelLarge.copy(fontSize = 22.sp, lineHeight = 28.sp),
+        displayMedium = fonted.displayMedium.copy(fontSize = 45.sp),
+        displaySmall = fonted.displaySmall.copy(fontSize = 40.sp),
+        headlineMedium = fonted.headlineMedium.copy(fontSize = 32.sp),
+        titleLarge = fonted.titleLarge.copy(fontSize = 22.sp),
+        bodyLarge = fonted.bodyLarge.copy(fontSize = 20.sp),
+        labelLarge = fonted.labelLarge.copy(fontSize = 22.sp),
+    )
+}
+
+private fun TextStyle.withTypographyMetrics(
+    fontFamily: FontFamily,
+    lineHeight: TextUnit,
+): TextStyle {
+    return copy(
+        fontFamily = fontFamily,
+        lineHeight = lineHeight,
+        lineHeightStyle = LineHeightStyle(
+            alignment = LineHeightStyle.Alignment.Center,
+            trim = LineHeightStyle.Trim.None,
+            mode = LineHeightStyle.Mode.Fixed,
+        ),
     )
 }
 

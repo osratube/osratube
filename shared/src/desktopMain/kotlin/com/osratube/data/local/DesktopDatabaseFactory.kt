@@ -13,7 +13,6 @@ fun openDesktopDatabase(path: String): AppDatabase {
     )
         .setDriver(BundledSQLiteDriver())
         .addMigrations(*AppDatabase.MIGRATIONS)
-        .fallbackToDestructiveMigration(dropAllTables = false)
         .build()
 }
 

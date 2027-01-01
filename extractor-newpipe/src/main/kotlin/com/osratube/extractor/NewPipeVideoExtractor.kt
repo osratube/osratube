@@ -16,12 +16,15 @@ import com.osratube.core.extractor.VideoStreamInfo
 import com.osratube.core.model.ChannelHeaderUi
 import com.osratube.core.model.ChannelPlaylistUi
 import com.osratube.core.model.ChannelVideoUi
+import com.osratube.core.update.ExtractionHealthTracker
 import com.osratube.core.util.extractVideoId
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ParsingException
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.stream.StreamInfo
@@ -30,6 +33,23 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 object NewPipeVideoExtractor : VideoExtractor {
 
     private val sources = ConcurrentHashMap<String, Any>()
+    private val extractionPaths = ConcurrentHashMap<String, String>()
+
+    @Volatile
+    var debugPathListener: ((videoUrl: String, path: String) -> Unit)? = null
+
+    fun extractionPathFor(videoUrl: String): String? {
+        val id = extractVideoId(videoUrl)
+        return extractionPaths[videoUrl] ?: extractionPaths[id]
+    }
+
+    private fun recordPath(videoUrl: String, path: String) {
+        val id = extractVideoId(videoUrl)
+        if (extractionPaths.size > 200) extractionPaths.clear()
+        extractionPaths[videoUrl] = path
+        if (id.isNotBlank()) extractionPaths[id] = path
+        debugPathListener?.invoke(videoUrl, path)
+    }
 
     override suspend fun fetchChannel(channelUrl: String, includePlaylists: Boolean): ChannelPage {
         val page = ChannelVideoPager.fetchInitial(channelUrl, includePlaylists)
@@ -43,8 +63,29 @@ object NewPipeVideoExtractor : VideoExtractor {
         )
     }
 
+    fun fetchVideoDetailsFallback(videoUrl: String): VideoDetails? {
+        val id = extractVideoId(videoUrl)
+        return InnerTubePlayerFallback.fetchVideoDetails(id)?.also {
+            recordPath(videoUrl, "IOS_PRODUCER_FALLBACK")
+        }
+    }
+
     override suspend fun fetchVideoDetails(videoUrl: String): VideoDetails {
-        val info = StreamInfo.getInfo(ServiceList.YouTube, videoUrl)
+        val info = try {
+            StreamInfo.getInfo(ServiceList.YouTube, videoUrl).also {
+                recordPath(videoUrl, "VISIONOS")
+            }
+        } catch (e: Exception) {
+            if (e is ParsingException || e is ExtractionException) {
+                val fallback = InnerTubePlayerFallback.fetchVideoDetails(extractVideoId(videoUrl))
+                if (fallback != null) {
+                    recordPath(videoUrl, "IOS_PRODUCER_FALLBACK")
+                    return fallback
+                }
+                ExtractionHealthTracker.recordExtractionFailure()
+            }
+            throw e
+        }
         return VideoDetails(
             videoId = info.id.orEmpty(),
             title = info.name,

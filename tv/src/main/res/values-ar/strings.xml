@@ -26,7 +26,8 @@
     <string name="onboarding_continue">متابعة</string>
 
     <string name="onboarding_parent_pin_title">أنشئ رمز PIN للوالدين</string>
-    <string name="onboarding_parent_pin_subtitle">يحمي هذا الرمز منطقة الوالدين. لا تستخدم 0000.</string>
+    <string name="onboarding_parent_pin_subtitle">يحمي هذا الرمز منطقة الوالدين. يمكنك تعيينه لاحقًا أيضًا.</string>
+    <string name="onboarding_pin_skip">تخطي الآن</string>
 
     <string name="pin_enter_title">أدخل رمز PIN من 4 أرقام</string>
     <string name="pin_confirm_title">أكّد رمز PIN من 4 أرقام</string>
@@ -45,6 +46,7 @@
     <string name="child_gender_label">الصورة الرمزية</string>
     <string name="child_boy">ولد</string>
     <string name="child_girl">بنت</string>
+    <string name="onboarding_child_gender_continue_hint">أدخل اسم الطفل أولًا ثم اختر الجنس للمتابعة.</string>
     <string name="child_avatar_title">اختر الصورة</string>
 
     <string name="child_pin_title">رمز PIN اختياري للطفل</string>
@@ -57,9 +59,24 @@
     <string name="onboarding_channels_title">اختر قنوات البداية</string>
     <string name="onboarding_channels_subtitle">اختياري. يمكنك التخطي وإضافة القنوات لاحقًا.</string>
     <string name="onboarding_channels_selected">المحدد: %1$d</string>
+    <string name="preset_channel_zakaria_desc">قصار السور والحروف والأرقام</string>
+    <string name="preset_channel_kids_islamweb_desc">قصص الأنبياء والأخلاق والتجويد</string>
+    <string name="preset_channel_adnan_desc">سور وأذكار وأناشيد للأطفال</string>
+    <string name="preset_channel_zido_desc">أحاديث نبوية وقصص هادفة وأناشيد، من منصة تربوية بإشراف مختصين</string>
+    <string name="preset_channel_mobdeoon_desc">تعليم الصلاة وقصص القرآن والصيام وجسم الإنسان، يناسب غالبًا فوق 9 سنوات</string>
+    <string name="preset_channel_moatasim_desc">يوميات تربوية بين أب وابنه بالفصحى</string>
+    <string name="preset_channel_siraj_desc">محتوى تعليمي وترفيهي للأطفال</string>
+    <string name="preset_channel_zadalhorof_desc">تعليم الحروف والقراءة للأطفال</string>
     <string name="onboarding_create_profile">إنشاء الملف</string>
     <string name="onboarding_creating_profile">جارٍ إنشاء الملف…</string>
     <string name="onboarding_setup_failed">تعذّر إكمال الإعداد. حاول مرة أخرى.</string>
+    <string name="tv_onboarding_preparing_title">نجهّز لك قنواتك…</string>
+    <string name="tv_onboarding_preparing_subtitle">نفهرس أول مجموعة فيديوهات لكل القنوات المختارة قبل الدخول إلى الرئيسية.</string>
+    <string name="tv_onboarding_preparing_failed_title">تعذّر تجهيز بعض القنوات</string>
+    <string name="tv_onboarding_preparing_failed_subtitle">تم تجهيز البقية. يمكنك إعادة المحاولة أو تخطي الآن.</string>
+    <string name="tv_onboarding_skip">تخطي الآن</string>
+    <string name="tv_onboarding_retry">إعادة المحاولة</string>
+    <string name="tv_onboarding_channel_failed">فشلت</string>
 
     <string name="picker_title">من يشاهد؟</string>
     <string name="picker_subtitle">اختر ملف طفل للمتابعة.</string>
@@ -108,6 +125,12 @@
     <string name="player_repeat">التكرار</string>
     <string name="player_repeat_on">التكرار: مفعل</string>
     <string name="player_repeat_off">التكرار: معطل</string>
+    <string name="player_repeat_next">التكرار: الانتقال للتالي</string>
+    <string name="player_previous">السابق</string>
+    <string name="player_next">التالي</string>
+    <string name="player_replay">إعادة</string>
+    <string name="player_seek_updating">تحديث فوري</string>
+    <string name="player_seek_buffering">جارٍ تجهيز الموضع</string>
     <string name="player_like">المفضلة</string>
     <string name="player_settings">الإعدادات</string>
     <string name="player_sleep_timer">مؤقت النوم</string>
@@ -126,6 +149,8 @@
     <string name="search_empty_subtitle">ابحث عن مقاطع فيديو من القنوات التي وافق عليها الوالدان.</string>
     <string name="search_no_results">لم يتم العثور على فيديوهات</string>
     <string name="search_disabled">البحث معطل لهذا الملف</string>
+    <string name="search_online">البحث في يوتيوب</string>
+    <string name="search_online_hint">البحث في يوتيوب ضمن القنوات المعتمدة</string>
     <string name="favorites_empty">لا توجد فيديوهات في المفضلة بعد</string>
     <string name="favorites_empty_subtitle">اضغط على أيقونة الإعجاب أثناء تشغيل الفيديو لإضافته هنا.</string>
     <string name="switch_profile">تبديل الملف الشخصي</string>
@@ -181,6 +206,20 @@
     <string name="time_limit_title">الحد اليومي للمشاهدة</string>
     <string name="time_unlimited">غير محدود</string>
     <string name="btn_remove_channel">إزالة القناة</string>
+    <string name="tv_btn_refresh">تحديث</string>
+    <string name="tv_btn_full_sync">مطابقة</string>
+    <string name="tv_index_status_pending">متوقف مؤقتًا</string>
+    <string name="tv_index_status_waiting_turn">في انتظار دورها</string>
+    <string name="tv_index_status_backoff_until">متوقفة مؤقتًا حتى %1$s</string>
+    <string name="tv_index_status_failed_retry">فشلت — إعادة المحاولة</string>
+    <string name="tv_index_status_paused_globally_until">الفهرسة متوقفة مؤقتًا حتى %1$s</string>
+    <string name="tv_index_status_indexing">جارٍ الفهرسة… %1$d مقطع</string>
+    <string name="tv_index_status_complete">✓ %1$d مقطع مفهرس</string>
+    <string name="tv_index_status_complete_partial">✓ %1$d مقطع مفهرس (جزئي)</string>
+    <string name="tv_index_status_failed">فشلت الفهرسة — اضغط تحديث للمحاولة</string>
+    <string name="tv_index_retry">إعادة المحاولة</string>
+    <string name="tv_index_resume">استئناف</string>
+    <string name="tv_index_retry_now">إعادة المحاولة الآن</string>
     <string name="parent_play_video">تشغيل الفيديو</string>
     <string name="dialog_add_child_title">إضافة ملف طفل</string>
     <string name="default_quality_title">الجودة الافتراضية</string>
@@ -203,4 +242,26 @@
     <string name="dialog_discard_title">تجاهل التغييرات؟</string>
     <string name="dialog_discard_message">لديك تغييرات غير محفوظة. هل تريد المغادرة دون حفظ؟</string>
     <string name="dialog_discard_confirm">تجاهل</string>
+    <string name="dialog_remove_channel_title">إزالة القناة</string>
+    <string name="dialog_remove_channel_message">هل أنت متأكد من إزالة قناة \"%s\" من قائمة هذا الطفل؟</string>
+    <string name="dialog_unblock_video_title">إلغاء حظر الفيديو</string>
+    <string name="dialog_unblock_video_message">هل أنت متأكد من إلغاء حظر هذا الفيديو؟</string>
+    <string name="btn_approve_channel">اعتماد القناة</string>
+    <string name="section_continue_watching">تابع المشاهدة</string>
+    <string name="section_new_videos">جديد الفيديوهات</string>
+    <string name="section_discover">اكتشف</string>
+    <string name="new_videos_available_badge">فيديوهات جديدة متوفرة · اضغط للتحديث</string>
+    <string name="update_available_title">يتوفر تحديث جديد (v%1$s)</string>
+    <string name="update_urgent_title">تحديث مهم لإصلاح يوتيوب (v%1$s)</string>
+    <string name="update_extraction_warning_title">تم رصد تعطل في استخراج يوتيوب</string>
+    <string name="update_extraction_warning_desc">قد يكون يوتيوب غيّر بنيته. يُرجى التحقق من وجود تحديث للتطبيق.</string>
+    <string name="update_now_btn">تحديث الآن</string>
+    <string name="update_later_btn">لاحقًا</string>
+    <string name="update_cancel_download_btn">إلغاء التحميل</string>
+    <string name="update_install_ready_btn">تثبيت التحديث</string>
+    <string name="update_permission_required">فعّل السماح بالتثبيت من هذا المصدر، ثم اضغط تثبيت التحديث.</string>
+    <string name="update_check_btn">التحقق من التحديث</string>
+    <string name="update_downloading_pct">جارٍ تحميل التحديث… %1$d%%</string>
+    <string name="update_up_to_date">التطبيق على أحدث إصدار</string>
+    <string name="update_failed">فشل التحديث: %1$s</string>
 </resources>

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -76,6 +77,7 @@ import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
 import com.osratube.ui.theme.TextSecondary
 import com.osratube.ui.theme.TextWhite
+import com.osratube.worker.ChannelIndexScheduler
 
 @Composable
 fun ChannelScreen(
@@ -84,7 +86,8 @@ fun ChannelScreen(
     onBack: () -> Unit,
     onExitParentMode: () -> Unit,
     onPlayVideo: (ChannelVideoUi, String) -> Unit,
-    onOpenPlaylist: (ChannelPlaylistUi, ChannelHeaderUi) -> Unit = { _, _ -> }
+    onOpenPlaylist: (ChannelPlaylistUi, ChannelHeaderUi) -> Unit = { _, _ -> },
+    videoListState: LazyListState? = null
 ) {
     val context = LocalContext.current
     val database = remember(context) { AppDatabase.getDatabase(context) }
@@ -105,7 +108,10 @@ fun ChannelScreen(
             mode = mode,
             repository = repository,
             channelDao = channelDao,
-            scope = scope
+            scope = scope,
+            onChannelApproved = {
+                ChannelIndexScheduler.triggerRoundNow(context)
+            }
         )
     }
 
@@ -115,6 +121,8 @@ fun ChannelScreen(
 
     BackHandler(onBack = onBack)
 
+    val fallbackVideoListState = rememberLazyListState()
+    val resolvedVideoListState = videoListState ?: fallbackVideoListState
     val visibleVideos = state.videos.filterNot { it.videoId in state.blockedIds }
 
     Column(
@@ -134,6 +142,7 @@ fun ChannelScreen(
             state.isChildMode -> ChildChannelContent(
                 state = state,
                 visibleVideos = visibleVideos,
+                videoListState = resolvedVideoListState,
                 onPlayVideo = onPlayVideo,
                 onOpenPlaylist = onOpenPlaylist
             )
@@ -141,6 +150,7 @@ fun ChannelScreen(
             else -> ParentChannelContent(
                 state = state,
                 visibleVideos = visibleVideos,
+                videoListState = resolvedVideoListState,
                 onPlayVideo = onPlayVideo
             )
         }
@@ -164,13 +174,13 @@ private enum class ChannelContentTab {
 private fun ChildChannelContent(
     state: ChannelScreenState,
     visibleVideos: List<ChannelVideoUi>,
+    videoListState: LazyListState,
     onPlayVideo: (ChannelVideoUi, String) -> Unit,
     onOpenPlaylist: (ChannelPlaylistUi, ChannelHeaderUi) -> Unit
 ) {
     var selectedTab by rememberSaveable(state.target.channelUrl) {
         mutableStateOf(ChannelContentTab.VIDEOS)
     }
-    val videoListState = rememberLazyListState()
     val playlistListState = rememberLazyListState()
 
     AutoLoadMoreEffect(
@@ -341,22 +351,21 @@ private fun ChannelContentTabs(
 private fun ParentChannelContent(
     state: ChannelScreenState,
     visibleVideos: List<ChannelVideoUi>,
+    videoListState: LazyListState,
     onPlayVideo: (ChannelVideoUi, String) -> Unit
 ) {
-    val listState = rememberLazyListState()
-
     AutoLoadMoreEffect(
         enabled = state.canLoadMore && !state.isLoadingMore && visibleVideos.isNotEmpty(),
         itemCount = visibleVideos.size,
         isNearEnd = {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val lastVisible = videoListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
             lastVisible >= visibleVideos.size - 3
         },
         onLoadMore = state::loadMore
     )
 
     LazyColumn(
-        state = listState,
+        state = videoListState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp)
     ) {

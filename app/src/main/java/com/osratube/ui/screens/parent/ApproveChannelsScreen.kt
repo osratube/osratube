@@ -34,6 +34,7 @@ import com.osratube.data.entity.BlockedVideo
 import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.ChannelDao
 import com.osratube.extractor.NewPipeVideoExtractor
+import com.osratube.worker.ChannelIndexScheduler
 import com.osratube.ui.components.rememberOriginalVideoTitle
 import com.osratube.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -260,6 +261,10 @@ fun ApproveChannelsScreen(
                                         onClick = {
                                             val target = currentTargetChild ?: return@Button
                                             scope.launch(Dispatchers.IO) {
+                                                val channelKey = resolveChannelKey(
+                                                    channelId = item.channelUrl,
+                                                    channelUrl = item.channelUrl
+                                                )
                                                 channelDao.insertChannel(
                                                     AllowedChannel(
                                                         profileId = target.id,
@@ -267,12 +272,10 @@ fun ApproveChannelsScreen(
                                                         channelName = item.name,
                                                         channelUrl = item.channelUrl,
                                                         thumbnailUrl = item.thumbnailUrl,
-                                                        channelKey = resolveChannelKey(
-                                                            channelId = item.channelUrl,
-                                                            channelUrl = item.channelUrl
-                                                        )
+                                                        channelKey = channelKey
                                                     )
                                                 )
+                                                ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
                                                 withContext(Dispatchers.Main) {
                                                     Toast.makeText(
                                                         context,
@@ -378,6 +381,51 @@ fun ApproveChannelsScreen(
                                         expanded = showMenu,
                                         onDismissRequest = { showMenu = false }
                                     ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_child),
+                                                        contentDescription = null,
+                                                        tint = TealPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                    Text(
+                                                        text = stringResource(id = R.string.btn_approve_channel),
+                                                        color = TealPrimary
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                showMenu = false
+                                                val target = currentTargetChild ?: return@DropdownMenuItem
+                                                scope.launch(Dispatchers.IO) {
+                                                    val channelKey = resolveChannelKey(
+                                                        channelId = item.channelUrl,
+                                                        channelUrl = item.channelUrl
+                                                    )
+                                                    channelDao.insertChannel(
+                                                        AllowedChannel(
+                                                            profileId = target.id,
+                                                            channelId = item.channelUrl,
+                                                            channelName = item.channelName,
+                                                            channelUrl = item.channelUrl,
+                                                            thumbnailUrl = item.channelAvatarUrl.ifBlank { item.thumbnailUrl },
+                                                            channelKey = channelKey
+                                                        )
+                                                    )
+                                                    ChannelIndexScheduler.enqueueInitialSync(context, channelKey, item.channelUrl)
+                                                    withContext(Dispatchers.Main) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            context.getString(R.string.toast_channel_approved, item.channelName, target.name),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                }
+                                            }
+                                        )
                                         DropdownMenuItem(
                                             text = {
                                                 Row(verticalAlignment = Alignment.CenterVertically) {

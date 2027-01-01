@@ -10,6 +10,6 @@ kotlin {
 
 dependencies {
     implementation(project(":shared"))
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    implementation(libs.newpipe.extractor)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }

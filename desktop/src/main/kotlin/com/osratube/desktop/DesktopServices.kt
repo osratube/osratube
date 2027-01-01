@@ -6,8 +6,10 @@ import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.openDesktopDatabase
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.TimeLimitManager
+import com.osratube.data.repository.ChannelIndexCoordinator
 import com.osratube.data.security.PinManager
 import com.osratube.data.security.ProfilePinManager
+import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.extractor.NewPipeInitializer
 import com.osratube.sharedui.theme.AppLanguage
 import java.io.File
@@ -24,6 +26,8 @@ class DesktopServices(
     val onboardingManager: OnboardingManager
     val timeLimitManager: TimeLimitManager
     val language: AppLanguage
+    val indexCoordinator: ChannelIndexCoordinator
+    val indexRunner: DesktopChannelIndexRunner
 
     init {
         dataDir.mkdirs()
@@ -37,6 +41,13 @@ class DesktopServices(
             it.name.equals(settings.getString("language"), ignoreCase = true)
         } ?: AppLanguage.Arabic
         NewPipeInitializer.initialize(language.tag)
+        indexCoordinator = ChannelIndexCoordinator(
+            indexSource = NewPipeChannelIndexSource,
+            videoLibraryDao = database.videoLibraryDao(),
+            channelDao = database.channelDao()
+        )
+        indexRunner = DesktopChannelIndexRunner(database)
+        indexRunner.start()
     }
 
     fun setLanguage(language: AppLanguage) {
@@ -54,6 +65,7 @@ class DesktopServices(
     }
 
     fun close() {
+        indexRunner.close()
         database.close()
     }
 

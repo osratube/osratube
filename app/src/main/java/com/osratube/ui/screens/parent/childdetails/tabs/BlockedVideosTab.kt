@@ -14,8 +14,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +40,7 @@ import com.osratube.ui.screens.parent.childdetails.components.PillButton
 import com.osratube.ui.screens.parent.childdetails.components.PillButtonStyle
 import com.osratube.ui.screens.parent.childdetails.components.VideoThumbnail
 import com.osratube.ui.theme.BgWhite
+import com.osratube.ui.theme.ErrorRed
 import com.osratube.ui.theme.TextMuted
 import com.osratube.ui.theme.TextPrimary
 
@@ -40,6 +49,8 @@ fun BlockedVideosTab(
     blockedVideos: List<BlockedVideo>,
     onUnblock: (BlockedVideo) -> Unit
 ) {
+    var videoToUnblock by remember { mutableStateOf<BlockedVideo?>(null) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         Text(
             text = stringResource(id = R.string.blocked_videos_title),
@@ -102,11 +113,35 @@ fun BlockedVideosTab(
 
                     PillButton(
                         text = stringResource(id = R.string.btn_unblock),
-                        onClick = { onUnblock(video) },
+                        onClick = { videoToUnblock = video },
                         style = PillButtonStyle.Outlined
                     )
                 }
             }
         }
+    }
+
+    videoToUnblock?.let { target ->
+        AlertDialog(
+            onDismissRequest = { videoToUnblock = null },
+            title = { Text(stringResource(id = R.string.dialog_unblock_video_title)) },
+            text = { Text(stringResource(id = R.string.dialog_unblock_video_message)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUnblock(target)
+                        videoToUnblock = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = ErrorRed)
+                ) {
+                    Text(stringResource(id = R.string.btn_unblock))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { videoToUnblock = null }) {
+                    Text(stringResource(id = R.string.cancel))
+                }
+            }
+        )
     }
 }
