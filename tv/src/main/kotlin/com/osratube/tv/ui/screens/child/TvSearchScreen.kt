@@ -109,12 +109,13 @@ internal fun TvSearchScreen(
 
     val searchFieldFocusRequester = remember { FocusRequester() }
     val firstResultFocusRequester = remember { FocusRequester() }
+    val primarySearchFocusRequester = initialFocusRequester ?: searchFieldFocusRequester
 
     LaunchedEffect(railVisible) {
         if (!railVisible) {
             withFrameNanos { }
             runCatching {
-                (initialFocusRequester ?: searchFieldFocusRequester).requestFocus()
+                primarySearchFocusRequester.requestFocus()
             }
         }
     }
@@ -212,7 +213,7 @@ internal fun TvSearchScreen(
                 onValueChange = { query = it },
                 modifier = Modifier
                     .width(440.dp)
-                    .focusRequester(searchFieldFocusRequester)
+                    .focusRequester(primarySearchFocusRequester)
                     .openRailOnStartKey(enabled = !railVisible, onOpenRail = onOpenRail)
                     .onPreviewKeyEvent { event ->
                         if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown && searchResults.isNotEmpty()) {
@@ -343,7 +344,7 @@ internal fun TvSearchScreen(
                         .weight(1f)
                         .onPreviewKeyEvent { event ->
                             if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp) {
-                                searchFieldFocusRequester.requestFocus()
+                                primarySearchFocusRequester.requestFocus()
                                 true
                             } else {
                                 false

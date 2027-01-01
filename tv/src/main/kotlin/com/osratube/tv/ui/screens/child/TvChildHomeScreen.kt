@@ -198,6 +198,16 @@ private fun HomeRows(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val firstFocusRow = when {
+        continueWatching.isNotEmpty() -> "continue"
+        channels.isNotEmpty() -> "channels"
+        newVideos.isNotEmpty() -> "new"
+        channelShelves.any { (_, videos) -> videos.isNotEmpty() } -> "shelf"
+        discoverVideos.isNotEmpty() -> "discover"
+        else -> null
+    }
+    val firstNonEmptyShelfIndex = channelShelves.indexOfFirst { (_, videos) -> videos.isNotEmpty() }
+
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
@@ -340,7 +350,7 @@ private fun HomeRows(
                     onVideoClick = onVideoClick,
                     railVisible = railVisible,
                     onOpenRail = onOpenRail,
-                    firstCardFocusRequester = initialFocusRequester,
+                    firstCardFocusRequester = if (firstFocusRow == "continue") initialFocusRequester else null,
                 )
             }
         }
@@ -370,7 +380,7 @@ private fun HomeRows(
                                         enabled = !railVisible,
                                         onOpenRail = onOpenRail,
                                     )
-                                    if (continueWatching.isEmpty() && initialFocusRequester != null) {
+                                    if (firstFocusRow == "channels" && initialFocusRequester != null) {
                                         cardModifier = cardModifier.focusRequester(initialFocusRequester)
                                     }
                                 }
@@ -396,7 +406,7 @@ private fun HomeRows(
                     onVideoClick = onVideoClick,
                     railVisible = railVisible,
                     onOpenRail = onOpenRail,
-                    firstCardFocusRequester = if (continueWatching.isEmpty() && channels.isEmpty()) initialFocusRequester else null,
+                    firstCardFocusRequester = if (firstFocusRow == "new") initialFocusRequester else null,
                     showLoadMore = canLoadMore,
                     isLoadingMore = isLoadingMore,
                     onLoadMore = onLoadMore,
@@ -416,6 +426,7 @@ private fun HomeRows(
                     onVideoClick = onVideoClick,
                     railVisible = railVisible,
                     onOpenRail = onOpenRail,
+                    firstCardFocusRequester = if (firstFocusRow == "shelf" && index == firstNonEmptyShelfIndex) initialFocusRequester else null,
                 )
             }
         }
@@ -429,6 +440,7 @@ private fun HomeRows(
                     onVideoClick = onVideoClick,
                     railVisible = railVisible,
                     onOpenRail = onOpenRail,
+                    firstCardFocusRequester = if (firstFocusRow == "discover") initialFocusRequester else null,
                 )
             }
         }

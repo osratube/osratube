@@ -67,10 +67,13 @@ import com.osratube.data.security.ProfilePinHasher
 import com.osratube.extractor.NewPipeChannelIndexSource
 import com.osratube.tv.R
 import com.osratube.tv.data.TvAvatarPresets
+import com.osratube.tv.ui.components.RestoreTvDialogOpenerFocus
 import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvChannelCard
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvSecondaryButton
+import com.osratube.tv.ui.components.rememberTvDialogFocusRequester
+import com.osratube.tv.ui.components.requestTvFocusWhenAvailable
 import com.osratube.tv.ui.screens.pin.TvPinMode
 import com.osratube.tv.ui.screens.pin.TvUnifiedPinScreen
 import com.osratube.tv.ui.theme.TvBorder
@@ -117,10 +120,20 @@ fun TvChildManagementScreen(
     val editButtonFocusRequester = remember { FocusRequester() }
     val deleteButtonFocusRequester = remember { FocusRequester() }
     val pinCardFocusRequester = remember { FocusRequester() }
+    val firstTabFocusRequester = remember { FocusRequester() }
     var restoreEditFocus by remember { mutableStateOf(false) }
     var restoreDeleteFocus by remember { mutableStateOf(false) }
     var restorePinCardFocus by remember { mutableStateOf(false) }
+    var customLimitReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var restoreCustomLimitFocus by remember { mutableStateOf(false) }
     var lastPinActionMs by remember { mutableStateOf(0L) }
+
+    LaunchedEffect(Unit) {
+        requestTvFocusWhenAvailable(firstTabFocusRequester)
+    }
+    RestoreTvDialogOpenerFocus(restoreCustomLimitFocus, customLimitReturnFocusRequester) {
+        restoreCustomLimitFocus = false
+    }
 
     val liveChild by channelDao.getProfileById(child.id).collectAsState(initial = child)
     val currentChild = liveChild ?: child
@@ -293,6 +306,13 @@ fun TvChildManagementScreen(
                         .then(
                             if (focused) Modifier.border(2.dp, TvFocusCoral, RoundedCornerShape(14.dp)) else Modifier
                         )
+                        .then(
+                            if (tab == ChildDetailsTab.entries.first()) {
+                                Modifier.focusRequester(firstTabFocusRequester)
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = null,
@@ -345,7 +365,10 @@ fun TvChildManagementScreen(
                                 channelDao.updateGender(currentChild.id, newGender)
                             }
                         },
-                        onOpenCustomLimit = { showCustomLimitDialog = true },
+                        onOpenCustomLimit = { focusRequester ->
+                            customLimitReturnFocusRequester = focusRequester
+                            showCustomLimitDialog = true
+                        },
                         pinToggleModifier = Modifier.focusRequester(pinCardFocusRequester),
                     )
                 }
@@ -453,13 +476,17 @@ fun TvChildManagementScreen(
     if (showCustomLimitDialog) {
         CustomTimeLimitDialog(
             initialMinutes = if (currentChild.dailyLimitMinutes > 0) currentChild.dailyLimitMinutes else 60,
-            onDismiss = { showCustomLimitDialog = false },
+            onDismiss = {
+                showCustomLimitDialog = false
+                restoreCustomLimitFocus = true
+            },
             onConfirm = { minutes ->
                 scope.launch(Dispatchers.IO) {
                     channelDao.updateDailyLimit(currentChild.id, minutes)
                     channelDao.updateTimeLimitEnabled(currentChild.id, true)
                 }
                 showCustomLimitDialog = false
+                restoreCustomLimitFocus = true
             },
         )
     }
@@ -473,10 +500,11 @@ private fun TimeSafetyTabContent(
     onToggleSearch: (enabled: Boolean) -> Unit,
     onTogglePin: (enabled: Boolean) -> Unit,
     onUpdateGender: (gender: ChildGender) -> Unit,
-    onOpenCustomLimit: () -> Unit,
+    onOpenCustomLimit: (FocusRequester) -> Unit,
     pinToggleModifier: Modifier = Modifier,
 ) {
     val presetLimits = listOf(0, 30, 45, 60, 90, 120)
+    val customLimitFocusRequester = remember { FocusRequester() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -564,10 +592,11 @@ private fun TimeSafetyTabContent(
                                     .then(
                                         if (focused) Modifier.border(2.dp, TvFocusCoral, RoundedCornerShape(12.dp)) else Modifier
                                     )
+                                    .focusRequester(customLimitFocusRequester)
                                     .clickable(
                                         interactionSource = interactionSource,
                                         indication = null,
-                                        onClick = onOpenCustomLimit,
+                                        onClick = { onOpenCustomLimit(customLimitFocusRequester) },
                                     )
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
                             ) {
@@ -1026,6 +1055,7 @@ private fun CustomTimeLimitDialog(
 ) {
     var minutes by remember { mutableIntStateOf(if (initialMinutes in 5..720) initialMinutes else 60) }
     var textInput by remember { mutableStateOf(minutes.toString()) }
+    val initialFocusRequester = rememberTvDialogFocusRequester()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1116,7 +1146,9 @@ private fun CustomTimeLimitDialog(
                         focusedBorderColor = TvFocusCoral,
                         unfocusedBorderColor = TvBorder,
                     ),
-                    modifier = Modifier.width(160.dp),
+                    modifier = Modifier
+                        .width(160.dp)
+                        .focusRequester(initialFocusRequester),
                 )
 
                 val isValid = minutes in 5..720

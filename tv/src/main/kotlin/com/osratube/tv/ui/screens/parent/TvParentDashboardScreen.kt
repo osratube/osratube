@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -44,6 +46,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -72,9 +79,13 @@ import com.osratube.tv.data.TvAvatarPreset
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.toTvVideo
+import com.osratube.tv.ui.components.RestoreTvDialogOpenerFocus
 import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvSecondaryButton
+import com.osratube.tv.ui.components.bringIntoViewOnFocus
+import com.osratube.tv.ui.components.rememberTvDialogFocusRequester
+import com.osratube.tv.ui.components.requestTvFocusWhenAvailable
 import com.osratube.tv.ui.screens.player.TvPlayerScreen
 import com.osratube.tv.ui.theme.TvBorder
 import com.osratube.tv.ui.theme.TvFocusCoral
@@ -114,6 +125,12 @@ fun TvParentDashboardScreen(
     var previewVideo by remember { mutableStateOf<TvVideoItem?>(null) }
     var isAddingChild by remember { mutableStateOf(false) }
     val addChildButtonFocusRequester = remember { FocusRequester() }
+    val previewFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    val childFocusRequesters = remember { mutableMapOf<String, FocusRequester>() }
+    var previewReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var selectedChildReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var restorePreviewFocus by remember { mutableStateOf(false) }
+    var restoreSelectedChildFocus by remember { mutableStateOf(false) }
     var restoreAddChildFocus by remember { mutableStateOf(false) }
 
     val profiles by services.channelDao.getAllProfiles().collectAsState(initial = emptyList())
@@ -130,6 +147,10 @@ fun TvParentDashboardScreen(
         .collectAsState(initial = emptyList())
 
     val homeTabFocusRequester = remember { FocusRequester() }
+    val homeContentFocusRequester = remember { FocusRequester() }
+    val searchContentFocusRequester = remember { FocusRequester() }
+    val settingsContentFocusRequester = remember { FocusRequester() }
+    var contentFocusRequest by remember { mutableIntStateOf(0) }
 
     BackHandler {
         when {
@@ -137,8 +158,14 @@ fun TvParentDashboardScreen(
                 isAddingChild = false
                 restoreAddChildFocus = true
             }
-            previewVideo != null -> previewVideo = null
-            selectedChildForDetails != null -> selectedChildForDetails = null
+            previewVideo != null -> {
+                previewVideo = null
+                restorePreviewFocus = true
+            }
+            selectedChildForDetails != null -> {
+                selectedChildForDetails = null
+                restoreSelectedChildFocus = true
+            }
             selectedTab != ParentTab.Home -> selectedTab = ParentTab.Home
             else -> onExit()
         }
@@ -148,11 +175,37 @@ fun TvParentDashboardScreen(
         runCatching { homeTabFocusRequester.requestFocus() }
     }
 
+    LaunchedEffect(contentFocusRequest) {
+        if (contentFocusRequest > 0) {
+            val requester = when (selectedTab) {
+                ParentTab.Home -> homeContentFocusRequester
+                ParentTab.Search -> searchContentFocusRequester
+                ParentTab.Children -> addChildButtonFocusRequester
+                ParentTab.Settings -> settingsContentFocusRequester
+            }
+            requestTvFocusWhenAvailable(requester)
+        }
+    }
+
     LaunchedEffect(restoreAddChildFocus) {
         if (restoreAddChildFocus) {
             withFrameNanos { }
             runCatching { addChildButtonFocusRequester.requestFocus() }
             restoreAddChildFocus = false
+        }
+    }
+
+    LaunchedEffect(restorePreviewFocus) {
+        if (restorePreviewFocus) {
+            requestFocusWhenAvailable(previewReturnFocusRequester)
+            restorePreviewFocus = false
+        }
+    }
+
+    LaunchedEffect(restoreSelectedChildFocus) {
+        if (restoreSelectedChildFocus) {
+            requestFocusWhenAvailable(selectedChildReturnFocusRequester)
+            restoreSelectedChildFocus = false
         }
     }
 
@@ -169,7 +222,10 @@ fun TvParentDashboardScreen(
             video = videoToPlay,
             profile = previewProfile,
             services = services,
-            onBack = { previewVideo = null },
+            onBack = {
+                previewVideo = null
+                restorePreviewFocus = true
+            },
             modifier = Modifier.fillMaxSize(),
             isParentMode = true,
         )
@@ -215,7 +271,10 @@ fun TvParentDashboardScreen(
             child = childToManage,
             channelDao = services.channelDao,
             database = services.database,
-            onBack = { selectedChildForDetails = null },
+            onBack = {
+                selectedChildForDetails = null
+                restoreSelectedChildFocus = true
+            },
             modifier = Modifier.fillMaxSize(),
         )
         return
@@ -232,7 +291,9 @@ fun TvParentDashboardScreen(
             onSelectTab = {
                 selectedTab = it
                 selectedChildForDetails = null
+                contentFocusRequest++
             },
+            onRequestContentFocus = { contentFocusRequest++ },
             onExit = onExit,
             homeFocusRequester = homeTabFocusRequester,
         )
@@ -259,7 +320,14 @@ fun TvParentDashboardScreen(
                         todayHistory = todayHistory,
                         blockedVideos = allBlockedVideos,
                         services = services,
-                        onPlayVideo = { previewVideo = it },
+                        firstFocusRequester = homeContentFocusRequester,
+                        previewFocusRequesterFor = { key ->
+                            previewFocusRequesters.getOrPut(key) { FocusRequester() }
+                        },
+                        onPlayVideo = { video, focusRequester ->
+                            previewReturnFocusRequester = focusRequester
+                            previewVideo = video
+                        },
                         onBlockVideo = { profileId, videoId, title, channelName ->
                             scope.launch(Dispatchers.IO) {
                                 services.channelDao.blockVideo(
@@ -284,7 +352,14 @@ fun TvParentDashboardScreen(
                     TvDadSearchTab(
                         profiles = profiles,
                         channelDao = services.channelDao,
-                        onPlayVideo = { previewVideo = it },
+                        firstFocusRequester = searchContentFocusRequester,
+                        previewFocusRequesterFor = { key ->
+                            previewFocusRequesters.getOrPut(key) { FocusRequester() }
+                        },
+                        onPlayVideo = { video, focusRequester ->
+                            previewReturnFocusRequester = focusRequester
+                            previewVideo = video
+                        },
                     )
                 }
 
@@ -292,15 +367,22 @@ fun TvParentDashboardScreen(
                     ParentChildrenTabContent(
                         profiles = profiles,
                         services = services,
-                        onSelectChild = { selectedChildForDetails = it },
+                        firstFocusRequester = addChildButtonFocusRequester,
+                        childFocusRequesterFor = { id ->
+                            childFocusRequesters.getOrPut(id) { FocusRequester() }
+                        },
+                        onSelectChild = { child, focusRequester ->
+                            selectedChildReturnFocusRequester = focusRequester
+                            selectedChildForDetails = child
+                        },
                         onAddChild = { isAddingChild = true },
-                        addChildFocusRequester = addChildButtonFocusRequester,
                     )
                 }
 
                 ParentTab.Settings -> {
                     ParentSettingsContent(
                         services = services,
+                        firstFocusRequester = settingsContentFocusRequester,
                         onChangePin = onChangePin,
                         onSwitchLanguage = onSwitchLanguage,
                         onExit = onExit,
@@ -315,6 +397,7 @@ fun TvParentDashboardScreen(
 private fun ParentSidebar(
     selectedTab: ParentTab,
     onSelectTab: (ParentTab) -> Unit,
+    onRequestContentFocus: () -> Unit,
     onExit: () -> Unit,
     homeFocusRequester: FocusRequester,
 ) {
@@ -323,7 +406,18 @@ private fun ParentSidebar(
             .width(TvRail.Width)
             .fillMaxHeight()
             .background(TvSurface)
-            .padding(vertical = 24.dp, horizontal = TvRail.ItemInset),
+            .padding(vertical = 24.dp, horizontal = TvRail.ItemInset)
+            .onPreviewKeyEvent { event ->
+                if (
+                    event.type == KeyEventType.KeyDown &&
+                    (event.key == Key.DirectionLeft || event.key == Key.DirectionRight)
+                ) {
+                    onRequestContentFocus()
+                    true
+                } else {
+                    false
+                }
+            },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
@@ -450,7 +544,9 @@ private fun ParentHomeContent(
     todayHistory: List<WatchHistory>,
     blockedVideos: List<BlockedVideo>,
     services: TvServices,
-    onPlayVideo: (TvVideoItem) -> Unit,
+    firstFocusRequester: FocusRequester,
+    previewFocusRequesterFor: (String) -> FocusRequester,
+    onPlayVideo: (TvVideoItem, FocusRequester) -> Unit,
     onBlockVideo: (profileId: String, videoId: String, title: String, channelName: String) -> Unit,
     onUnblockVideo: (profileId: String, videoId: String) -> Unit,
 ) {
@@ -475,13 +571,16 @@ private fun ParentHomeContent(
         blockedVideos.map { "${it.profileId}:${it.videoId}" }.toSet()
     }
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
+    val availableUpdate = updateStatus as? AppUpdateStatus.Available
+    val hasFocusableTopBanner = (availableUpdate != null && !isDownloadingUpdate) ||
+        (availableUpdate == null && hasExtractionFailure)
+    val firstHistoryEntry = todayHistory.firstOrNull()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(20.dp),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
-        val availableUpdate = updateStatus as? AppUpdateStatus.Available
         if (availableUpdate != null) {
             item(key = "tv_app_update_banner") {
                 val isArabic = Locale.getDefault().language == "ar"
@@ -563,7 +662,8 @@ private fun ParentHomeContent(
                                         )
                                     }
                                 }
-                            }
+                            },
+                            modifier = Modifier.focusRequester(firstFocusRequester),
                         ) {
                             Text(
                                 text = stringResource(
@@ -619,7 +719,8 @@ private fun ParentHomeContent(
                                     else -> null
                                 }
                             }
-                        }
+                        },
+                        modifier = Modifier.focusRequester(firstFocusRequester),
                     ) {
                         Text(text = stringResource(R.string.update_check_btn))
                     }
@@ -756,12 +857,18 @@ private fun ParentHomeContent(
                 val child = profilesById[entry.profileId]
                 val key = "${entry.profileId}:${entry.videoId}"
                 val isBlocked = key in blockedKeys
+                val playFocusRequester = if (!hasFocusableTopBanner && entry == firstHistoryEntry) {
+                    firstFocusRequester
+                } else {
+                    previewFocusRequesterFor("home:$key")
+                }
 
                 RecentWatchRowItem(
                     entry = entry,
                     childName = child?.name ?: "",
                     isBlocked = isBlocked,
-                    onPlay = { onPlayVideo(entry.toTvVideo()) },
+                    playFocusRequester = playFocusRequester,
+                    onPlay = { onPlayVideo(entry.toTvVideo(), playFocusRequester) },
                     onToggleBlock = {
                         if (isBlocked) {
                             onUnblockVideo(entry.profileId, entry.videoId)
@@ -779,9 +886,10 @@ private fun ParentHomeContent(
 private fun ParentChildrenTabContent(
     profiles: List<ChildProfile>,
     services: TvServices,
-    onSelectChild: (ChildProfile) -> Unit,
+    firstFocusRequester: FocusRequester,
+    childFocusRequesterFor: (String) -> FocusRequester,
+    onSelectChild: (ChildProfile, FocusRequester) -> Unit,
     onAddChild: () -> Unit,
-    addChildFocusRequester: FocusRequester = remember { FocusRequester() },
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -803,7 +911,7 @@ private fun ParentChildrenTabContent(
 
                 TvPrimaryButton(
                     onClick = onAddChild,
-                    modifier = Modifier.focusRequester(addChildFocusRequester),
+                    modifier = Modifier.focusRequester(firstFocusRequester),
                 ) {
                     Text(text = stringResource(R.string.btn_add_child))
                 }
@@ -815,6 +923,7 @@ private fun ParentChildrenTabContent(
             val interactionSource = remember { MutableInteractionSource() }
             val isFocused by interactionSource.collectIsFocusedAsState()
             val shape = RoundedCornerShape(16.dp)
+            val childFocusRequester = childFocusRequesterFor(child.id)
 
             Box(
                 modifier = Modifier
@@ -822,10 +931,11 @@ private fun ParentChildrenTabContent(
                     .clip(shape)
                     .background(TvSurfaceRaised)
                     .border(if (isFocused) 2.dp else 1.dp, if (isFocused) TvFocusCoral else TvBorder, shape)
+                    .focusRequester(childFocusRequester)
                     .clickable(
                         interactionSource = interactionSource,
                         indication = null,
-                        onClick = { onSelectChild(child) },
+                        onClick = { onSelectChild(child, childFocusRequester) },
                     )
                     .padding(18.dp),
             ) {
@@ -1099,6 +1209,7 @@ private fun RecentWatchRowItem(
     entry: WatchHistory,
     childName: String,
     isBlocked: Boolean,
+    playFocusRequester: FocusRequester,
     onPlay: () -> Unit,
     onToggleBlock: () -> Unit,
 ) {
@@ -1160,7 +1271,10 @@ private fun RecentWatchRowItem(
                 }
             }
 
-            TvPrimaryButton(onClick = onPlay) {
+            TvPrimaryButton(
+                onClick = onPlay,
+                modifier = Modifier.focusRequester(playFocusRequester),
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_play),
                     contentDescription = stringResource(R.string.parent_play_video),
@@ -1183,6 +1297,7 @@ private fun RecentWatchRowItem(
 @Composable
 private fun ParentSettingsContent(
     services: TvServices,
+    firstFocusRequester: FocusRequester,
     onChangePin: () -> Unit,
     onSwitchLanguage: () -> Unit,
     onExit: () -> Unit,
@@ -1191,12 +1306,18 @@ private fun ParentSettingsContent(
     var currentQuality by remember {
         mutableStateOf(services.settingsStore.getString("default_quality", "720") ?: "720")
     }
+    val qualityFocusRequester = remember { FocusRequester() }
+    var restoreQualityFocus by remember { mutableStateOf(false) }
+    RestoreTvDialogOpenerFocus(restoreQualityFocus, qualityFocusRequester) {
+        restoreQualityFocus = false
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
             text = stringResource(R.string.parent_tab_settings),
@@ -1210,6 +1331,7 @@ private fun ParentSettingsContent(
             subtitle = stringResource(R.string.parent_pin_subtitle),
             actionText = stringResource(R.string.btn_change),
             onClick = onChangePin,
+            modifier = Modifier.focusRequester(firstFocusRequester),
         )
 
         // Default Video Quality Setting
@@ -1222,6 +1344,7 @@ private fun ParentSettingsContent(
             subtitle = qualityDisplay,
             actionText = stringResource(R.string.btn_change),
             onClick = { showQualityDialog = true },
+            modifier = Modifier.focusRequester(qualityFocusRequester),
         )
 
         val currentLang = services.localeManager.currentCode()
@@ -1243,8 +1366,13 @@ private fun ParentSettingsContent(
 
     if (showQualityDialog) {
         val qualityOptions = listOf("auto", "1080", "720", "480", "360")
+        val selectedQuality = if (currentQuality in qualityOptions) currentQuality else qualityOptions.first()
+        val initialFocusRequester = rememberTvDialogFocusRequester()
         AlertDialog(
-            onDismissRequest = { showQualityDialog = false },
+            onDismissRequest = {
+                showQualityDialog = false
+                restoreQualityFocus = true
+            },
             title = {
                 Text(
                     text = stringResource(R.string.default_quality_title),
@@ -1262,8 +1390,17 @@ private fun ParentSettingsContent(
                                 services.settingsStore.putString("default_quality", q)
                                 currentQuality = q
                                 showQualityDialog = false
+                                restoreQualityFocus = true
                             },
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (q == selectedQuality) {
+                                        Modifier.focusRequester(initialFocusRequester)
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1285,7 +1422,12 @@ private fun ParentSettingsContent(
             },
             confirmButton = {},
             dismissButton = {
-                TvSecondaryButton(onClick = { showQualityDialog = false }) {
+                TvSecondaryButton(
+                    onClick = {
+                        showQualityDialog = false
+                        restoreQualityFocus = true
+                    },
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -1300,23 +1442,25 @@ private fun SettingsActionCard(
     subtitle: String,
     actionText: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val shape = RoundedCornerShape(16.dp)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(TvSurfaceRaised)
             .border(if (isFocused) 2.dp else 1.dp, if (isFocused) TvFocusCoral else TvBorder, shape)
+            .bringIntoViewOnFocus()
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
             )
-            .padding(20.dp),
+            .padding(16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1351,5 +1495,17 @@ private fun formatMinutes(minutes: Int): String {
         "${hours}h ${mins}m"
     } else {
         "${mins}m"
+    }
+}
+
+private suspend fun requestFocusWhenAvailable(requester: FocusRequester?) {
+    if (requester == null) return
+    for (i in 0..5) {
+        withFrameNanos { }
+        val ok = runCatching {
+            requester.requestFocus()
+            true
+        }.getOrDefault(false)
+        if (ok) break
     }
 }

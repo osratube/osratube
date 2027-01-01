@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -62,9 +64,11 @@ import com.osratube.tv.R
 import com.osratube.tv.data.TvAvatarPresets
 import com.osratube.tv.data.TvVideoItem
 import com.osratube.tv.data.toTvVideo
+import com.osratube.tv.ui.components.RestoreTvDialogOpenerFocus
 import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvEmptyView
 import com.osratube.tv.ui.components.TvLoadingView
+import com.osratube.tv.ui.components.rememberTvDialogFocusRequester
 import com.osratube.tv.ui.components.TvPrimaryButton
 import com.osratube.tv.ui.components.TvRemoteAvatar
 import com.osratube.tv.ui.components.TvSecondaryButton
@@ -89,7 +93,9 @@ private val VideoCardWidth = 198.dp
 fun TvDadSearchTab(
     profiles: List<ChildProfile>,
     channelDao: ChannelDao,
-    onPlayVideo: (TvVideoItem) -> Unit,
+    firstFocusRequester: FocusRequester,
+    previewFocusRequesterFor: (String) -> FocusRequester,
+    onPlayVideo: (TvVideoItem, FocusRequester) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -101,6 +107,27 @@ fun TvDadSearchTab(
 
     var channelToApprove by remember { mutableStateOf<SearchChannel?>(null) }
     var videoToBlock by remember { mutableStateOf<SearchVideo?>(null) }
+    var approveDialogReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var blockDialogReturnFocusRequester by remember { mutableStateOf<FocusRequester?>(null) }
+    var restoreApproveDialogFocus by remember { mutableStateOf(false) }
+    var restoreBlockDialogFocus by remember { mutableStateOf(false) }
+
+    RestoreTvDialogOpenerFocus(restoreApproveDialogFocus, approveDialogReturnFocusRequester) {
+        restoreApproveDialogFocus = false
+    }
+    RestoreTvDialogOpenerFocus(restoreBlockDialogFocus, blockDialogReturnFocusRequester) {
+        restoreBlockDialogFocus = false
+    }
+
+    fun closeApproveDialog() {
+        channelToApprove = null
+        restoreApproveDialogFocus = true
+    }
+
+    fun closeBlockDialog() {
+        videoToBlock = null
+        restoreBlockDialogFocus = true
+    }
 
     fun executeSearch() {
         val cleanQuery = query.trim()
@@ -142,7 +169,9 @@ fun TvDadSearchTab(
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(0.7f),
+            modifier = Modifier
+                .fillMaxWidth(0.7f)
+                .focusRequester(firstFocusRequester),
             placeholder = {
                 Text(
                     text = stringResource(R.string.dad_search_hint),
@@ -219,10 +248,17 @@ fun TvDadSearchTab(
                                     key = { index, channel ->
                                         "search_channel_${channel.channelUrl}_$index"
                                     },
-                                ) { _, channel ->
+                                ) { index, channel ->
+                                    val approveFocusRequester = remember(channel.channelUrl, index) {
+                                        FocusRequester()
+                                    }
                                     DadChannelCard(
                                         channel = channel,
-                                        onApprove = { channelToApprove = channel },
+                                        approveFocusRequester = approveFocusRequester,
+                                        onApprove = {
+                                            approveDialogReturnFocusRequester = approveFocusRequester
+                                            channelToApprove = channel
+                                        },
                                     )
                                 }
                             }
@@ -245,11 +281,22 @@ fun TvDadSearchTab(
                             key = { index, video ->
                                 "search_video_${video.videoId}_$index"
                             },
-                        ) { _, video ->
+                        ) { index, video ->
+                            val playFocusRequester = previewFocusRequesterFor("search:${video.videoId}:$index")
+                            val approveFocusRequester = remember(video.videoId, index) {
+                                FocusRequester()
+                            }
+                            val blockFocusRequester = remember(video.videoId, index) {
+                                FocusRequester()
+                            }
                             DadVideoRowItem(
                                 video = video,
-                                onPlay = { onPlayVideo(video.toTvVideo()) },
+                                playFocusRequester = playFocusRequester,
+                                approveFocusRequester = approveFocusRequester,
+                                blockFocusRequester = blockFocusRequester,
+                                onPlay = { onPlayVideo(video.toTvVideo(), playFocusRequester) },
                                 onApproveChannel = {
+                                    approveDialogReturnFocusRequester = approveFocusRequester
                                     channelToApprove = SearchChannel(
                                         name = video.channelName,
                                         channelUrl = video.channelUrl,
@@ -258,7 +305,10 @@ fun TvDadSearchTab(
                                         videoCount = 0L,
                                     )
                                 },
-                                onBlock = { videoToBlock = video },
+                                onBlock = {
+                                    blockDialogReturnFocusRequester = blockFocusRequester
+                                    videoToBlock = video
+                                },
                             )
                         }
                     }
@@ -270,8 +320,9 @@ fun TvDadSearchTab(
     // Approve Channel Child Selector Dialog
     val approvingChannel = channelToApprove
     if (approvingChannel != null) {
+        val cancelFocusRequester = rememberTvDialogFocusRequester()
         AlertDialog(
-            onDismissRequest = { channelToApprove = null },
+            onDismissRequest = { closeApproveDialog() },
             title = {
                 Text(
                     text = stringResource(R.string.choose_child_to_approve),
@@ -315,7 +366,7 @@ fun TvDadSearchTab(
                                             )
                                             ChannelIndexScheduler.enqueueInitialSync(context, channelKey, approvingChannel.channelUrl)
                                         }
-                                        channelToApprove = null
+                                        closeApproveDialog()
                                     }
                                 }
                                 .padding(12.dp),
@@ -359,7 +410,10 @@ fun TvDadSearchTab(
             },
             confirmButton = {},
             dismissButton = {
-                TvSecondaryButton(onClick = { channelToApprove = null }) {
+                TvSecondaryButton(
+                    onClick = { closeApproveDialog() },
+                    modifier = Modifier.focusRequester(cancelFocusRequester),
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -370,8 +424,9 @@ fun TvDadSearchTab(
     // Block Video Child Selector Dialog
     val blockingVideo = videoToBlock
     if (blockingVideo != null) {
+        val cancelFocusRequester = rememberTvDialogFocusRequester()
         AlertDialog(
-            onDismissRequest = { videoToBlock = null },
+            onDismissRequest = { closeBlockDialog() },
             title = {
                 Text(
                     text = stringResource(R.string.parent_block_video),
@@ -406,7 +461,7 @@ fun TvDadSearchTab(
                                             )
                                         )
                                     }
-                                    videoToBlock = null
+                                    closeBlockDialog()
                                 }
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -438,7 +493,10 @@ fun TvDadSearchTab(
             },
             confirmButton = {},
             dismissButton = {
-                TvSecondaryButton(onClick = { videoToBlock = null }) {
+                TvSecondaryButton(
+                    onClick = { closeBlockDialog() },
+                    modifier = Modifier.focusRequester(cancelFocusRequester),
+                ) {
                     Text(stringResource(R.string.cancel))
                 }
             },
@@ -450,6 +508,7 @@ fun TvDadSearchTab(
 @Composable
 private fun DadChannelCard(
     channel: SearchChannel,
+    approveFocusRequester: FocusRequester,
     onApprove: () -> Unit,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -489,7 +548,10 @@ private fun DadChannelCard(
                 )
             }
             Spacer(Modifier.height(12.dp))
-            TvPrimaryButton(onClick = onApprove) {
+            TvPrimaryButton(
+                onClick = onApprove,
+                modifier = Modifier.focusRequester(approveFocusRequester),
+            ) {
                 Text(text = stringResource(R.string.btn_approve))
             }
         }
@@ -499,6 +561,9 @@ private fun DadChannelCard(
 @Composable
 private fun DadVideoRowItem(
     video: SearchVideo,
+    playFocusRequester: FocusRequester,
+    approveFocusRequester: FocusRequester,
+    blockFocusRequester: FocusRequester,
     onPlay: () -> Unit,
     onApproveChannel: () -> Unit,
     onBlock: () -> Unit,
@@ -553,7 +618,9 @@ private fun DadVideoRowItem(
 
             TvPrimaryButton(
                 onClick = onPlay,
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier
+                    .height(36.dp)
+                    .focusRequester(playFocusRequester),
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_play),
@@ -564,7 +631,9 @@ private fun DadVideoRowItem(
 
             TvSecondaryButton(
                 onClick = onApproveChannel,
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier
+                    .height(36.dp)
+                    .focusRequester(approveFocusRequester),
             ) {
                 Text(
                     text = stringResource(R.string.btn_approve_channel),
@@ -576,7 +645,9 @@ private fun DadVideoRowItem(
 
             TvSecondaryButton(
                 onClick = onBlock,
-                modifier = Modifier.height(36.dp),
+                modifier = Modifier
+                    .height(36.dp)
+                    .focusRequester(blockFocusRequester),
             ) {
                 Text(
                     text = stringResource(R.string.parent_block_video),
