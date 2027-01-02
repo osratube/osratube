@@ -18,10 +18,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +67,7 @@ import com.osratube.tv.data.formatDuration
 import com.osratube.tv.ui.components.TvAvatar
 import com.osratube.tv.ui.components.TvLoadingIndicator
 import com.osratube.tv.ui.theme.TvBorder
+import com.osratube.tv.ui.theme.TvFocus
 import com.osratube.tv.ui.theme.TvFocusCoral
 import com.osratube.tv.ui.theme.TvPrimary
 import com.osratube.tv.ui.theme.TvSurface
@@ -79,6 +83,9 @@ enum class TvRepeatMode { Off, One, Next }
  *
  * Focus chain:
  *   [controls hidden] → any key → show controls, focus play/pause
+ *   [center]  Up       → back button focused
+ *   [back]    Down     → play/pause focused
+ *   [back]    Up       → onHideControls()
  *   [buttons] Up       → progress bar focused
  *   [bar]     Left/Right → seek ±10 s (accelerates to ±30 s / ±60 s on hold)
  *   [bar]     Up×1     → show hint; Up×2 → onHideControls()
@@ -114,6 +121,7 @@ fun TvPlayerControlsOverlay(
     onSeekDirection: (Boolean) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onBack: () -> Unit,
     onToggleRepeat: () -> Unit,
     onToggleLike: (() -> Unit)? = null,
     onOpenQuality: () -> Unit,
@@ -138,6 +146,7 @@ fun TvPlayerControlsOverlay(
     val likeFr        = remember { FocusRequester() }
     val channelFr     = remember { FocusRequester() }
     val descriptionFr = remember { FocusRequester() }
+    val backFr        = remember { FocusRequester() }
 
     // Tracks which button had focus last — used to restore when peek/panel collapses
     var lastFocusedFr by remember { mutableStateOf<FocusRequester>(playPauseFocusRequester) }
@@ -185,27 +194,56 @@ fun TvPlayerControlsOverlay(
                 )
                 .padding(horizontal = 48.dp, vertical = 32.dp),
         ) {
-            // ── Top: title + channel ───────────────────────────────────────
-            Column(
+            // ── Top: back button + title + channel ─────────────────────────
+            Row(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .fillMaxWidth(0.8f),
+                    .fillMaxWidth(0.85f),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TvTextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                TvPlayerBackButton(
+                    onBack = onBack,
+                    modifier = Modifier
+                        .focusRequester(backFr)
+                        .onFocusChanged { state ->
+                            if (state.isFocused) {
+                                lastFocusedFr = backFr
+                                onUserInteraction()
+                            }
+                        }
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (event.key) {
+                                Key.DirectionDown -> {
+                                    runCatching { playPauseFocusRequester.requestFocus() }
+                                    true
+                                }
+                                Key.DirectionUp -> {
+                                    onHideControls()
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
                 )
-                if (channelName.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = channelName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = TvTextSecondary,
-                        maxLines = 1,
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TvTextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
+                    if (channelName.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = channelName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TvTextSecondary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
@@ -217,7 +255,8 @@ fun TvPlayerControlsOverlay(
                         if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                         when (event.key) {
                             Key.DirectionUp -> {
-                                onHideControls()
+                                runCatching { backFr.requestFocus() }
+                                onUserInteraction()
                                 true
                             }
                             Key.DirectionDown -> {
@@ -503,6 +542,48 @@ fun TvPlayerControlsOverlay(
 }
 
 // ─── Shared icon button ───────────────────────────────────────────────────────
+
+@Composable
+private fun TvPlayerBackButton(
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Button(
+        onClick = onBack,
+        modifier = modifier.heightIn(min = 46.dp),
+        shape = ButtonDefaults.shape(shape),
+        scale = ButtonDefaults.scale(focusedScale = 1.0f),
+        colors = ButtonDefaults.colors(
+            containerColor = TvSurface.copy(alpha = 0.85f),
+            contentColor = TvTextPrimary,
+            focusedContainerColor = TvSurface,
+            focusedContentColor = Color.White,
+            pressedContainerColor = TvSurfaceFocused,
+            pressedContentColor = Color.White,
+        ),
+        border = ButtonDefaults.border(
+            focusedBorder = TvFocus.ringBorder(shape),
+            pressedBorder = TvFocus.ringBorder(shape),
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(R.string.back),
+                modifier = Modifier.size(22.dp),
+            )
+            Text(
+                text = stringResource(R.string.back),
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
 
 @Composable
 fun TvPlayerIconButton(

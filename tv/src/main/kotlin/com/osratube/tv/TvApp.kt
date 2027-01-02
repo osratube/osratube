@@ -30,6 +30,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.Text
+import com.osratube.core.navigation.StartupProfileSelectionDecision
+import com.osratube.core.navigation.decideStartupProfileSelection
 import com.osratube.core.update.AppUpdateStatus
 import com.osratube.core.search.SearchSessionHolder
 import com.osratube.core.update.InstallOutcome
@@ -52,6 +54,7 @@ import com.osratube.tv.ui.theme.TvSurfaceRaised
 import com.osratube.tv.ui.theme.TvTextPrimary
 import com.osratube.tv.ui.theme.TvTextSecondary
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 
 internal enum class TvDestination(val labelRes: Int) {
@@ -95,7 +98,9 @@ fun TvApp(services: TvServices) {
             onboardingManager = services.onboardingManager,
         )
     }
-    val profilesFlow = remember(services) { services.channelDao.getAllProfiles() }
+    val profilesFlow = remember(services) {
+        services.channelDao.getAllProfiles().catch { emit(emptyList()) }
+    }
     val profiles by profilesFlow.collectAsState(initial = null as List<ChildProfile>?)
 
     var onboardingComplete by rememberSaveable {
@@ -111,10 +116,47 @@ fun TvApp(services: TvServices) {
     val parentSearchSessions = remember {
         SearchSessionHolder<String, TvParentSearchState>(trim = { it.trim() })
     }
+    var startupAutoSelectConsumed by remember { mutableStateOf(false) }
+    var startupSingleProfilePinId by remember { mutableStateOf<String?>(null) }
 
     val parentStage = runCatching { ParentStage.valueOf(parentStageName) }
         .getOrDefault(ParentStage.None)
     val activeProfile = profiles?.firstOrNull { it.id == activeProfileId }
+    val startupDecision = decideStartupProfileSelection(
+        profileCount = profiles?.size,
+        autoSelectConsumed = startupAutoSelectConsumed,
+    )
+    val startupPinProfile = remember(profiles, startupSingleProfilePinId) {
+        profiles?.firstOrNull { it.id == startupSingleProfilePinId }
+    }
+
+    fun selectChildProfile(profile: ChildProfile) {
+        childSearchSessions.clearAll()
+        activeProfileId = profile.id
+    }
+
+    LaunchedEffect(profiles, onboardingComplete, startupAutoSelectConsumed) {
+        val loaded = profiles ?: return@LaunchedEffect
+        if (!onboardingComplete || startupAutoSelectConsumed) return@LaunchedEffect
+        if (activeProfileId != null) {
+            startupAutoSelectConsumed = true
+            return@LaunchedEffect
+        }
+        when (decideStartupProfileSelection(loaded.size, startupAutoSelectConsumed)) {
+            StartupProfileSelectionDecision.LOADING -> Unit
+            StartupProfileSelectionDecision.SHOW_PICKER -> startupAutoSelectConsumed = true
+            StartupProfileSelectionDecision.AUTO_SELECT -> {
+                startupAutoSelectConsumed = true
+                val onlyProfile = loaded.singleOrNull() ?: return@LaunchedEffect
+                if (onlyProfile.passwordEnabled) {
+                    startupSingleProfilePinId = onlyProfile.id
+                } else {
+                    selectChildProfile(onlyProfile)
+                }
+            }
+        }
+    }
+
     fun openParentArea() {
         childSearchSessions.clearAll()
         parentSearchSessions.clearAll()
@@ -137,6 +179,7 @@ fun TvApp(services: TvServices) {
                     onFinished = { profileId ->
                         childSearchSessions.clearAll()
                         parentSearchSessions.clearAll()
+                        startupAutoSelectConsumed = true
                         onboardingComplete = services.onboardingManager.isCompleted()
                         activeProfileId = profileId
                     },
@@ -220,6 +263,33 @@ fun TvApp(services: TvServices) {
                 }
             }
 
+            startupPinProfile != null -> TvUnifiedPinScreen(
+                mode = TvPinMode.Verify,
+                title = startupPinProfile.name,
+                subtitle = stringResource(R.string.child_pin_gate_subtitle),
+                onCancel = { startupSingleProfilePinId = null },
+                verifyPin = { pin -> services.profilePinManager.verify(startupPinProfile, pin) },
+                isLockedOut = { services.profilePinManager.isLockedOut(startupPinProfile.id) },
+                onComplete = {
+                    startupSingleProfilePinId = null
+                    selectChildProfile(startupPinProfile)
+                },
+            )
+
+            !startupAutoSelectConsumed &&
+                startupDecision == StartupProfileSelectionDecision.AUTO_SELECT -> {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.loading),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = TvTextPrimary,
+                    )
+                }
+            }
+
             activeProfile != null -> {
                 val childSearchState = childSearchSessions.getOrPut(activeProfile.id) {
                     TvChildSearchState()
@@ -241,8 +311,7 @@ fun TvApp(services: TvServices) {
                 profiles = profiles.orEmpty(),
                 profilePinManager = services.profilePinManager,
                 onProfileSelected = { profile ->
-                    childSearchSessions.clearAll()
-                    activeProfileId = profile.id
+                    selectChildProfile(profile)
                 },
                 onOpenParent = { openParentArea() },
             )

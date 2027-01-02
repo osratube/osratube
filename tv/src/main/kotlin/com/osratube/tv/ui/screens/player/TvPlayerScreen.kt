@@ -1144,6 +1144,7 @@ fun TvPlayerScreen(
             onSeekDirection = { isForward -> seekByDirection(isForward) },
             onPrevious = { navigateToPrevious() },
             onNext = { navigateToNext() },
+            onBack = onBack,
             onToggleRepeat = {
                 val nextMode = when (repeatMode) {
                     TvRepeatMode.Off -> TvRepeatMode.One

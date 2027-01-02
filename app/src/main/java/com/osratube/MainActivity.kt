@@ -16,12 +16,14 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -36,6 +38,8 @@ import androidx.lifecycle.lifecycleScope
 import com.osratube.core.model.toStreamInfoItem
 import com.osratube.core.navigation.AppScreenState
 import com.osratube.core.navigation.ParentNavTab
+import com.osratube.core.navigation.StartupProfileSelectionDecision
+import com.osratube.core.navigation.decideStartupProfileSelection
 import com.osratube.core.search.SearchSessionHolder
 import com.osratube.core.update.AppUpdateStatus
 import com.osratube.core.update.InstallOutcome
@@ -47,6 +51,7 @@ import com.osratube.core.util.LocaleHelper
 import com.osratube.core.util.findActivity
 import com.osratube.data.local.AppDatabase
 import com.osratube.data.local.MetadataLocaleManager
+import com.osratube.data.entity.ChildProfile
 import com.osratube.data.local.getDatabase
 import com.osratube.data.manager.OnboardingManager
 import com.osratube.data.manager.SponsorBlockManager
@@ -55,6 +60,7 @@ import com.osratube.data.repository.ChannelScreenRepository
 import com.osratube.data.repository.ChildFeedSyncCoordinator
 import com.osratube.data.repository.RoomChildFeedStore
 import com.osratube.data.security.PinManager
+import com.osratube.data.security.ProfilePinManager
 import com.osratube.data.storage.SharedPreferencesKeyValueStore
 import com.osratube.data.update.AppUpdateManager
 import com.osratube.extractor.AppDownloader
@@ -83,6 +89,7 @@ import com.osratube.ui.theme.ErrorRed
 import com.osratube.ui.theme.OsraTubeTheme
 import com.osratube.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
@@ -168,7 +175,11 @@ fun AppRoot(
         }
     }
 
-    val profiles by channelDao.getAllProfiles().collectAsState(initial = emptyList())
+    val profilesFlow = remember(channelDao) {
+        channelDao.getAllProfiles().catch { emit(emptyList()) }
+    }
+    val profilesState by profilesFlow.collectAsState(initial = null as List<ChildProfile>?)
+    val profiles = profilesState.orEmpty()
     var activeProfileId by rememberSaveable { mutableStateOf<String?>(null) }
     val childSearchSessions = remember {
         SearchSessionHolder<String, PhoneChildSearchState>(trim = { it.trim() })
@@ -177,6 +188,16 @@ fun AppRoot(
         SearchSessionHolder<String, PhoneParentSearchState>(trim = { it.trim() })
     }
     var selectedParentTab by remember { mutableStateOf(ParentNavTab.HOME) }
+    var startupAutoSelectConsumed by remember { mutableStateOf(false) }
+    var startupPinProfileId by remember { mutableStateOf<String?>(null) }
+    val profilePinManager = remember(context) {
+        ProfilePinManager(
+            SharedPreferencesKeyValueStore(
+                context.applicationContext,
+                "osratube_profile_security"
+            )
+        )
+    }
     fun clearAllSearchSessions() {
         childSearchSessions.clearAll()
         parentSearchSessions.clearAll()
@@ -297,6 +318,44 @@ fun AppRoot(
         selectedPlaylist = null
         selectedPlaylistHeader = null
         returnScreenAfterPlayer = AppScreenState.CHILD_FEED
+    }
+
+    fun selectChildProfile(profile: ChildProfile) {
+        clearAllSearchSessions()
+        endPlayerSession()
+        activeProfileId = profile.id
+        selectedChildTab = ChildTab.HOME
+        currentScreen = AppScreenState.CHILD_FEED
+    }
+
+    val startupDecision = decideStartupProfileSelection(
+        profileCount = profilesState?.size,
+        autoSelectConsumed = startupAutoSelectConsumed,
+    )
+    val startupPinProfile = remember(profiles, startupPinProfileId) {
+        profiles.firstOrNull { it.id == startupPinProfileId }
+    }
+
+    LaunchedEffect(profilesState, startupAutoSelectConsumed, currentScreen) {
+        val loaded = profilesState ?: return@LaunchedEffect
+        if (startupAutoSelectConsumed) return@LaunchedEffect
+        if (currentScreen != AppScreenState.PROFILE_PICKER) {
+            startupAutoSelectConsumed = true
+            return@LaunchedEffect
+        }
+        when (decideStartupProfileSelection(loaded.size, startupAutoSelectConsumed)) {
+            StartupProfileSelectionDecision.LOADING -> Unit
+            StartupProfileSelectionDecision.SHOW_PICKER -> startupAutoSelectConsumed = true
+            StartupProfileSelectionDecision.AUTO_SELECT -> {
+                startupAutoSelectConsumed = true
+                val onlyProfile = loaded.singleOrNull() ?: return@LaunchedEffect
+                if (onlyProfile.passwordEnabled) {
+                    startupPinProfileId = onlyProfile.id
+                } else {
+                    selectChildProfile(onlyProfile)
+                }
+            }
+        }
     }
 
     // عند تبديل اللغة يتم إعادة بناء الـ Activity، وبما أن selectedVideo غير قابل للحفظ
@@ -560,6 +619,7 @@ fun AppRoot(
                     onboardingManager = onboardingManager,
                     onFinished = { firstChildId ->
                         clearAllSearchSessions()
+                        startupAutoSelectConsumed = true
                         activeProfileId = firstChildId
                         selectedChildTab = ChildTab.HOME
                         currentScreen = AppScreenState.CHILD_FEED
@@ -568,25 +628,50 @@ fun AppRoot(
             }
 
             AppScreenState.PROFILE_PICKER -> {
-                ProfilePickerScreen(
-                    profiles = profiles,
-                    channelDao = channelDao,
-                    onSelectProfile = { profile ->
-                        clearAllSearchSessions()
-                        endPlayerSession()
-                        activeProfileId = profile.id
-                        selectedChildTab = ChildTab.HOME
-                        currentScreen = AppScreenState.CHILD_FEED
-                    },
-                    onOpenSettings = {
-                        clearAllSearchSessions()
-                        currentScreen = if (pinManager.isPinSet()) {
-                            AppScreenState.PIN_KEYPAD
-                        } else {
-                            AppScreenState.PARENT_PIN_SETUP
+                val showStartupLoading = profilesState == null || (
+                    !startupAutoSelectConsumed &&
+                        startupDecision == StartupProfileSelectionDecision.AUTO_SELECT
+                    )
+                val pinProfile = startupPinProfile
+                when {
+                    showStartupLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(BgCream),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = BlueButton)
                         }
                     }
-                )
+
+                    pinProfile != null -> CustomPinKeypadScreen(
+                        title = pinProfile.name,
+                        onCancel = { startupPinProfileId = null },
+                        onSuccess = {
+                            startupPinProfileId = null
+                            selectChildProfile(pinProfile)
+                        },
+                        onVerifyPin = { pin -> profilePinManager.verify(pinProfile, pin) },
+                        isLockedOut = { profilePinManager.isLockedOut(pinProfile.id) }
+                    )
+
+                    else -> ProfilePickerScreen(
+                        profiles = profiles,
+                        channelDao = channelDao,
+                        onSelectProfile = { profile ->
+                            selectChildProfile(profile)
+                        },
+                        onOpenSettings = {
+                            clearAllSearchSessions()
+                            currentScreen = if (pinManager.isPinSet()) {
+                                AppScreenState.PIN_KEYPAD
+                            } else {
+                                AppScreenState.PARENT_PIN_SETUP
+                            }
+                        }
+                    )
+                }
             }
 
             AppScreenState.PARENT_PIN_SETUP -> {
